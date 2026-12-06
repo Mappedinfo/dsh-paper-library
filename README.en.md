@@ -13,7 +13,7 @@
 
 [简体中文](README.md) · **English**
 
-[Install](#installation) · [Start reading](#start-with-one-pdf) · [Try the demos](#try-the-demos) · [Documentation site](https://mappedinfo.github.io/dsh-paper-library/docs/) · [DSH community](https://github.com/deepseek-ai/deepseek-harness/discussions/6623) · [English introduction](https://github.com/deepseek-ai/deepseek-harness/discussions/6623#discussioncomment-19481436) · [Report an issue](https://github.com/Mappedinfo/dsh-paper-library/issues)
+[Install](#installation) · [Start reading](#start-with-one-pdf) · [Try the demos](#try-the-demos) · [Documentation site](https://mappedinfo.github.io/dsh-paper-library/docs/en/) · [DSH community](https://github.com/deepseek-ai/deepseek-harness/discussions/6623) · [English introduction](https://github.com/deepseek-ai/deepseek-harness/discussions/6623#discussioncomment-19481436) · [Report an issue](https://github.com/Mappedinfo/dsh-paper-library/issues)
 
 </div>
 
@@ -240,17 +240,9 @@ node --expose-gc scripts/benchmark-node.mjs artifacts/capacity-new/library artif
 
 Every public document in this repository is also published as a static site at
 [https://mappedinfo.github.io/dsh-paper-library/docs/](https://mappedinfo.github.io/dsh-paper-library/docs/).
-Its landing page is a sea of floating books that shelve themselves, by documentation topic, as you scroll; each book is one real markdown file, and the preview and the highlighted sentence are that document's own words. The highlights, margin notes, and sticky notes inside the scene are this site's demo typography, labelled as such on the page, and make no claim about annotation export or handwriting recognition. The site loads nothing from outside itself, calls no model, and never reads a local library.
+Open the [English documentation](https://mappedinfo.github.io/dsh-paper-library/docs/en/) for the quickstart, installation guide and topic index. Press `/` to search document text and section headings. The header switches the interface language and selects a light, dark or system theme. Articles identify the language of the original and link to a translated edition when available.
 
-```sh
-npm run build:docs           # writes _site/docs/ beside the standalone whiteboard
-npm run verify:docs-site     # offline gate over the generated tree (7 checks)
-PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs npm run test:docs-site   # real Chromium, desktop + phone (18 checks)
-```
-
-After a publish, `npm run verify:docs-pages` reads the deployed URL in a real browser (7 checks: every indexed page served, shelving completes, an opened book quotes the deployed document verbatim, search and section links work, the phone layout holds, and no request leaves Pages).
-
-Receipts: [docs/validation/docs-site-static.json](docs/validation/docs-site-static.json), [docs/validation/docs-site-browser.json](docs/validation/docs-site-browser.json), and [docs/validation/docs-site-live.json](docs/validation/docs-site-live.json) for the deployed site. Build, deployment, and boundary notes: [docs/docs-site.md](docs/docs-site.md).
+Build the site with `npm run build:docs`. See the [documentation site guide](docs/docs-site.md) for checks and deployment.
 
 See [validation records](docs/validation.md) for what was tested. A passing synthetic test does not establish recognition quality on scanned papers or every real-world layout, and process-level measurements do not measure total browser-plus-host memory.
 

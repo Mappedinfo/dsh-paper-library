@@ -400,11 +400,9 @@ JSON 可直接拖入流程面板；「完整细节」开关及问号说明当前
 ## 文档网站（GitHub Pages）
 
 仓库里的公开文档同时发布为一个静态文档站：[**https://mappedinfo.github.io/dsh-paper-library/docs/**](https://mappedinfo.github.io/dsh-paper-library/docs/)。
-首屏是按固定种子散布的书海，向下滚动时同一批书转正、沿连续轨迹归入按文档主题排好的十个书架；悬停把书轻轻抽出并显示预览，点击翻开为阅读面板，书架、目录、搜索与小节直达链接负责导航。**每一本书都对应一个真实的 markdown 文件，预览和高亮句都是该文档自己的句子**；场景中的高亮、页边批注与便签属于本站的演示排版，页面内已明确标注，不代表批注导出、手写识别等产品功能，产品行为仍以文档正文为准。
+可以从快速开始、安装指南或主题目录进入文章，也可以按 `/` 搜索文档正文和小节。右上角可切换中文、英文和浅色、深色、跟随系统三种外观。文章注明正文语言，有对应译本时可直接切换。
 
-`npm run build:docs` 生成 `_site/docs/`，与浏览器知识库、独立画板并存，由 `.github/workflows/pages.yml` 在 main 上自动构建部署；资源路径全为相对路径，`/docs/` 子路径无需额外配置。站点不请求本站之外的任何资源（README 徽章在文档站渲染为文字徽章而非远端图片），不调用模型，也不读取任何本地资料库。
-
-验证：`npm run verify:docs-site` 离线核对生成树与来源 markdown（7 项，回执 [docs/validation/docs-site-static.json](docs/validation/docs-site-static.json)）；`npm run test:docs-site` 用真实 Chromium 走查桌面与手机（18 项，含首帧书海、归架连续性、搜索命中与直达小节、减少动态效果，回执 [docs/validation/docs-site-browser.json](docs/validation/docs-site-browser.json)，与其他浏览器夹具一样通过 `PLAYWRIGHT_MODULE` 指定 Playwright）；发布后 `npm run verify:docs-pages` 直接读线上 URL，核对索引里的每一页都被提供、滚动归架、打开的书逐句引用线上文档、搜索与直达可用、手机无横向滚动且零本站外请求（7 项，回执 [docs/validation/docs-site-live.json](docs/validation/docs-site-live.json)，2026-11-12 已在线核对）。构建、部署与边界见 [docs/docs-site.md](docs/docs-site.md)。
+`npm run build:docs` 生成 `_site/docs/`，随 `main` 部署到 GitHub Pages。构建入口、检查命令与发布范围见[文档站说明](docs/docs-site.md)。
 
 ## 实时伴学
 
