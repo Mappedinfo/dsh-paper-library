@@ -37,6 +37,26 @@ This page describes source version `0.4.0`. The npm badge shows the registry ver
 
 ## Start with one PDF
 
+### Quick install in DSH
+
+**Install from the DSH interface**
+
+1. Open **Plugins → Add plugin** in the sidebar. If asked to choose an installation method, select **Install a third-party plugin**.
+2. Enter the npm package name `@mappedinfo/dsh-paper-library`. Check the name and confirm installation. Follow the prompt to enable the plugin or restart DSH.
+3. Open **Paper Library** in the right sidebar. When the paper list appears, drag in your first PDF.
+
+**Install from the terminal** if you normally start DSH with `dsh web`. On the machine running DSH, make sure both `dsh` and `pnpm` are on your PATH, then run:
+
+```sh
+dsh plugin --profile web add @mappedinfo/dsh-paper-library
+```
+
+Restart your Web instance with `dsh web`. If you use a custom profile, replace `web` in the install command with the profile you normally start.
+
+On first use, Paper Library downloads its Python dependencies as needed. Have `uv` or Python 3.11 or later available on the machine running DSH.
+
+### Import and annotate a PDF
+
 1. Open Paper Library from DSH and import a PDF, DOI, or public paper URL.
 2. Check its title, authors, year, and identifiers. Metadata suggestions remain reviewable; missing information is not invented.
 3. Open the PDF and mark a passage. Write a note in the annotation sidebar, or ask DSH directly about the selected text.
@@ -185,6 +205,8 @@ The downloadable guide and slides are currently in Chinese. Screenshots use synt
 Use the folder button in the top toolbar to copy the browser library into an ordinary folder or open an existing one. After you grant permission, edits go directly into that folder. Desktop Chrome and Edge support this workflow. Browsers without directory write access can import a folder and download a ZIP. Before clearing site data, migrate or export any files you want to keep. Optional excerpt Q&A uses the endpoint, model and key you enter in that tab. [Component and font licenses](https://mappedinfo.github.io/dsh-paper-library/library/licenses.html)
 
 ## Installation
+
+To add the published package to an existing DSH installation, use [Quick install in DSH](#quick-install-in-dsh). The steps below build and install from source.
 
 Requirements: **Node `^22.19.0 || >=24`**, **Python `>=3.11`**, **uv**, and a locally built DeepSeek Harness checkout for the integrated plugin. LaTeX additionally requires `latexmk` and a TeX engine.
 
