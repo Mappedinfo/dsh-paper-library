@@ -18,7 +18,7 @@ import { lookupPaperAuthors } from './harness/paper-authors.mjs';
 
 export const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 export const defaultLibrary = join(homedir(), '.local', 'share', 'dsh-paper-library');
-const actions = new Set(['paper_outline','paper_dataset_sources','paper_visual_read','paper_text_find','paper_text_search','paper_text_read','document_elements_scan','document_elements_clear','document_elements_list','document_element_preview','document_element_download','document_element_favorite_set','document_element_annotate','document_element_flow','status','import','list','get','create','archive','restore','update','paper_organization_update','paper_tags_list','attach','page_layout','page','reading_distribution','annotations','annotation_preview','annotation_caption_result','annotation_catalog','annotation_context_exact','annotation_translation_result','annotate','annotation_reply_create','annotation_update','annotation_reselect','annotation_style','annotation_delete','export_annotations','export_pdf','link','graph','graph_statistics','graph_references_extract','graph_references_get','graph_node_put','graph_node_delete','graph_edge_put','graph_edge_delete','feedback_context','save_feedback','feedback']);
+const actions = new Set(['paper_outline','paper_dataset_sources','paper_visual_read','paper_text_find','paper_text_search','paper_text_read','document_elements_scan','document_elements_clear','document_elements_list','document_element_preview','document_element_download','document_element_favorite_set','document_element_annotate','document_element_flow','web_clip_import','web_clip_get','status','import','list','get','create','archive','restore','update','paper_organization_update','paper_tags_list','attach','page_layout','page','reading_distribution','annotations','annotation_preview','annotation_caption_result','annotation_catalog','annotation_context_exact','annotation_translation_result','annotate','annotation_reply_create','annotation_update','annotation_reselect','annotation_style','annotation_delete','export_annotations','export_pdf','link','graph','graph_statistics','graph_references_extract','graph_references_get','graph_node_put','graph_node_delete','graph_edge_put','graph_edge_delete','feedback_context','save_feedback','feedback']);
 const challengeActions = new Set(['challenge_scan','challenge_themes','challenge_theme_list','challenge_theme_get','challenge_theme_review','challenge_theme_merge','challenge_theme_check','challenge_export','challenge_comparison','challenge_comparison_list','challenge_comparison_get','challenge_review_packet']);
 const projectActions = new Set(['project_create','project_update','project_get','project_list','project_archive','project_restore','project_link','project_unlink','project_for_paper']);
 // Ordinary external sources come from deployment/settings. Management-only
@@ -841,6 +841,12 @@ export async function dispatch(request, options = {}) {
     // P1 scans PDFs; P3 aggregates saved drafts and writes exports/. Both are
     // explicit-scope requests, so the same 128 KiB admission guard applies.
     if (Buffer.byteLength(JSON.stringify(safe)) > 128 * 1024) throw new Error('难点请求超过预算；请缩小所选文献范围。');
+    return core(safe, options);
+  }
+  if (safe.action === 'web_clip_import' || safe.action === 'web_clip_get') {
+    const bytes = Buffer.byteLength(JSON.stringify(safe), 'utf8');
+    if (safe.action === 'web_clip_import' && bytes > 12 * 1024 * 1024) throw new Error('网页剪藏请求超过 12 MiB；请缩小页面内容后重试。');
+    if (safe.action === 'web_clip_get' && bytes > 64 * 1024) throw new Error('网页剪藏读取请求过大。');
     return core(safe, options);
   }
   if (libraryActions.has(safe.action) || safe.action === 'dataset_cite') {

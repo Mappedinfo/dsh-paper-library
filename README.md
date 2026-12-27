@@ -29,7 +29,7 @@ Paper Library 将文献收集、PDF 阅读与批注、知识整理和 LaTeX 写�
 | 积累语言与知识 | 中英翻译、五种表述优化方向、双语词条与原句来源、全文分析与引用图谱 |
 | 写作与展示 | 多文献画板、LaTeX 工作台、PlainDeck Slides 与可编辑 PPTX 导出 |
 
-**版本说明**：当前源码版本为 `0.4.1`，支持 DeepSeek Harness 0.4（已在 `0.4.0-rc.1` 验证）。npm 徽章显示注册表上的实际版本，使用 `npm view @mappedinfo/dsh-paper-library version` 可核对。安装方式见[安装与开发](#安装与开发)。
+**版本说明**：当前源码版本为 `0.5.0`，支持 DeepSeek Harness 0.4（已在 `0.4.0-rc.1` 验证），并新增 Chrome 网页与 PDF 剪藏扩展。npm 徽章显示注册表上的实际版本，使用 `npm view @mappedinfo/dsh-paper-library version` 可核对。安装方式见[安装与开发](#安装与开发)。
 
 **把使用说明当作演示来试用**：[PDF 手册](docs/demo/guide.pdf) · [带批注 PDF 示例](docs/demo/guide-annotated.pdf) · [可编辑动态 PPTX](docs/demo/slides.pptx) · [PlainDeck 项目 ZIP](docs/demo/slides.zip) · [Slides 静态 PDF](docs/demo/slides.pdf)。导入手册阅读批注，导入 ZIP 修改并再次导出；[主稿与复现说明](docs/demo/README.md)记录内容和验证范围。
 
@@ -51,6 +51,15 @@ Paper Library 将文献收集、PDF 阅读与批注、知识整理和 LaTeX 写�
 - **片段问答可选**。自行填写允许网页跨域访问的 Chat Completions 接口、模型名及按需使用的密钥。配置仅在当前标签页生效；点发送后，浏览器才将问题、摘录和固定问答提示发往指定接口。PDF 阅读、批注、保存和编译都无需模型 API。
 
 网页程序与依赖从本站加载，用户文献和稿件保存在设备上。正文使用系统字体，工具图标、文件路径字体、PDF 备用字体和中文排版字体保留各自许可。[网页组件与字体许可](https://mappedinfo.github.io/dsh-paper-library/library/licenses.html)
+
+## Chrome 浏览器剪藏扩展
+
+仓库提供可直接加载的 Manifest V3 扩展 `chrome-extension/`：[安装与使用说明](chrome-extension/README.md)。在 `chrome://extensions` 打开开发者模式后加载该目录即可。
+
+- 在任意网页点击工具栏按钮、右键菜单或 `Ctrl/Cmd + Shift + Y`，剪藏整页正文、Markdown、选区、自动解析的题录与清理后的 HTML 快照；正文同时登记为该文献的知识来源。
+- 直接打开的 PDF 或网页中的 PDF 链接会复制到资料库并走现有 PDF 自动解析流程，原文件不修改。
+- 默认通过已登录的本机 DSH 页面写入插件使用的资料库，无需额外令牌；也可运行 `npm run clip-server` 使用独立本地服务与配对令牌。
+- 剪藏文件保存在资料库 `clips/wc-…/`，条目 metadata 内保留 `web_clips` 摘要；缺失的作者、日期与 DOI 不会被猜测。
 
 ## 从收集文献到阅读、整理与写作
 
@@ -585,7 +594,7 @@ PDF 上传和下载均使用流式处理，不做整份 Base64 拷贝。服务�
 
 在已有 DSH 中使用，请见[快速安装到 DSH](#快速安装到-dsh)。以下步骤用于从源码安装和开发。
 
-**当前源码版本为 v0.4.1，适配 DeepSeek Harness 0.4，并修复 Windows 源码安装与测试路径。** 用 `npm view @mappedinfo/dsh-paper-library version` 核对 `latest`，或按下方步骤安装当前 `main` 源码。
+**当前源码版本为 v0.5.0，新增 Chrome 网页/选区/PDF 剪藏与元数据自动解析，适配 DeepSeek Harness 0.4，并修复 Windows 源码安装与测试路径。** 用 `npm view @mappedinfo/dsh-paper-library version` 核对 `latest`，或按下方步骤安装当前 `main` 源码。
 
 Node `^22.19 || >=24`、Python `>=3.11`、`uv` 和已构建的本地 DeepSeek Harness。
 

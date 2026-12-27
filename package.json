@@ -1,6 +1,6 @@
 {
   "name": "@mappedinfo/dsh-paper-library",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Independent literature library with portable PDF annotations for DeepSeek Harness",
   "license": "MIT",
   "repository": {
@@ -35,6 +35,7 @@
     "lib/latex-editor.js",
     "lib/latex-spelling.js",
     "web",
+    "chrome-extension",
     "mcp",
     "skills",
     "vendor/csl",
@@ -126,6 +127,7 @@
     "check:publication": "node scripts/check-publication.mjs",
     "verify:github": "node scripts/verify-github.mjs",
     "start": "node src/server.mjs",
+    "clip-server": "node src/server.mjs --extension",
     "mcp": "node mcp/server.mjs",
     "dev": "node src/server.mjs",
     "install:harness": "node scripts/install-harness.mjs",

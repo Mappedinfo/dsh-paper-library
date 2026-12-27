@@ -780,6 +780,9 @@ def dispatch(request):
         if action in {"document_elements_scan", "document_elements_clear", "document_elements_list", "document_element_preview", "document_element_download", "document_element_favorite_set", "document_element_annotate", "document_element_flow"}:
             from . import document_elements
             return document_elements.dispatch(library, request)
+        if action in {"web_clip_import", "web_clip_get"}:
+            from . import web_clips
+            return web_clips.import_clip(library, request) if action == "web_clip_import" else web_clips.get_clip(library, request)
         if action in {"graph_references_extract", "graph_references_get"}:
             from . import paper_references
             library.get(request.get("id"))

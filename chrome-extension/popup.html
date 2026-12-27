@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paper Library Clipper</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <img src="icons/icon48.png" width="30" height="30" alt="">
+      <div>
+        <strong>Paper Library</strong>
+        <span>网页与 PDF 剪藏</span>
+      </div>
+    </div>
+    <button id="settings-toggle" class="icon-button" type="button" aria-label="连接设置" aria-expanded="false" title="连接设置">⚙</button>
+  </header>
+
+  <main>
+    <section id="page-card" class="card page-card" aria-label="当前页面">
+      <div class="card-topline">
+        <span id="mode-badge" class="badge">DSH</span>
+        <span id="page-host" class="host"></span>
+      </div>
+      <h1 id="page-title">正在读取当前标签页…</h1>
+      <p id="page-url" class="url"></p>
+    </section>
+
+    <section class="actions" aria-label="剪藏操作">
+      <button id="clip-page" class="button primary" type="button" disabled>剪藏整页</button>
+      <button id="clip-selection" class="button" type="button" disabled>剪藏选区</button>
+      <p id="clip-hint" class="hint">整页会保存主要正文、Markdown、元数据与清理后的 HTML 快照。</p>
+    </section>
+
+    <section id="status" class="status" role="status" aria-live="polite">准备就绪</section>
+
+    <section id="result" class="card result" hidden aria-live="polite">
+      <div class="result-mark" aria-hidden="true">✓</div>
+      <div class="result-body">
+        <strong id="result-kicker">已剪藏到 Paper Library</strong>
+        <p id="result-title" class="result-title"></p>
+        <p id="result-detail" class="detail"></p>
+        <p id="result-warnings" class="warning" hidden></p>
+        <button id="open-library" class="link-button" type="button">打开文献库 →</button>
+      </div>
+    </section>
+
+    <section id="settings-panel" class="card settings" hidden aria-label="连接设置">
+      <h2>连接方式</h2>
+      <label class="field">
+        <span>写入位置</span>
+        <select id="mode-select">
+          <option value="dsh">DSH 插件（通过已登录的 DSH 页面）</option>
+          <option value="local">本地 Paper Library 服务</option>
+        </select>
+      </label>
+      <div id="dsh-fields" class="field-group">
+        <label class="field">
+          <span>DSH Web 地址</span>
+          <input id="dsh-origin" type="url" placeholder="http://127.0.0.1:3080" spellcheck="false">
+        </label>
+        <p class="hint">扩展会复用该地址下已打开的 DSH 页面与登录态；没有打开时会自动打开。</p>
+      </div>
+      <div id="local-fields" class="field-group" hidden>
+        <label class="field">
+          <span>本地服务地址</span>
+          <input id="local-endpoint" type="url" placeholder="http://127.0.0.1:43121" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>配对令牌</span>
+          <input id="local-token" type="password" placeholder="运行 npm run clip-server 后复制终端中的令牌" autocomplete="off" spellcheck="false">
+        </label>
+        <p class="hint">运行 <code>npm run clip-server</code>，终端会打印配对令牌。本地仅监听回环地址。</p>
+      </div>
+      <div class="settings-actions">
+        <button id="save-settings" class="button primary small" type="button">保存</button>
+        <button id="test-connection" class="button small" type="button">测试连接</button>
+      </div>
+      <p id="settings-status" class="hint" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <span>正文与元数据保存到本机资料库</span>
+    <span id="footer-version"></span>
+  </footer>
+</body>
+</html>

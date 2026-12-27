@@ -31,7 +31,7 @@ Papers and reading records stay in your chosen library on the machine running DS
 | Build knowledge | Translate passages, improve wording, collect bilingual vocabulary, and explore evidence and citation graphs |
 | Write and present | Arrange papers on boards, edit and compile LaTeX, and export editable PowerPoint slides through PlainDeck |
 
-This page describes source version `0.4.1`, which supports DeepSeek Harness 0.4 (verified against `0.4.0-rc.1`). The npm badge shows the registry version. Check it with `npm view @mappedinfo/dsh-paper-library version`, or follow the [source installation](#installation).
+This page describes source version `0.5.0`, which supports DeepSeek Harness 0.4 (verified against `0.4.0-rc.1`) and adds the Chrome webpage/PDF clipper. The npm badge shows the registry version. Check it with `npm view @mappedinfo/dsh-paper-library version`, or follow the [source installation](#installation).
 
 ![Paper Library with synthetic reading exercises](docs/images/learning-library.jpg)
 
@@ -54,6 +54,10 @@ dsh plugin --profile web add @mappedinfo/dsh-paper-library
 Restart your Web instance with `dsh web`. If you use a custom profile, replace `web` in the install command with the profile you normally start.
 
 On first use, Paper Library downloads its Python dependencies as needed. Have `uv` or Python 3.11 or later available on the machine running DSH.
+
+### Chrome clipper extension
+
+The repository ships a Manifest V3 extension in `chrome-extension/` ([installation and usage](chrome-extension/README.md)). Load that directory from `chrome://extensions` with Developer Mode enabled. It clips the main article text, Markdown, selections, parsed bibliographic metadata and a cleaned HTML snapshot from any page; clipped text is also registered as a knowledge source. Direct PDF tabs and PDF links are copied into the managed library and use the existing PDF parser. By default it writes through an already signed-in local DSH page; `npm run clip-server` enables a standalone loopback service with a pairing token instead. Clip files live under the library's `clips/wc-…/` directory and entries keep summaries in `web_clips` metadata.
 
 ### Import and annotate a PDF
 

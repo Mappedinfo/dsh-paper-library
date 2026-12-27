@@ -4,6 +4,13 @@
 
 ## 未发布
 
+## v0.5.0 — 2026-12-27
+
+- 新增 Manifest V3 Chrome 剪藏扩展：一键剪藏网页整页正文、Markdown、选区、自动解析的 JSON-LD/OpenGraph/Highwire 题录与清理后的 HTML 快照；支持右键菜单、快捷键、网页 PDF 链接和直接打开的 PDF。
+- 网页剪藏写入资料库 `clips/wc-…/`，文献 metadata 追加 `web_clips` 摘要，并把正文登记为待审阅知识来源；重复访问同一页面追加剪藏而不覆盖人工题录。
+- 扩展默认通过已登录的本机 DSH 页面写入插件（复用现有 Cookie，无额外令牌）；也可运行 `npm run clip-server` 使用独立本地服务、回环令牌与受限 CORS。
+- 新增 `web_clip_import` / `web_clip_get` 内核操作、扩展资源、端到端 HTTP/Python/提取测试和使用文档；npm 发布内容包含 `chrome-extension/`。
+
 ## v0.4.1 — 2026-12-27
 
 - 适配 DeepSeek Harness 0.4：WebServer 已认证路由不再重复调用 Connection admission；论文冷会话改由 `sessionData` 创建并通过新版 Session Store 准备，保留 DSH 0.2–0.3 回退路径。

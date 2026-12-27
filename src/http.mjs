@@ -190,13 +190,14 @@ export function createFetchHandler(options = {}) {
   const fieldRadarAnalysis = options.fieldRadarAnalysis || createFieldRadarAnalysis({ store: localState, radar: fieldRadar });
   const fieldRadarExport = options.fieldRadarExport || createFieldRadarExporter({ library: options.library || defaultLibrary, radar: fieldRadar, getAnalysis: input=>fieldRadarAnalysis.handle(input) });
   let speechRequests = 0;
-  const handle = async function handle(request) {
+  const handleCore = async function handleCore(request) {
     const url = new URL(request.url);
     if (options.loopbackOnly) {
       if (!['127.0.0.1','localhost','[::1]'].includes(url.hostname)) return json({ok:false,error:'仅允许本机访问。'},403);
     }
     const origin = request.headers.get('origin');
-    if (origin && origin !== url.origin) return json({ok:false,error:'拒绝跨站请求。'},403);
+    const extensionOrigin = options.allowExtensionOrigins === true && /^chrome-extension:\/\/[a-p]{32}$/.test(origin || '');
+    if (origin && origin !== url.origin && !extensionOrigin) return json({ok:false,error:'拒绝跨站请求。'},403);
     if (url.pathname !== basePath && !url.pathname.startsWith(`${basePath}/`)) return new Response('Not found',{status:404});
     if (url.pathname === basePath && !url.pathname.endsWith('/')) return new Response(null,{status:302,headers:{location:`${basePath}/`}});
     const path = url.pathname.slice(basePath.length).replace(/^\//,'');
@@ -370,6 +371,32 @@ export function createFetchHandler(options = {}) {
       const status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : 400;
       return json({ok:false,error:error.message || '操作失败，请重试。', ...(error.code ? {code:error.code} : {}), ...(error.code === 'STATE_CONFLICT' ? {current:error.current} : {}), ...(['failed','pending','committing'].includes(error.generation_status) ? {generation_status:error.generation_status} : {}), ...(typeof error.retry_with_new_request === 'boolean' ? {retry_with_new_request:error.retry_with_new_request} : {})},status);
     }
+  };
+  const handle = async function handle(request) {
+    const origin = request.headers.get('origin');
+    const extensionOrigin = options.allowExtensionOrigins === true && /^chrome-extension:\/\/[a-p]{32}$/.test(origin || '');
+    if (!extensionOrigin) return handleCore(request);
+    const cors = {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'content-type, x-paper-library-token',
+      'Access-Control-Max-Age': '600',
+      'Vary': 'Origin',
+    };
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (options.extensionToken && request.headers.get('x-paper-library-token') !== options.extensionToken) {
+      const denied = json({ ok: false, error: 'Chrome 扩展配对令牌不正确。' }, 401);
+      const headers = new Headers(denied.headers);
+      for (const [key, value] of Object.entries(cors)) headers.set(key, value);
+      return new Response(denied.body, { status: denied.status, headers });
+    }
+    const response = await handleCore(request);
+    const headers = new Headers(response.headers);
+    for (const [key, value] of Object.entries(cors)) {
+      if (key === 'Vary' && headers.has('Vary')) headers.set('Vary', `${headers.get('Vary')}, ${value}`);
+      else headers.set(key, value);
+    }
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
   handle.startInkQueue = () => inkQueue.list({});
   handle.disposeInkQueue = () => inkQueue.dispose();

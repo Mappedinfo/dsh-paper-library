@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createFetchHandler } from './http.mjs';
 import { defaultLibrary } from './bridge.mjs';
 import { translationServerUrl } from './translation-server.mjs';
@@ -18,7 +20,26 @@ const paperAnalysis = configPath ? await createHeadlessAnalysis({library,python,
   modelConfig:await loadModelConfig(configPath)}) : undefined;
 const translationServer = translationServerUrl(option('--translation-server', undefined));
 const citationClaims = paperAnalysis ? (input, options) => paperAnalysis(input, options) : undefined;
-const handle = createFetchHandler({library,python,localStateHome,paperAnalysis,citationClaims,loopbackOnly:true,...(translationServer?{translationServer}:{})});
+const extensionEnabled = args.includes('--extension');
+let extensionToken;
+if (extensionEnabled) {
+  const supplied = option('--extension-token', process.env.PAPER_LIBRARY_EXTENSION_TOKEN);
+  extensionToken = typeof supplied === 'string' ? supplied.trim() : '';
+  if (!/^[a-f0-9]{16,128}$/i.test(extensionToken)) {
+    const directory = join(library, '.paper-library');
+    const tokenFile = join(directory, 'extension-token');
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    try { extensionToken = (await readFile(tokenFile, 'utf8')).trim(); } catch { extensionToken = ''; }
+    if (!/^[a-f0-9]{16,128}$/i.test(extensionToken)) {
+      extensionToken = randomBytes(24).toString('hex');
+      await writeFile(tokenFile, extensionToken + '\n', { encoding: 'utf8', mode: 0o600 });
+    }
+    console.log(`Chrome extension pairing token: ${extensionToken}`);
+    console.log(`Chrome extension token file: ${tokenFile}`);
+  }
+  console.log('Chrome extension bridge enabled for loopback and chrome-extension:// origins.');
+}
+const handle = createFetchHandler({library,python,localStateHome,paperAnalysis,citationClaims,loopbackOnly:true,allowExtensionOrigins:extensionEnabled,extensionToken,...(translationServer?{translationServer}:{})});
 void handle.startInkQueue().catch(error=>console.error(`Ink queue recovery: ${error.message}`));
 const server = createServer(async(req,res) => {
   try {

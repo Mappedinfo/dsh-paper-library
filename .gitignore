@@ -19,6 +19,7 @@ artifacts/
 *.sqlite*
 *.pdf
 *.png
+!chrome-extension/icons/*.png
 *.log
 coverage/
 _site/
