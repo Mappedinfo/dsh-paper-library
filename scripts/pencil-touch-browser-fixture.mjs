@@ -15,7 +15,7 @@ import { createLocalStateStore } from '../src/local-state.mjs';
 
 const project=dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project,'.local'),{recursive:true});
-const run=await mkdtemp(join(project,'.local/pencil-touch-')),library=join(run,'library'),python=join(project,'.venv/bin/python'),source=join(run,'synthetic.pdf');
+const run=await mkdtemp(join(project,'.local/pencil-touch-')),library=join(run,'library'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),source=join(run,'synthetic.pdf');
 const checks=[],errors=[],external=[],screenshots=[],writes=[];
 const record=name=>{checks.push(name);console.log(`PASS ${name}`);};
 const hash=async path=>createHash('sha256').update(await readFile(path)).digest('hex');

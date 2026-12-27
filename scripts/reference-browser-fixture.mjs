@@ -16,7 +16,7 @@ const harness = resolve(process.env.DSH_CHECKOUT ?? join(project, '../../deepsee
 const home = resolve(process.env.DSH_TEST_HOME ?? join(project, '.local/paper-chat-test-home'))
 const profile = process.env.DSH_TEST_PROFILE ?? 'paper-chat-test'
 const run = join(home, 'runs', `reference-browser-${randomUUID()}`)
-const python = join(project, '.venv/bin/python')
+const python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
 const reportPath = join(project, 'docs/validation/annotation-reference-browser.json')
 const checks = [], memorySamples = [], limitations = ['Synthetic documents only; no real-library or model-quality claim', 'Memory is sampled at four stages, not a high-water measurement; multiprocess RSS double-counts shared pages and excludes Python worker peaks']
 const record = value => { checks.push(value); console.log(`PASS ${value}`) }
@@ -40,7 +40,7 @@ try {
   const fixtureHome = join(run, 'home'), fixtureProfile = join(fixtureHome, 'profiles', profile)
   await mkdir(fixtureProfile, { recursive: true })
   for (const name of ['package.json', 'cordis.yml', 'cordis.patch.yml']) await copyFile(join(home, 'profiles', profile, name), join(fixtureProfile, name))
-  await symlink(join(home, 'profiles', profile, 'node_modules'), join(fixtureProfile, 'node_modules'), 'dir')
+  await symlink(join(home, 'profiles', profile, 'node_modules'), join(fixtureProfile, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
   const source = join(run, 'source'), library = join(run, 'library')
   const generated = spawnSync(python, ['scripts/create-demo.py', '--output', source], { cwd: project, encoding: 'utf8' })
   assert.equal(generated.status, 0, generated.stderr)

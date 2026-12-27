@@ -13,7 +13,7 @@ async function fixture(t) {
   const root = join(folder, 'manuscript');
   await mkdir(root);
   const options = { library: join(folder, 'library'), localStateHome: join(folder, 'state'),
-    python: fileURLToPath(new URL('../.venv/bin/python', import.meta.url)) };
+    python: fileURLToPath(new URL((process.platform === 'win32' ? '../.venv/Scripts/python.exe' : '../.venv/bin/python'), import.meta.url)) };
   const author = [{ family: 'Ng', given: 'Sample' }];
   const paper = async (citekey, title, DOI) => dispatch({ action: 'create', metadata: {
     type: 'article-journal', citekey, title, author, DOI, 'container-title': 'Synthetic Journal',

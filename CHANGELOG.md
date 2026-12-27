@@ -4,6 +4,13 @@
 
 ## 未发布
 
+## v0.4.1 — 2026-12-27
+
+- 适配 DeepSeek Harness 0.4：WebServer 已认证路由不再重复调用 Connection admission；论文冷会话改由 `sessionData` 创建并通过新版 Session Store 准备，保留 DSH 0.2–0.3 回退路径。
+- 宿主版本 peer 上界放宽到 `<0.5.0-0`；原生工具测试改用 `NativeToolRegistry` 与 `ctx.tools.getAll()`，冷会话测试改用 `dsh-session-store` 和 `sessionData` 插件。
+- Windows 源码安装与验证：构建脚本使用 `fileURLToPath`；安装脚本使用目录 junction 并按真实路径幂等判断；脚本与测试解析 `.venv/Scripts/python.exe`；临时文件替换对 Windows 瞬态 `EACCES`/`EBUSY`/`EPERM` 做有界重试；讨论稿发布脚本支持 `gh.cmd`。
+- 更新 DSH 0.4 宿主冒烟回执；语言测试提示版本对齐 `language-v3`，分析脚本移除写死的 POSIX `uv` 缓存路径。
+
 ## v0.4.0 — 2026-11-25
 
 - 词条和原句支持 DeepSeek 朗读，可在语言设置中选择 Stella 或 Tide。英文词条可生成、编辑并保存英式和美式 IPA。

@@ -17,7 +17,7 @@ await access(join(home, 'profiles', profile, 'package.json'))
 const run = join(home, 'runs', randomUUID())
 const source = join(run, 'source')
 const library = join(run, 'library')
-const python = join(project, '.venv/bin/python')
+const python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
 const reply = 'Synthetic reading reply: the saved annotation is on PDF page 2. This fixture makes no scientific claim.'
 const provider = 'paper-library-native-chat-fixture'
 const model = 'deterministic-reader'

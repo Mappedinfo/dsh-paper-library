@@ -13,7 +13,7 @@ const project = dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project, '.local'), { recursive: true });
 const run = await mkdtemp(join(project, '.local/selection-browser-'));
 const library = join(run, 'library'), checks = [], errors = [], external = [], screenshots = [];
-const python = join(project, '.venv/bin/python');
+const python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 const record = value => { checks.push(value); console.log(`PASS ${value}`); };
 const source = join(run, 'selection.pdf');
 const generated = spawnSync(python, ['-c', `

@@ -29,7 +29,7 @@ Paper Library 将文献收集、PDF 阅读与批注、知识整理和 LaTeX 写�
 | 积累语言与知识 | 中英翻译、五种表述优化方向、双语词条与原句来源、全文分析与引用图谱 |
 | 写作与展示 | 多文献画板、LaTeX 工作台、PlainDeck Slides 与可编辑 PPTX 导出 |
 
-**版本说明**：当前源码版本为 `0.4.0`。npm 徽章显示注册表上的实际版本，使用 `npm view @mappedinfo/dsh-paper-library version` 可核对。安装方式见[安装与开发](#安装与开发)。
+**版本说明**：当前源码版本为 `0.4.1`，支持 DeepSeek Harness 0.4（已在 `0.4.0-rc.1` 验证）。npm 徽章显示注册表上的实际版本，使用 `npm view @mappedinfo/dsh-paper-library version` 可核对。安装方式见[安装与开发](#安装与开发)。
 
 **把使用说明当作演示来试用**：[PDF 手册](docs/demo/guide.pdf) · [带批注 PDF 示例](docs/demo/guide-annotated.pdf) · [可编辑动态 PPTX](docs/demo/slides.pptx) · [PlainDeck 项目 ZIP](docs/demo/slides.zip) · [Slides 静态 PDF](docs/demo/slides.pdf)。导入手册阅读批注，导入 ZIP 修改并再次导出；[主稿与复现说明](docs/demo/README.md)记录内容和验证范围。
 
@@ -585,7 +585,7 @@ PDF 上传和下载均使用流式处理，不做整份 Base64 拷贝。服务�
 
 在已有 DSH 中使用，请见[快速安装到 DSH](#快速安装到-dsh)。以下步骤用于从源码安装和开发。
 
-**当前源码版本为 v0.4.0，新增词条朗读、音色设置与英美音标。** 用 `npm view @mappedinfo/dsh-paper-library version` 核对 `latest`，或按下方步骤安装当前 `main` 源码。
+**当前源码版本为 v0.4.1，适配 DeepSeek Harness 0.4，并修复 Windows 源码安装与测试路径。** 用 `npm view @mappedinfo/dsh-paper-library version` 核对 `latest`，或按下方步骤安装当前 `main` 源码。
 
 Node `^22.19 || >=24`、Python `>=3.11`、`uv` 和已构建的本地 DeepSeek Harness。
 

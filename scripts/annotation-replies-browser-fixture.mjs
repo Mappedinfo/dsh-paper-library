@@ -12,7 +12,7 @@ import {createFetchHandler} from '../src/http.mjs'
 import {createLocalStateStore} from '../src/local-state.mjs'
 const project=dirname(dirname(fileURLToPath(import.meta.url)))
 await mkdir(join(project,'.local'),{recursive:true})
-const run=await mkdtemp(join(project,'.local/annotation-replies-browser-')),library=join(run,'library'),home=join(run,'home'),python=join(project,'.venv/bin/python'),original=join(run,'original.pdf')
+const run=await mkdtemp(join(project,'.local/annotation-replies-browser-')),library=join(run,'library'),home=join(run,'home'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),original=join(run,'original.pdf')
 const made=spawnSync(python,['-c','import pymupdf,sys; d=pymupdf.open(); p=d.new_page(); p.insert_text((50,80),"Synthetic annotation reply acceptance"); d.save(sys.argv[1]); d.close()',original],{encoding:'utf8'})
 assert.equal(made.status,0,made.stderr)
 const digest=async()=>createHash('sha256').update(await readFile(original)).digest('hex'),originalHash=await digest()

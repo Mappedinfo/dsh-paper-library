@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { writeFile } from 'node:fs/promises'
+import { realpath, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -49,14 +49,15 @@ try {
   const catalog = await rpc('skills/list',{sessionId})
   const fetchSkill = catalog.skills.find(skill=>skill.name==='paper-library-fetch')
   assert.ok(fetchSkill?.modelInvocable,'Bundled fetch skill must be visible in the real session catalog')
-  assert.equal(fetchSkill.path,join(project,'skills/paper-library-fetch/SKILL.md'),'The selected skill must be the independent plugin adaptation')
+  assert.equal(await realpath(fetchSkill.path),await realpath(join(project,'skills/paper-library-fetch/SKILL.md')),'The selected skill must be the independent plugin adaptation')
   const index = await fetch(`${origin}/`, { headers: authorized })
-  assert.equal(index.status, 200)
   const html = await index.text()
+  assert.equal(index.status, 200, `${html}\n${errorLogs}`.trim())
   assert.ok(html.includes('@mappedinfo/dsh-paper-library'), 'Plugin must appear in the host-generated browser module graph')
   const ui = await fetch(`${origin}/api/paper-library/`, { headers: authorized })
-  assert.equal(ui.status, 200)
-  assert.ok((await ui.text()).includes('app.js'))
+  const uiText = await ui.text()
+  assert.equal(ui.status, 200, `${uiText}\n${logs.replace(/token=[^\s&]+/g, 'token=<redacted>')}\n${errorLogs}`.trim())
+  assert.ok(uiText.includes('app.js'))
   const unauthenticated = await fetch(`${origin}/api/paper-library/`)
   assert.equal(unauthenticated.status, 401)
   const crossOrigin = await fetch(`${origin}/api/paper-library/api`, { method: 'POST', headers: { ...authorized, Origin: 'https://example.invalid', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'status' }) })

@@ -54,7 +54,7 @@ try {
   project = (await call({ action: 'latex_project_create', root, title: `合成插件验收 ${Date.now()}` })).project
   const formulas = await call({ action: 'latex_formula_check', id: project.id })
   assert.equal(formulas.summary.formulas, 1); assert.equal(formulas.summary.errors, 0)
-  const workbook = execFileSync(fileURLToPath(new URL('../.venv/bin/python', import.meta.url)), ['-c', 'import base64,io;from openpyxl import Workbook;b=Workbook();b.active.append(["Synthetic",7]);s=io.BytesIO();b.save(s);print(base64.b64encode(s.getvalue()).decode())'], {encoding:'utf8'}).trim()
+  const workbook = execFileSync(fileURLToPath(new URL((process.platform === 'win32' ? '../.venv/Scripts/python.exe' : '../.venv/bin/python'), import.meta.url)), ['-c', 'import base64,io;from openpyxl import Workbook;b=Workbook();b.active.append(["Synthetic",7]);s=io.BytesIO();b.save(s);print(base64.b64encode(s.getvalue()).decode())'], {encoding:'utf8'}).trim()
   const table = await call({ action: 'latex_table_import', data_base64: workbook })
   assert.deepEqual(table.rows, [['Synthetic','7']])
   record('formula extraction and XLSX values load through the authenticated DSH endpoint')

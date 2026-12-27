@@ -55,11 +55,12 @@ try {
   const templateProfile = join(templateHome, 'profiles', profile), fixtureProfile = join(home, 'profiles', profile)
   await access(join(templateProfile, 'package.json')); await mkdir(fixtureProfile, { recursive: true })
   for (const filename of ['package.json', 'cordis.yml', 'cordis.patch.yml']) await copyFile(join(templateProfile, filename), join(fixtureProfile, filename))
-  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), 'dir')
-  const generated = spawnSync('uv', ['run', 'python', '-c', `import pymupdf,sys\ndoc=pymupdf.open()\nfor text in ["Synthetic source page one. The method compares twelve sample trips.","UNSELECTED_PAPER_ANALYSIS_SENTINEL must never reach the model.","Synthetic source page three. Evidence supports only the observed sample.","NATIVE_ANALYSIS_CANCEL_FIXTURE", "Synthetic final page."]:\n page=doc.new_page();page.insert_text((50,70),text)\ndoc.save(sys.argv[1]);doc.close()`, sourcePdf], { cwd: project, encoding: 'utf8', env: { ...process.env, UV_CACHE_DIR: '/private/tmp/codex-uv' } })
+  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
+  const uvCache = process.env.UV_CACHE_DIR ?? join(project, '.local/uv-cache')
+  const generated = spawnSync('uv', ['run', 'python', '-c', `import pymupdf,sys\ndoc=pymupdf.open()\nfor text in ["Synthetic source page one. The method compares twelve sample trips.","UNSELECTED_PAPER_ANALYSIS_SENTINEL must never reach the model.","Synthetic source page three. Evidence supports only the observed sample.","NATIVE_ANALYSIS_CANCEL_FIXTURE", "Synthetic final page."]:\n page=doc.new_page();page.insert_text((50,70),text)\ndoc.save(sys.argv[1]);doc.close()`, sourcePdf], { cwd: project, encoding: 'utf8', env: { ...process.env, UV_CACHE_DIR: uvCache } })
   assert.equal(generated.status, 0, generated.stderr)
   const originalHash = createHash('sha256').update(await readFile(sourcePdf)).digest('hex')
-  const [paper] = (await core({action:'import',items:[{id:'SyntheticNativeAnalysis',title:'Synthetic native selected-paper analysis',author:[{family:'Fixture'}],attachments:[{path:sourcePdf}]}]}, {library,python:join(project,'.venv/bin/python')})).items
+  const [paper] = (await core({action:'import',items:[{id:'SyntheticNativeAnalysis',title:'Synthetic native selected-paper analysis',author:[{family:'Fixture'}],attachments:[{path:sourcePdf}]}]}, {library,python:join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))})).items
   let host = await startHost()
   const unauthenticated = await fetch(`${host.origin}/api/paper-library/api`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'paper_analysis_start',id:paper.id,request_id:'untrusted'})})
   assert.equal(unauthenticated.status,401); assert.equal((await host.api({action:'status'})).paper_analysis,true)
@@ -114,7 +115,7 @@ try {
   const defaults=await host.api({action:'settings_get'})
   assert.equal(defaults.value.auto_analysis,true);assert.equal(defaults.value.analysis_fill,true)
   const fullPdf=join(run,'synthetic-full-paper.pdf')
-  const created=spawnSync('uv',['run','python','-c','import pymupdf,sys\ndoc=pymupdf.open()\nfor i in range(13):\n page=doc.new_page();page.insert_text((50,70),f"AUTO_FULL_TEXT Synthetic automatic page {i+1}. Source bounded evidence.")\ndoc.save(sys.argv[1]);doc.close()',fullPdf],{cwd:project,encoding:'utf8',env:{...process.env,UV_CACHE_DIR:'/private/tmp/codex-uv'}})
+  const created=spawnSync('uv',['run','python','-c','import pymupdf,sys\ndoc=pymupdf.open()\nfor i in range(13):\n page=doc.new_page();page.insert_text((50,70),f"AUTO_FULL_TEXT Synthetic automatic page {i+1}. Source bounded evidence.")\ndoc.save(sys.argv[1]);doc.close()',fullPdf],{cwd:project,encoding:'utf8',env:{...process.env,UV_CACHE_DIR:uvCache}})
   assert.equal(created.status,0,created.stderr)
   const imported=await host.api({action:'import',path:fullPdf}),fullPaper=imported.items[0]
   assert.equal(imported.analysis_queue[0].status,'queued')

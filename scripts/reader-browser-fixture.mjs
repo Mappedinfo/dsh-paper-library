@@ -14,7 +14,7 @@ const project = dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project, '.local'), { recursive: true });
 const run = await mkdtemp(join(project, '.local/reader-browser-'));
 const library = join(run, 'library'), source = join(run, 'source'), checks = [], screenshots = [];
-const python = join(project, '.venv/bin/python');
+const python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 const generated = spawnSync(python, ['scripts/create-reader-demo.py', '--output', source], { cwd: project, encoding: 'utf8' });
 assert.equal(generated.status, 0, generated.stderr);
 const sourcePath = join(source, 'continuous-reader-synthetic.pdf');

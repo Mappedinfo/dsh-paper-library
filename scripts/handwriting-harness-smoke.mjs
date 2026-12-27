@@ -16,7 +16,7 @@ const profile = process.env.DSH_TEST_PROFILE ?? 'paper-chat-test'
 assert.ok(relative(join(project, '.local'), templateHome) && !relative(join(project, '.local'), templateHome).startsWith('..'), 'Use only an ignored synthetic profile')
 assert.match(profile, /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/)
 const run = join(templateHome, 'runs', `handwriting-${randomUUID()}`), home = join(run, 'home'), library = join(run, 'library')
-const source = join(run, 'synthetic.pdf'), png = join(run, 'synthetic.png'), python = join(project, '.venv/bin/python')
+const source = join(run, 'synthetic.pdf'), png = join(run, 'synthetic.png'), python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
 const provider = 'paper-library-native-vision-fixture', model = 'deterministic-vision'
 const checks = [], record = name => { checks.push(name); console.log(`PASS ${name}`) }
 let child, logs = '', startupTimer, report
@@ -28,7 +28,7 @@ try {
   const templateProfile = join(templateHome, 'profiles', profile), fixtureProfile = join(home, 'profiles', profile)
   await mkdir(fixtureProfile, { recursive: true })
   for (const file of ['package.json', 'cordis.yml', 'cordis.patch.yml']) await copyFile(join(templateProfile, file), join(fixtureProfile, file))
-  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), 'dir')
+  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
   await writeFile(join(run, 'cordis.patch.yml'), `- id: agent-default-model\n  config:\n    provider: ${provider}\n    model: ${model}\n- insert:\n    - id: ${provider}\n      name: ./fixture.mjs\n`)
   await writeFile(join(run, 'fixture.mjs'), `
 import assert from 'node:assert/strict'
@@ -62,7 +62,9 @@ export function apply(ctx) {
   }
   ctx.effect(() => ctx.llm.registerAdapter(['${provider}'], new Adapter()), 'synthetic vision adapter')
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/api/handwriting-fixture', handler(req, res) {
-    const rejection = ctx.connection.requestRejection(req)
+    const rejection = typeof ctx.connection.requestRejection === 'function'
+      ? ctx.connection.requestRejection(req)
+      : undefined
     if (rejection !== undefined) { res.writeHead(rejection); res.end(); return }
     res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(observation))
   } }), 'synthetic vision observations')

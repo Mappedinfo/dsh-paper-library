@@ -13,7 +13,7 @@ import { core } from '../src/bridge.mjs';
 const project = dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project, '.local'), { recursive: true });
 const run = await mkdtemp(join(project, '.local/pencil-browser-'));
-const library = join(run, 'library'), python = join(project, '.venv/bin/python');
+const library = join(run, 'library'), python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 const source = join(run, 'pencil.pdf');
 const checks = [], errors = [], external = [], screenshots = [], writes = [];
 const record = value => { checks.push(value); console.log(`PASS ${value}`); };

@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url'
 import { profileSnapshot, verifyProfileInstall } from '../src/harness/profile-audit.mjs'
 
 const project = dirname(dirname(fileURLToPath(import.meta.url)))
+const samePath = (left, right) => process.platform === 'win32'
+  ? left.toLowerCase() === right.toLowerCase()
+  : left === right
 const parsed = {}
 for (let i = 2; i < process.argv.length; i += 2) {
   const option = process.argv[i]
@@ -54,10 +57,12 @@ for (const [name, relative] of [
   await mkdir(dirname(link), { recursive: true })
   try {
     const existing = await lstat(link)
-    if (!existing.isSymbolicLink() || await realpath(link) !== await realpath(target)) throw new Error(`Existing peer ${name} differs; preserve it and choose a clean plugin checkout`)
+    if (!samePath(await realpath(link), await realpath(target))) throw new Error(`Existing peer ${name} differs; preserve it and choose a clean plugin checkout`)
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
-    await symlink(target, link, 'dir')
+    // Windows junctions link local directories without the symlink privilege
+    // (Developer Mode or elevation) that `symlink(..., process.platform === 'win32' ? 'junction' : 'dir')` requires.
+    await symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir')
   }
 }
 

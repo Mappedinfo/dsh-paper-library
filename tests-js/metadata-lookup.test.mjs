@@ -292,7 +292,7 @@ test('metadata_lookup returns a review draft, preserves manual fields and JCR, a
   const f=await fixture(t,{DOI:'10.1234/metadata',title:'Manually corrected title',abstract:'Manual abstract',citekey:'keep-key',URL:'https://manual.example/article',
     author:[{given:'Alice',family:'Reader'},{given:'Bob',family:'Writer',affiliation:[{name:'Manual Institute'}]}],
     publication_dates:{published:'2026',accepted:'2025-11-01'},journal_rankings:[ranking],tags:['manual-tag']});
-  const generated=spawnSync(join(projectRoot,'.venv/bin/python'),['scripts/create-demo.py','--output',join(f.directory,'source')],{cwd:projectRoot,encoding:'utf8'});
+  const generated=spawnSync(join(projectRoot,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),['scripts/create-demo.py','--output',join(f.directory,'source')],{cwd:projectRoot,encoding:'utf8'});
   assert.equal(generated.status,0,generated.stderr);
   await dispatch({action:'attach',id:f.item.id,path:join(f.directory,'source','example-1.pdf')},{library:f.library});
   const current=await core({action:'get',id:f.item.id},{library:f.library});
@@ -611,7 +611,7 @@ test('ambiguous title candidates never select an arbitrary DOI',async t=>{
 
 test('single-paper identifier probing reads synthetic PDF locally and preserves original bytes',async t=>{
  const f=await fixture(t);const path=join(f.directory,'synthetic-id.pdf');
- const generated=spawnSync(join(projectRoot,'.venv/bin/python'),['-c','import pymupdf,sys; d=pymupdf.open(); p=d.new_page(); p.insert_text((50,60),"Synthetic identifier probe\\narXiv:2006.11239\\n10.1234/synthetic-probe"); d.save(sys.argv[1]); d.close()',path],{encoding:'utf8'});assert.equal(generated.status,0,generated.stderr);
+ const generated=spawnSync(join(projectRoot,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),['-c','import pymupdf,sys; d=pymupdf.open(); p=d.new_page(); p.insert_text((50,60),"Synthetic identifier probe\\narXiv:2006.11239\\n10.1234/synthetic-probe"); d.save(sys.argv[1]); d.close()',path],{encoding:'utf8'});assert.equal(generated.status,0,generated.stderr);
  const before=hash(await readFile(path));await dispatch({action:'attach',id:f.item.id,path},{library:f.library});
  const result=await core({action:'metadata_probe',id:f.item.id},{library:f.library});
  assert.equal(result.arxiv,'2006.11239');assert.equal(result.doi,'10.1234/synthetic-probe');assert.equal(hash(await readFile(path)),before);assert.equal(result.text,undefined);

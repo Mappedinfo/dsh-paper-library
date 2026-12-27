@@ -10,7 +10,7 @@ import {createFetchHandler} from '../src/http.mjs';
 
 test('native reader reply travels through HTTP and bridge, stays independently referenceable and does not auto-ask AI',async t=>{
  const root=await mkdtemp(join(tmpdir(),'native-remark-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const python=resolve('.venv/bin/python'),path=join(root,'synthetic.pdf'),options={library:join(root,'library'),localStateHome:join(root,'home'),python};
+ const python=resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),path=join(root,'synthetic.pdf'),options={library:join(root,'library'),localStateHome:join(root,'home'),python};
  execFileSync(python,['-c',`import pymupdf,sys
 with pymupdf.open() as d:
  p=d.new_page();p.insert_text((50,80),'Synthetic source sentence.');d.save(sys.argv[1])`,path]);
@@ -28,7 +28,7 @@ with pymupdf.open() as d:
 
 test('rectangle screenshot reaches the Python worker through HTTP and retries without touching original PDF',async t=>{
  const root=await mkdtemp(join(tmpdir(),'native-preview-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const python=resolve('.venv/bin/python'),path=join(root,'synthetic.pdf'),options={library:join(root,'library'),localStateHome:join(root,'home'),python};
+ const python=resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),path=join(root,'synthetic.pdf'),options={library:join(root,'library'),localStateHome:join(root,'home'),python};
  execFileSync(python,['-c',`import pymupdf,sys
 with pymupdf.open() as d:
  p=d.new_page();p.insert_text((50,80),'Synthetic figure.');d.save(sys.argv[1])`,path]);

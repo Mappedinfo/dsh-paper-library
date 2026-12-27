@@ -23,7 +23,7 @@ const fileHash = async path => hash(await readFile(path))
 async function fixture(t, kinds = ['text', 'text', 'text']) {
   const root = await mkdtemp(join(tmpdir(), 'paper-preprocessing-integration-'))
   const library = join(root, 'library'), localStateHome = join(root, 'state')
-  const python = resolve('.venv/bin/python'), calls = [], kernel = []
+  const python = resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')), calls = [], kernel = []
   let analysis
   t.after(async () => { analysis?.dispose(); await rm(root, { recursive: true, force: true }) })
   // 只有本次生成的练习文本、几何图像和批注；不打开私人文献或调用模型网络。

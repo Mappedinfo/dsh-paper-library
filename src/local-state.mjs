@@ -4,10 +4,10 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { chmod, lstat, mkdir, open, opendir, realpath, rename, rm } from 'node:fs/promises';
+import { chmod, lstat, mkdir, open, opendir, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { syncDirectory } from './fs-portability.mjs';
+import { renameAtomic, syncDirectory } from './fs-portability.mjs';
 
 const MAX_RECORD_BYTES = 256 * 1024, MAX_LIST_BYTES = 8 * 1024 * 1024;
 const KEY = /^[A-Za-z][A-Za-z0-9_.-]*(?::[A-Za-z0-9_.-]+)*$/;
@@ -144,7 +144,7 @@ async function writeDurable(path, text) {
   try {
     handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
     await handle.writeFile(text, 'utf8'); await handle.sync(); await handle.close(); handle = null;
-    await safeFile(path, true); await rename(temporary, path);
+    await safeFile(path, true); await renameAtomic(temporary, path);
     await syncDirectory(dirname(path));
   } finally { await handle?.close(); await rm(temporary, { force: true }); }
 }

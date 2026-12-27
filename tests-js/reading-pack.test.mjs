@@ -17,7 +17,7 @@ async function fixture(t) {
   const library = join(root, 'library')
   await mkdir(library)
   t.after(() => rm(root, { recursive: true, force: true }))
-  const python = resolve('.venv/bin/python')
+  const python = resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
   const { stdout } = await run('uv', ['run', '--offline', '--no-project', '--python', python, 'python', '-B', '-c', `
 import json, sys
 from pathlib import Path

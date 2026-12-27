@@ -4,18 +4,24 @@ import { pipeline } from 'node:stream/promises'
 /** Adapt the authenticated Harness HTTP carrier to the shared streaming Fetch handler. */
 export function createNodeHandler(connection, fetchHandler) {
   return async (req, res) => {
-    const rejection = connection.requestRejection(req)
-    if (rejection !== undefined) {
-      res.writeHead(rejection, { 'content-type': 'text/plain; charset=utf-8' })
-      res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
-      return
-    }
     const abort = new AbortController()
     const onAborted = () => abort.abort(new Error('Client disconnected'))
     const onClose = () => { if (!res.writableEnded) onAborted() }
     req.once('aborted', onAborted)
     res.once('close', onClose)
     try {
+      // Newer DSH WebServer routes authenticate and admit the request before
+      // calling their handler. Older DSH releases did not, so keep their
+      // requestRejection check when it is still present instead of repeating
+      // admission through the newer Connection association API.
+      if (typeof connection.requestRejection === 'function') {
+        const rejection = connection.requestRejection(req)
+        if (rejection !== undefined) {
+          res.writeHead(rejection, { 'content-type': 'text/plain; charset=utf-8' })
+          res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
+          return
+        }
+      }
       const method = req.method ?? 'GET'
       const scheme = req.socket?.encrypted ? 'https' : 'http'
       const request = new Request(new URL(req.url ?? '/', `${scheme}://${req.headers.host}`), {

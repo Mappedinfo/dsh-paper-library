@@ -100,7 +100,7 @@ test('a restarted pending request does not resend and invalid input allocates no
 
 test('HTTP host caption → bridge → native PDF stores one /IRT reply; standalone and forged saves rejected', async t => {
   const root = await mkdtemp(join(tmpdir(), 'paper-caption-')); t.after(() => rm(root, { recursive: true, force: true }))
-  const python = resolve('.venv/bin/python'), source = join(root, 'synthetic.pdf'), options = { library: join(root, 'library'), localStateHome: join(root, 'home'), python }
+  const python = resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')), source = join(root, 'synthetic.pdf'), options = { library: join(root, 'library'), localStateHome: join(root, 'home'), python }
   execFileSync(python, ['-c', 'import pymupdf,sys\nd=pymupdf.open();p=d.new_page(width=500,height=600);p.draw_rect(pymupdf.Rect(100,100,250,220),fill=(1,0,0));d.save(sys.argv[1])', source])
   const original = await readFile(source)
   const paper = (await dispatch({ action: 'import', path: source }, options)).items[0]

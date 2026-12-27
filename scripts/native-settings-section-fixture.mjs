@@ -52,7 +52,7 @@ try {
   const templateProfile = join(templateHome, 'profiles', profile), fixtureProfile = join(home, 'profiles', profile)
   await access(join(templateProfile, 'package.json')); await mkdir(fixtureProfile, { recursive: true }); await mkdir(library, { recursive: true })
   for (const name of ['package.json', 'cordis.yml', 'cordis.patch.yml']) await copyFile(join(templateProfile, name), join(fixtureProfile, name))
-  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), 'dir')
+  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
   host = await startHost()
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
   browser = await chromium.launch({ headless: true })

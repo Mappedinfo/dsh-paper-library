@@ -20,7 +20,7 @@ const templateHome = resolve(process.env.DSH_TEST_HOME ?? join(project, '.local/
 const profile = process.env.DSH_TEST_PROFILE ?? 'paper-chat-test';
 assert.ok(relative(join(project, '.local'), templateHome) && !relative(join(project, '.local'), templateHome).startsWith('..'));
 assert.match(profile, /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/);
-const run = join(templateHome, 'runs', `challenge-${randomUUID()}`), home = join(run, 'home'), library = join(run, 'library'), python = join(project, '.venv/bin/python');
+const run = join(templateHome, 'runs', `challenge-${randomUUID()}`), home = join(run, 'home'), library = join(run, 'library'), python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 const checks = [];
 let child, startupTimer, logs = '';
 const record = value => { checks.push(value); console.log(`PASS ${value}`); };
@@ -68,7 +68,7 @@ try {
   const fixtureProfile = join(home, 'profiles', profile);
   await mkdir(fixtureProfile, { recursive: true });
   for (const filename of ['package.json', 'cordis.yml', 'cordis.patch.yml']) await copyFile(join(templateHome, 'profiles', profile, filename), join(fixtureProfile, filename));
-  await symlink(join(templateHome, 'profiles', profile, 'node_modules'), join(fixtureProfile, 'node_modules'), 'dir');
+  await symlink(join(templateHome, 'profiles', profile, 'node_modules'), join(fixtureProfile, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   await mkdir(library, { recursive: true });
 
   // Synthetic paper with a real (generated) PDF plus one accepted difficulty

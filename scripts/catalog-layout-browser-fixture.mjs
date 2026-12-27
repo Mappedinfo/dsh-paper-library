@@ -12,7 +12,7 @@ import {createLocalStateStore} from '../src/local-state.mjs';
 const project=dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project,'.local'),{recursive:true});
 const run=await mkdtemp(join(project,'.local/catalog-layout-browser-'));
-const library=join(run,'library'),home=join(run,'home'),python=join(project,'.venv/bin/python');
+const library=join(run,'library'),home=join(run,'home'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 const longTitle='Synthetic catalog containment: How exceptionally long research titles remain readable while columns for authors, publication dates and dataset identities stay aligned in a narrow research workspace';
 const authors=Array.from({length:12},(_,i)=>({given:`Synthetic author ${i}`,family:'Demonstration',affiliation:[{name:'A deliberately long synthetic research institute used only for layout validation'}]}));
 const [paper]=(await core({action:'import',items:[{id:'CatalogContainment',title:longTitle,author:authors,'container-title':'Synthetic Journal of Detailed UI Acceptance and Repeatable Local Workflows',issued:{'date-parts':[[2026]]},DOI:'10.1234/synthetic-catalog-layout',citationKey:'SyntheticLongCatalogKey2026'},{id:'CatalogOther',title:'A short synthetic title',author:[{family:'Fixture'}]}]},{library,python})).items;

@@ -19,7 +19,7 @@ const project = dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project, '.local'), { recursive: true });
 const run = await mkdtemp(join(project, '.local/latex-demo-'));
 const library = join(run, 'library'), manuscript = join(run, 'manuscript');
-const python = join(project, '.venv/bin/python');
+const python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 await mkdir(manuscript, { recursive: true });
 const source = String.raw`\documentclass[11pt]{article}
 \usepackage[margin=22mm]{geometry}

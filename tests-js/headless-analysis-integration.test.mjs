@@ -21,7 +21,7 @@ const digest = async path => createHash('sha256').update(await readFile(path)).d
 
 test('large first answer batch still produces a note with late-batch evidence through the real Python source binder', { timeout: 240000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'paper-note-budget-integration-'))
-  const library = join(root, 'library'), localStateHome = join(root, 'state'), python = resolve('.venv/bin/python')
+  const library = join(root, 'library'), localStateHome = join(root, 'state'), python = resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
   let analysis
   try {
     const fixture = await run('uv', ['run', '--offline', '--no-project', '--python', python, 'python', '-B', '-c', `
@@ -104,7 +104,7 @@ library.close()
 test('headless batches read synthetic PDFs through the real worker and share question records with HTTP and CLI', { timeout: 60000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'paper-headless-integration-'))
   const library = join(root, 'library'), localStateHome = join(root, 'state')
-  const python = resolve('.venv/bin/python')
+  const python = resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
   let analysis, observer
   try {
     // 本地合成学习练习；不读取真实文献，不调用外部 API。

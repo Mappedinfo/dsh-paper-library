@@ -14,7 +14,7 @@ const root = join(project, '.local/promotion-learning-methods')
 const source = join(root, 'source')
 const library = join(root, 'library')
 const marker = join(root, 'synthetic-demo.json')
-const python = join(project, '.venv/bin/python')
+const python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
 const options = { library, python }
 const identity = { kind: 'paper-library-public-learning-methods-demo', version: 2 }
 const quote = "A useful reading note connects the author's claim to its supporting evidence."

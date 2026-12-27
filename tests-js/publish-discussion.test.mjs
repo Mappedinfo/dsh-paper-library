@@ -60,6 +60,7 @@ async function fixture(t,{receipt=verified,node=original,body=newBody,configTitl
     writeFile(join(cwd,'docs/community/showcase.md'),body),writeFile(join(cwd,imagePath),image),
     writeFile(join(cwd,'mock-github.json'),JSON.stringify({viewer:'owner',node,template:original,image,calls:[],mutations:[],...mock})),
     writeFile(join(cwd,'bin/gh'),fakeGh),
+    ...(process.platform==='win32'?[writeFile(join(cwd,'bin/gh.cmd'),`@echo off\r\n"${process.execPath}" "%~dp0gh" %*\r\n`)]:[]),
     ...(receipt?[writeFile(join(cwd,'docs/community/discussion.json'),JSON.stringify(receipt))]:[]),
   ]);
   await chmod(join(cwd,'bin/gh'),0o755);

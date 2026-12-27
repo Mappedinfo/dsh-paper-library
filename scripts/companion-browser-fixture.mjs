@@ -12,7 +12,7 @@ import {createLocalStateStore} from '../src/local-state.mjs'
 import {createPaperLibrarySettings} from '../src/harness/settings.mjs'
 import {createCompanionQueue} from '../src/harness/companion-queue.mjs'
 const project=process.cwd();await mkdir('.local',{recursive:true})
-const run=await mkdtemp(join(project,'.local/companion-browser-')),library=join(run,'library'),python=join(project,'.venv/bin/python')
+const run=await mkdtemp(join(project,'.local/companion-browser-')),library=join(run,'library'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
 const source=join(run,'source.pdf'),made=spawnSync(python,['-c','import pymupdf,sys;d=pymupdf.open();p=d.new_page();p.insert_text((50,80),"A synthetic claim needs evidence.");d.save(sys.argv[1]);d.close()',source],{encoding:'utf8'});assert.equal(made.status,0,made.stderr)
 const call=request=>core(request,{library,python}),paper=(await call({action:'import',path:source})).items[0]
 const store=createLocalStateStore({library,home:join(run,'home')}),settings=createPaperLibrarySettings({store})

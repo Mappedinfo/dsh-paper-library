@@ -49,7 +49,7 @@ try {
   const templateProfile = join(templateHome, 'profiles', profile), fixtureProfile = join(home, 'profiles', profile)
   await access(join(templateProfile, 'package.json')); await mkdir(fixtureProfile, { recursive: true })
   for (const filename of ['package.json', 'cordis.yml', 'cordis.patch.yml']) await copyFile(join(templateProfile, filename), join(fixtureProfile, filename))
-  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), 'dir')
+  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
   let host = await startHost()
   const unauthorized = await fetch(`${host.origin}/api/paper-library/api`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'resource_list' }) })
   assert.equal(unauthorized.status, 401)

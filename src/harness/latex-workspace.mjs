@@ -15,10 +15,11 @@
  *   reported instead of duplicated.
  */
 import { execFile } from 'node:child_process'
-import { copyFile, mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { renameAtomic } from '../fs-portability.mjs'
 
 const MAX_CONFIG_BYTES = 256 * 1024
 const MAX_NAME = 60
@@ -148,7 +149,7 @@ function uniqueField(sources, field, base) {
 }
 
 export function createLatexWorkspace({ config = {}, dispatch, settings, library, python, fs = {}, run } = {}) {
-  const io = { readFile, writeFile, mkdir, stat, rename, copyFile, realpath, ...fs }
+  const io = { readFile, writeFile, mkdir, stat, rename: renameAtomic, copyFile, realpath, ...fs }
   if (typeof dispatch !== 'function') throw new Error('paper-library: the LaTeX workspace needs the library dispatch')
 
   const root = () => resolve(config.latexRoot || join(dshHome(config), 'manuscripts'))

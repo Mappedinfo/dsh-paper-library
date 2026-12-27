@@ -15,7 +15,7 @@ import { createLocalStateStore } from '../src/local-state.mjs';
 import { createHandwriting } from '../src/harness/handwriting.mjs';
 const project = dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project, '.local'), { recursive: true });
-const run = await mkdtemp(join(project, '.local/handwriting-browser-')), library = join(run, 'library'), python = join(project, '.venv/bin/python'), source = join(run, 'synthetic.pdf');
+const run = await mkdtemp(join(project, '.local/handwriting-browser-')), library = join(run, 'library'), python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')), source = join(run, 'synthetic.pdf');
 const made = spawnSync(python, ['-c', `import pymupdf,sys
 doc=pymupdf.open(); page=doc.new_page(width=595,height=842)
 page.insert_textbox((48,60,540,300), 'Synthetic handwriting notes stay attached to standard text annotations. '*8, fontsize=12)

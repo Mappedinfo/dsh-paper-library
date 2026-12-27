@@ -132,7 +132,9 @@ export function apply(ctx) {
   ctx.effect(() => ctx.llm.registerAdapter([PROVIDER], new ReadingAdapter(observation)), 'paper-library: deterministic test model')
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix', path: '/api/paper-chat-fixture', handler(req, res) {
-      const rejection = ctx.connection.requestRejection(req)
+      const rejection = typeof ctx.connection.requestRejection === 'function'
+        ? ctx.connection.requestRejection(req)
+        : undefined
       if (rejection !== undefined) { res.writeHead(rejection); res.end(); return }
       const url = new URL(req.url, 'http://127.0.0.1')
       const ids = url.searchParams.getAll('session')

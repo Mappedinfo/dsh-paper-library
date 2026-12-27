@@ -1,6 +1,6 @@
 # Paper Library 当前交接
 
-更新时间：2026-11-12（Asia/Shanghai）。本文件是唯一当前状态入口，不是逐轮聊天记录。
+更新时间：2026-12-27（Asia/Shanghai）。本文件是唯一当前状态入口，不是逐轮聊天记录。
 
 ## 1. 接续时先做什么
 
@@ -13,6 +13,8 @@
 历史已移至 [HANDOFF.history.md](HANDOFF.history.md)。该文件约 298 KB，**不应默认读取**；需要旧任务证据时先 `rg -n '关键词' HANDOFF.history.md`，再读取命中附近的小段。npm 安装包未包含历史档案时，请在源码仓库查看。
 
 ## 2. 当前任务与实际状态
+
+2026-12-27。适配 DeepSeek Harness `0.4.0-rc.1`：宿主 peer 上界放宽到 `<0.5.0-0`；路由不再在 WebServer 认证后重复做 Connection admission；当前冷会话通过 `sessionData.create` 和会话 Store 的 `prepare(data, { mode: 'create' })` 创建，旧版路径保留为回退。DSH 0.4 网页、原生对话、手写、语言与数据集/知识宿主冒烟通过；`paper-analysis` 宿主冒烟仍受既有问卷 v5 夹具漂移影响而只完成部分问题，未作为 0.4 回归通过。Windows 侧修复构建脚本 URL 路径、junction 安装、`.venv/Scripts/python.exe` 解析、临时替换重试及 `gh.cmd` 调用；文件级符号链接测试仍受本机未开启开发者模式限制。
 
 2026-11-25。界面配色为新 PDF 批注提供配套的浅色高亮与深色线条，阅读工具栏可按主题覆盖或恢复默认。设置弹窗和全页设置共用左侧目录，支持跳转与滚动高亮。[使用说明](README.md#设置)
 

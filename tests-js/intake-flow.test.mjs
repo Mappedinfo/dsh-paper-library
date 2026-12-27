@@ -14,7 +14,7 @@ import { bibliographicMetadata, metadataMatchesPDF } from '../src/import-pdf.mjs
 async function fixture(run) {
   const directory=await mkdtemp(join(tmpdir(),'paper-intake-'));
   try {
-    const generated=spawnSync(join(projectRoot,'.venv/bin/python'),['scripts/create-demo.py','--output',join(directory,'source')],{cwd:projectRoot,encoding:'utf8'});
+    const generated=spawnSync(join(projectRoot,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),['scripts/create-demo.py','--output',join(directory,'source')],{cwd:projectRoot,encoding:'utf8'});
     assert.equal(generated.status,0,generated.stderr);
     await run({directory,path:join(directory,'source','example-1.pdf'),library:join(directory,'library')});
   } finally {await rm(directory,{recursive:true,force:true});}

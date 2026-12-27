@@ -12,7 +12,7 @@ import { createAnnotationTranslation } from '../src/harness/annotation-translati
 // 合成外部 PDF：内嵌文献便笺和普通下划线；不读取用户资料库。
 test('external notes and underlines translate without catalog page counts, including an old failed attempt', async t => {
   const root=await mkdtemp(join(tmpdir(),'translation-external-'));t.after(()=>rm(root,{recursive:true,force:true}))
-  const python=resolve('.venv/bin/python'), source=join(root,'source','synthetic.pdf'), library=join(root,'library')
+  const python=resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')), source=join(root,'source','synthetic.pdf'), library=join(root,'library')
   execFileSync(python,['-c',`import sys,pathlib,pymupdf
 p=pathlib.Path(sys.argv[1]);p.parent.mkdir()
 with pymupdf.open() as d:

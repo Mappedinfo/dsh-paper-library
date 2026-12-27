@@ -245,7 +245,7 @@ test('with --write, writes are validated, revision-checked and atomic', async ()
 });
 
 test('the library tools are read-only, opt-in, and answer with real records', async t => {
-  const python = join(project, '.venv/bin/python');
+  const python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
   if (!existsSync(python)) { t.skip('需要本仓库的 .venv（与 python_tests 相同的前提）'); return }
   const run = await mkdtemp(join(tmpdir(), 'paper-library-mcp-lib-'));
   const library = join(run, 'library'), source = join(run, 'source');

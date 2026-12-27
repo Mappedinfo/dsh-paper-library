@@ -15,7 +15,7 @@ test('outline and media are bounded read actions through all existing request la
   const base = await mkdtemp(join(tmpdir(), 'latex-navigation-'))
   t.after(() => rm(base, { recursive: true, force: true }))
   const root = join(base, 'manuscript'), library = join(base, 'library')
-  const python = fileURLToPath(new URL('../.venv/bin/python', import.meta.url))
+  const python = fileURLToPath(new URL((process.platform === 'win32' ? '../.venv/Scripts/python.exe' : '../.venv/bin/python'), import.meta.url))
   await mkdir(join(root, 'media'), { recursive: true })
   await writeFile(join(root, 'main.tex'), '\\documentclass{article}\n\\input{chapter}\n')
   await writeFile(join(root, 'chapter.tex'), '\\section{第一章}\n')

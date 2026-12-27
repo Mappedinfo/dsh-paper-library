@@ -1,9 +1,9 @@
 {
-  "verified_at": "2026-09-14T16:49:58.940Z",
+  "verified_at": "2026-12-27T12:54:44.106Z",
   "ok": true,
   "checks": [
-    "authenticated-language-service-uses-configured-cold-paper-session",
-    "two-language-operations-use-authoritative-model-and-8192-token-budget-without-starting-agents",
+    "authenticated-language-service-discovers-host-default-without-paper-session",
+    "two-language-operations-use-host-default-and-8192-token-budget-without-starting-agents",
     "history-vocabulary-and-same-request-replay-make-no-additional-model-calls",
     "word-encounters-retain-paper-page-model-provenance-and-user-review-state",
     "fresh-host-restart-recovers-results-vocabulary-and-request-identity-with-zero-replay-generations",

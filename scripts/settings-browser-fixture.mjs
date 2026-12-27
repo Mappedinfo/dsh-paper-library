@@ -92,7 +92,7 @@ try {
   const templateProfile = join(templateHome, 'profiles', profile), fixtureProfile = join(home, 'profiles', profile)
   await access(join(templateProfile, 'package.json')); await mkdir(fixtureProfile, { recursive: true }); await mkdir(library, { recursive: true })
   for (const name of ['package.json', 'cordis.yml', 'cordis.patch.yml']) await copyFile(join(templateProfile, name), join(fixtureProfile, name))
-  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), 'dir')
+  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
   // Legacy values deliberately equal safe defaults: migration can be proven without auto-running anything.
   const store = createLocalStateStore({ library, home })
   await store.put('preferences', { auto_analysis: 'false', analysis_fill: false, 'auto-paper-conversation': 'false', 'reading-panel-side': 'left', fixture_extra: 'preserve' }, 0)

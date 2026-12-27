@@ -27,7 +27,7 @@ await access(join(home, 'profiles', profile, 'package.json'))
 const run = join(home, 'runs', randomUUID())
 const source = join(run, 'source')
 const library = join(run, 'library')
-const python = join(project, '.venv/bin/python')
+const python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
 const provider = 'paper-library-native-chat-fixture'
 const model = 'deterministic-reader'
 const reportPath = join(project, 'docs/validation/board-harness.json')

@@ -10,6 +10,8 @@ import { createPaperChat, paperSessionId, projectPaperHistory } from '../src/har
 import { createLocalStateStore } from '../src/local-state.mjs'
 
 async function fixture(t, preparedStore, automatic=false, fixtureSettings={}) {
+  const preparedSessions = preparedStore?.sessions ?? preparedStore
+  const preparedSessionData = preparedStore?.sessionData
   const directory = await mkdtemp(join(tmpdir(), 'paper-chat-test-'))
   const library = await realpath(directory)
   t.after(() => rm(directory, { recursive: true, force: true }))
@@ -24,11 +26,18 @@ async function fixture(t, preparedStore, automatic=false, fixtureSettings={}) {
     agentDefaultModel: { currentSelection: () => defaultModel, saveSelection: () => { throw new Error('Must not change the global model') } },
     sessionProjections: { stateOf: session => session.selection, register: value => { projection = value; return () => {} } },
     agents: { get: id => agents.get(id) },
+    ...(preparedSessionData ? { get: name => name === 'sessionData' ? preparedSessionData : undefined } : {}),
     sessions: {
       get: id => attached.get(id),
       flush: async () => true,
-      prepare: (id, { meta, seed }) => {
-        if (preparedStore) return preparedStore.prepare(id, { meta, seed })
+      prepare: (first, second) => {
+        if (preparedSessions && typeof first === 'object') {
+          const session = preparedSessions.prepare(first, second)
+          stored.set(session.id, { header: session.header, events: session.snapshotEvents().map(event => structuredClone(event)), flushed: true })
+          return session
+        }
+        if (preparedSessions) return preparedSessions.prepare(first, { meta: second.meta, seed: second.seed })
+        const id = first, { meta, seed } = second
         const events = [...(seed || [])]
         return { header: { id, version: 3, cwd: meta.cwd, createdAt: Date.now(), isSeeded: false }, append: () => { throw Error('Cannot append to detached session') }, snapshotEvents: () => events.slice() }
       },
@@ -403,16 +412,18 @@ test('failed automatic PDF saves remain visible without replay and explicit save
 })
 
 const harness = resolve(process.env.DSH_CHECKOUT ?? join(dirname(fileURLToPath(import.meta.url)), '../../../deepseek-ai/deepseek-harness'))
-const sessionModule = join(harness, 'packages/core/session/lib/index.js')
+const sessionModule = join(harness, 'packages/core/session-store/lib/index.js')
 test('cold paper seeds validate through the actual built Harness Session and persistence contract', { skip: !existsSync(sessionModule) && 'Set DSH_CHECKOUT to a built Harness checkout' }, async t => {
   const load = path => import(pathToFileURL(join(harness, path)))
   const { Context } = await load('vendor/cordis/lib/index.js')
-  const { default: SessionStore } = await load('packages/core/session/lib/index.js')
+  const { default: SessionStore } = await load('packages/core/session-store/lib/index.js')
+  const { default: PersistedSessionData } = await load('packages/session/session-data-persisted/lib/index.js')
   const { validateStoredEvents } = await load('packages/session/session-persistence/lib/index.js')
   const native = new Context()
   try {
+    await native.plugin(PersistedSessionData)
     await native.plugin(SessionStore)
-    const f = await fixture(t, native.sessions)
+    const f = await fixture(t, { sessions: native.sessions, sessionData: native.sessionData })
     const result = await f.chat({ action: 'chat_ensure', id: 'native-paper' })
     const stored = f.stored.get(result.sessionId)
     assert.equal(native.sessions.get(result.sessionId), undefined)

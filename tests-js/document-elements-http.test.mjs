@@ -9,7 +9,7 @@ import {createFetchHandler} from '../src/http.mjs';
 
 test('document reading actions run through HTTP → bridge → worker with real synthetic crops, flow and citation edges',async t=>{
  const root=await mkdtemp(join(tmpdir(),'document-elements-http-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const python=resolve('.venv/bin/python'),path=join(root,'synthetic.pdf'),options={library:join(root,'library'),localStateHome:join(root,'home'),python};
+ const python=resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),path=join(root,'synthetic.pdf'),options={library:join(root,'library'),localStateHome:join(root,'home'),python};
  execFileSync(python,['-c',`import pymupdf,sys
 with pymupdf.open() as d:
  p=d.new_page();p.draw_rect(pymupdf.Rect(50,60,250,180),color=(0,0,1));p.insert_text((50,200),'Figure 1. Workflow for synthetic records')
@@ -49,7 +49,7 @@ with pymupdf.open() as d:
 
 test('HTTP settings control real worker batches and ignore forged request policy',async t=>{
  const root=await mkdtemp(join(tmpdir(),'resource-policy-http-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const python=resolve('.venv/bin/python'),path=join(root,'synthetic.pdf'),options={library:join(root,'library'),localStateHome:join(root,'home'),python};
+ const python=resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),path=join(root,'synthetic.pdf'),options={library:join(root,'library'),localStateHome:join(root,'home'),python};
  execFileSync(python,['-c',`import pymupdf,sys
 with pymupdf.open() as d:
  for i in range(6):

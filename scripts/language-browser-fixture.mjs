@@ -14,7 +14,7 @@ import {createLanguageLearning} from '../src/harness/language-learning.mjs';
 
 const project=dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project,'.local'),{recursive:true});
-const run=await mkdtemp(join(project,'.local/language-browser-')),library=join(run,'library'),home=join(run,'dsh-home'),source=join(run,'source'),python=join(project,'.venv/bin/python');
+const run=await mkdtemp(join(project,'.local/language-browser-')),library=join(run,'library'),home=join(run,'dsh-home'),source=join(run,'source'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 const made=spawnSync(python,['scripts/create-reader-demo.py','--output',source],{cwd:project,encoding:'utf8'});assert.equal(made.status,0,made.stderr);
 const originals=['continuous-reader-synthetic.pdf','second-reader-synthetic.pdf'];
 const hash=async name=>createHash('sha256').update(await readFile(join(source,name))).digest('hex');

@@ -14,7 +14,7 @@ import { createLatexAI } from '../src/harness/latex-ai.mjs';
 const project = dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project, '.local'), { recursive: true });
 const run = await mkdtemp(join(project, '.local/latex-editing-'));
-const library = join(run, 'library'), manuscript = join(run, 'manuscript'), python = join(project, '.venv/bin/python');
+const library = join(run, 'library'), manuscript = join(run, 'manuscript'), python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 await mkdir(manuscript);
 await writeFile(join(manuscript, 'main.tex'), '\\documentclass{article}\n\\begin{document}\nThis is a synthetic sentense with 100\\% acheivement.\n$wrod + x$ \\cite{wrod}\n\\end{document}\n');
 const options = { library, python };

@@ -6,10 +6,10 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { chmod, lstat, mkdir, open, opendir, realpath, rename, rm } from 'node:fs/promises';
+import { chmod, lstat, mkdir, open, opendir, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { assertDocument, canonicalJson, createDeckTemplate, createSavePlan, PresentationBriefSchema, PROJECT_PATHS, PLACEHOLDER_IMAGE_SRC } from '../lib/plaindeck-core.mjs';
-import { syncDirectory } from './fs-portability.mjs';
+import { renameAtomic, syncDirectory } from './fs-portability.mjs';
 import { assertSafeSlideStyles } from './slides-safety.mjs';
 
 export const SLIDES_LIMITS = Object.freeze({ slides: 100, documentBytes: 8 * 1024 * 1024, assetBytes: 8 * 1024 * 1024, elements: 5000, projectsScanned: 1000 });
@@ -102,7 +102,7 @@ async function writeAtomic(path, content) {
   try {
     handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
     await handle.writeFile(content); await handle.sync(); await handle.close(); handle = null;
-    await safeInfo(path, true); await rename(temporary, path); await syncDirectory(dirname(path));
+    await safeInfo(path, true); await renameAtomic(temporary, path); await syncDirectory(dirname(path));
   } finally { await handle?.close(); await rm(temporary, { force: true }); }
 }
 async function withProjectLock(path, operation) {

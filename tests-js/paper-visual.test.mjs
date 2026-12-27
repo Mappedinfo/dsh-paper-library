@@ -61,15 +61,18 @@ test('invalid results, attachment budget and cancellation do not commit attachme
 test('actual Harness runtime stores and returns a rendered image-only PDF table', { skip: !existsSync(join(root, 'packages/attachment/attachment-local/lib/index.js')) && 'Requires built DSH_CHECKOUT' }, async () => {
   const load = relative => import(pathToFileURL(join(root, relative)).href)
   const { Context } = await load('vendor/cordis/lib/index.js')
+  const { default: PersistedSessionData } = await load('packages/session/session-data-persisted/lib/index.js')
+  const { default: SessionProjections } = await load('packages/session/session-projection/lib/index.js')
   const { default: SystemPrompt } = await load('packages/core/system-prompt/lib/index.js')
   const { default: ToolRuntime, defineTool } = await load('packages/core/tools/lib/index.js')
+  const NativeRegistry = await load('packages/core/tool-registry-native/lib/index.js')
   const { default: LocalAttachmentStore } = await load('packages/attachment/attachment-local/lib/index.js')
   const { default: LlmRuntime, LlmAdapter, ToolCallId } = await load('packages/llm/llm/lib/index.js')
   const home = await mkdtemp(join(tmpdir(), 'paper-visual-'))
   const ctx = new Context()
   let dispose
   try {
-    const { stdout } = await promisify(execFile)(join(repo, '.venv/bin/python'), ['-c', `
+    const { stdout } = await promisify(execFile)(join(repo, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')), ['-c', `
 import sys, json, pathlib, pymupdf as fitz
 from dsh_paper_library.core import Library
 root = pathlib.Path(sys.argv[1])
@@ -89,9 +92,11 @@ print(json.dumps({'id': paper['id']}))
 library.close()
 `, home], { env: { ...process.env, PYTHONPATH: join(repo, 'src') } })
     const { id } = JSON.parse(stdout)
+    await ctx.plugin(PersistedSessionData)
+    await ctx.plugin(SessionProjections)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    if (existsSync(join(root, 'packages/core/tool-executor-native/lib/index.js'))) await ctx.plugin(await load('packages/core/tool-executor-native/lib/index.js'))
+    await ctx.plugin(NativeRegistry)
     await ctx.plugin(LocalAttachmentStore, { dshHome: home })
     await ctx.plugin(LlmRuntime)
     class Adapter extends LlmAdapter {
@@ -101,7 +106,7 @@ library.close()
     }
     ctx.llm.registerAdapter(['visual'], new Adapter())
     const config = resolveConfig({ library: join(home, 'library'), requireToolApproval: false })
-    const options = { library: config.library, python: join(repo, '.venv/bin/python') }
+    const options = { library: config.library, python: join(repo, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')) }
     dispose = registerLibraryTools(ctx, defineTool, core, options, config)
     const text = await core({ action: 'paper_text_read', id, pages: [1] }, options)
     assert.equal(text.pages[0].no_extractable_text, true)

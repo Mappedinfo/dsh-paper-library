@@ -17,7 +17,7 @@ import {createLocalStateStore} from '../src/local-state.mjs';
 const project=dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project,'.local'),{recursive:true});
 const run=await mkdtemp(join(project,'.local/handwriting-demo-'));
-const library=join(run,'library'),python=join(project,'.venv/bin/python'),source=join(run,'reading-example.pdf');
+const library=join(run,'library'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),source=join(run,'reading-example.pdf');
 const imageDirectory=join(project,'docs/images');
 await mkdir(imageDirectory,{recursive:true});
 const hash=async path=>createHash('sha256').update(await readFile(path)).digest('hex');

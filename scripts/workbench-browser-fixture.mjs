@@ -13,7 +13,7 @@ await mkdir(join(project,'.local'),{recursive:true});
 const run=await mkdtemp(join(project,'.local/workbench-browser-'));
 const library=join(run,'library'),source=join(run,'source'),checks=[];
 const record=label=>{checks.push(label);console.log(`PASS ${label}`);};
-const generated=spawnSync(join(project,'.venv/bin/python'),['scripts/create-demo.py','--output',source],{cwd:project,encoding:'utf8'});assert.equal(generated.status,0,generated.stderr);
+const generated=spawnSync(join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),['scripts/create-demo.py','--output',source],{cwd:project,encoding:'utf8'});assert.equal(generated.status,0,generated.stderr);
 const imported=await core({action:'import',path:join(source,'zotero-export.json')},{library});
 const [paper,other]=imported.items;
 await core({action:'update',id:paper.id,metadata:{author:[{family:'Park',given:'Ada',affiliation:[{name:'Example Urban Institute',source:'Synthetic fixture',id:'example-org'}]}],publication_dates:{published:'2025-06',received:'2024-09-12',accepted:'2025-04-01'},journal_rankings:[{system:'JCR',year:2025,quartile:'Q2',category:'Synthetic urban studies',source:'Synthetic fixture only'}]}},{library});

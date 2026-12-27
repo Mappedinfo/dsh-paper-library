@@ -18,7 +18,7 @@ const project=dirname(dirname(fileURLToPath(import.meta.url)));
 const harness=process.env.PAPER_THEME_HARNESS||resolve(project,'../../deepseek-ai/deepseek-harness');
 await mkdir(join(project,'.local'),{recursive:true});
 const run=await mkdtemp(join(project,'.local/theme-browser-'));
-const library=join(run,'library'),home=join(run,'home'),source=join(run,'source'),python=join(project,'.venv/bin/python');
+const library=join(run,'library'),home=join(run,'home'),source=join(run,'source'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 const generated=spawnSync(python,['scripts/create-reader-demo.py','--output',source],{cwd:project,encoding:'utf8'});
 assert.equal(generated.status,0,generated.stderr);
 const originals=['continuous-reader-synthetic.pdf','second-reader-synthetic.pdf'];

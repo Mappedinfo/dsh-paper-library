@@ -10,7 +10,7 @@ test('reading, native annotation, AI feedback and portable PDF reimport',async()
   const dir=await mkdtemp(join(tmpdir(),'paper-flow-'));
   try {
     const fixtures=join(dir,'source');
-    const result=spawnSync(join(projectRoot,'.venv/bin/python'),['scripts/create-demo.py','--output',fixtures],{cwd:projectRoot,encoding:'utf8'});
+    const result=spawnSync(join(projectRoot,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),['scripts/create-demo.py','--output',fixtures],{cwd:projectRoot,encoding:'utf8'});
     assert.equal(result.status,0,result.stderr);
     const options={library:join(dir,'library')};
     const imported=await dispatch({action:'import',path:join(fixtures,'zotero-export.json')},options);
@@ -46,7 +46,7 @@ test('multi-annotation feedback is written back per annotation, never copied',as
   const dir=await mkdtemp(join(tmpdir(),'paper-feedback-'));
   try {
     const fixtures=join(dir,'source');
-    const created=spawnSync(join(projectRoot,'.venv/bin/python'),['scripts/create-demo.py','--output',fixtures],{cwd:projectRoot,encoding:'utf8'});
+    const created=spawnSync(join(projectRoot,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),['scripts/create-demo.py','--output',fixtures],{cwd:projectRoot,encoding:'utf8'});
     assert.equal(created.status,0,created.stderr);
     const options={library:join(dir,'library')};
     const imported=await dispatch({action:'import',path:join(fixtures,'zotero-export.json')},options);

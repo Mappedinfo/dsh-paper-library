@@ -12,7 +12,7 @@ import { core } from '../src/bridge.mjs';
 const project = dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project, '.local'), { recursive: true });
 const run = await mkdtemp(join(project, '.local/pencil-markup-'));
-const library = join(run, 'library'), python = join(project, '.venv/bin/python'), source = join(run, 'markup.pdf');
+const library = join(run, 'library'), python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')), source = join(run, 'markup.pdf');
 const checks = [], errors = [], external = [], writes = [], screenshots = [];
 const record = name => { checks.push(name); console.log(`PASS ${name}`); };
 const digest = async path => createHash('sha256').update(await readFile(path)).digest('hex');

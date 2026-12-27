@@ -12,7 +12,7 @@ import { runAnalysisBatch } from './run-paper-analysis-batch.mjs'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const hash = text => createHash('sha256').update(text).digest('hex')
 const fail = code => Object.assign(new Error(code), { code })
-export function validateGraph(request, sources, python = join(ROOT, '.venv/bin/python')) {
+export function validateGraph(request, sources, python = join(ROOT, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))) {
   return new Promise((accept, reject) => {
     const child = spawn('uv', ['run', '--offline', '--no-project', '--python', python, 'python', '-B', join(ROOT, 'scripts/validate-analysis-graph.py')],
       { cwd: ROOT, env: { ...process.env, PYTHONPATH: join(ROOT, 'src'), PYTHONDONTWRITEBYTECODE: '1' }, stdio: ['pipe', 'pipe', 'pipe'] })

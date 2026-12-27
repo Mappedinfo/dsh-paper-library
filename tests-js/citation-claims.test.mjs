@@ -39,7 +39,7 @@ function output(prompt, mode) {
 test('HTTP and the program entry share extraction, immutable source evidence, deduplication and reverse queries', { timeout: 30000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'citation-claims-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const python = resolve('.venv/bin/python'), library = join(root, 'library'), localStateHome = join(root, 'state')
+  const python = resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')), library = join(root, 'library'), localStateHome = join(root, 'state')
   const fixture = await exec(python, ['-B', '-c', `
 import json,sys
 from pathlib import Path

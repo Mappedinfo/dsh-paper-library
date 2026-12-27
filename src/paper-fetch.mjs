@@ -3,7 +3,8 @@ import http from 'node:http'
 import https from 'node:https'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import { mkdir, open, rename, rm } from 'node:fs/promises'
+import { mkdir, open, rm } from 'node:fs/promises'
+import { renameAtomic } from './fs-portability.mjs'
 import { isAbsolute, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
@@ -892,7 +893,7 @@ async function consumeCandidate(response, directory, ctx) {
     }
     response.signal.throwIfAborted()
     await handle.close(); handle = undefined
-    await rename(partial, path); partial = undefined
+    await renameAtomic(partial, path); partial = undefined
     return { path, bytes: size }
   } finally {
     response.close?.()

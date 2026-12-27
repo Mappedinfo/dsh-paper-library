@@ -6,10 +6,11 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const packageId = '@mappedinfo/dsh-paper-library'
+const local = path => fileURLToPath(new URL(`../${path}`, import.meta.url))
 await mkdir(new URL('../lib/', import.meta.url), { recursive: true })
 await build({
-  entryPoints: [new URL('../src/client/index.mjs', import.meta.url).pathname],
-  outfile: new URL('../lib/client.js', import.meta.url).pathname,
+  entryPoints: [local('src/client/index.mjs')],
+  outfile: local('lib/client.js'),
   bundle: true,
   format: 'cjs',
   platform: 'browser',
@@ -20,8 +21,8 @@ await build({
   footer: { js: 'return module.exports; } });' },
 })
 await build({
-  entryPoints: [new URL('../src/client/latex-editor.mjs', import.meta.url).pathname],
-  outfile: new URL('../lib/latex-editor.js', import.meta.url).pathname,
+  entryPoints: [local('src/client/latex-editor.mjs')],
+  outfile: local('lib/latex-editor.js'),
   bundle: true,
   format: 'iife',
   platform: 'browser',
@@ -30,8 +31,8 @@ await build({
   legalComments: 'inline',
 })
 await build({
-  entryPoints: [new URL('../src/client/latex-spelling-entry.mjs', import.meta.url).pathname],
-  outfile: new URL('../lib/latex-spelling.js', import.meta.url).pathname,
+  entryPoints: [local('src/client/latex-spelling-entry.mjs')],
+  outfile: local('lib/latex-spelling.js'),
   bundle: true,
   format: 'iife',
   platform: 'browser',
@@ -41,7 +42,7 @@ await build({
   loader: { '.aff': 'text', '.dic': 'text' },
   alias: Object.fromEntries(['aff', 'dic'].map(extension => [`dictionary-en/index.${extension}`, join(dirname(fileURLToPath(import.meta.resolve('dictionary-en'))), `index.${extension}`)])),
 })
-await build({ entryPoints: [new URL('../src/client/markdown.mjs', import.meta.url).pathname], outfile: new URL('../lib/paper-markdown.js', import.meta.url).pathname, bundle: true, format: 'iife', platform: 'browser', target: 'es2022', minify: true, legalComments: 'inline' })
+await build({ entryPoints: [local('src/client/markdown.mjs')], outfile: local('lib/paper-markdown.js'), bundle: true, format: 'iife', platform: 'browser', target: 'es2022', minify: true, legalComments: 'inline' })
 await buildSlides()
 await buildPaperFlow()
 console.log('Built Paper Library client, LaTeX editor and PlainDeck slides, plus the paper flow workbench. Host entry remains native ESM.')

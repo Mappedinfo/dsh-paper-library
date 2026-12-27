@@ -10,7 +10,7 @@ import { core } from '../src/bridge.mjs';
 import { createFetchHandler } from '../src/http.mjs';
 import { createLocalStateStore } from '../src/local-state.mjs';
 const project=dirname(dirname(fileURLToPath(import.meta.url)));await mkdir(join(project,'.local'),{recursive:true});
-const run=await mkdtemp(join(project,'.local/floating-windows-')),library=join(run,'library'),python=join(project,'.venv/bin/python'),source=join(run,'synthetic.pdf');
+const run=await mkdtemp(join(project,'.local/floating-windows-')),library=join(run,'library'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),source=join(run,'synthetic.pdf');
 const generated=spawnSync(python,['-c',`import pymupdf,sys
 with pymupdf.open() as doc:
  p=doc.new_page();p.insert_text((50,80),'Synthetic floating window evidence.');doc.save(sys.argv[1])`,source],{encoding:'utf8'});assert.equal(generated.status,0,generated.stderr);

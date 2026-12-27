@@ -11,7 +11,7 @@ import {createFetchHandler} from '../src/http.mjs';
 import {createLocalStateStore} from '../src/local-state.mjs';
 import {createPaperLibrarySettings} from '../src/harness/settings.mjs';
 const project=dirname(dirname(fileURLToPath(import.meta.url)));await mkdir(join(project,'.local'),{recursive:true});
-const run=await mkdtemp(join(project,'.local/reading-distribution-browser-')),library=join(run,'library'),python=join(project,'.venv/bin/python'),pdf=join(run,'synthetic.pdf');
+const run=await mkdtemp(join(project,'.local/reading-distribution-browser-')),library=join(run,'library'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')),pdf=join(run,'synthetic.pdf');
 const generated=spawnSync(python,['-c',`
 import pymupdf as fitz,sys
 from dsh_paper_library.ai_annotation_style import apply_ai_reading_style

@@ -18,7 +18,7 @@ test('one synthetic manual version is available from project queries and bounded
   const root = join(base, 'manuscript'), library = join(base, 'library')
   await mkdir(root)
   await writeFile(join(root, 'main.tex'), '\\documentclass{article}\n\\begin{document}\nSynthetic version.\n\\end{document}\n')
-  const python = fileURLToPath(new URL('../.venv/bin/python', import.meta.url))
+  const python = fileURLToPath(new URL((process.platform === 'win32' ? '../.venv/Scripts/python.exe' : '../.venv/bin/python'), import.meta.url))
   const options = { library, python, localStateHome: join(base, 'state') }
   const project = (await dispatch({ action: 'latex_project_create', root }, options)).project
   const source = await dispatch({ action: 'latex_read', id: project.id, path: 'main.tex' }, options)
@@ -77,7 +77,7 @@ test('registered synthetic project uses Git worktree actions through HTTP', asyn
   await command('add', 'main.tex')
   await command('commit', '-m', 'Start')
   await command('push', '-u', 'origin', 'main')
-  const options = { library: join(base, 'library'), python: fileURLToPath(new URL('../.venv/bin/python', import.meta.url)), localStateHome: join(base, 'state') }
+  const options = { library: join(base, 'library'), python: fileURLToPath(new URL((process.platform === 'win32' ? '../.venv/Scripts/python.exe' : '../.venv/bin/python'), import.meta.url)), localStateHome: join(base, 'state') }
   const handler = createFetchHandler(options)
   async function post(action, fields) {
     const req = new Request('http://127.0.0.1/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...fields }) })

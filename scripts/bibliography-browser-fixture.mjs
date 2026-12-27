@@ -12,7 +12,7 @@ await mkdir(join(project, '.local'), { recursive: true });
 const run = await mkdtemp(join(project, '.local/bibliography-browser-'));
 const library = join(run, 'library'), source = join(run, 'source'), checks = [];
 const record = label => { checks.push(label); console.log(`PASS ${label}`); };
-const generated = spawnSync(join(project, '.venv/bin/python'), ['scripts/create-demo.py', '--output', source], { cwd: project, encoding: 'utf8' }); assert.equal(generated.status, 0, generated.stderr);
+const generated = spawnSync(join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')), ['scripts/create-demo.py', '--output', source], { cwd: project, encoding: 'utf8' }); assert.equal(generated.status, 0, generated.stderr);
 const imported = await core({ action: 'import', path: join(source, 'zotero-export.json') }, { library });
 assert.ok(imported.items.length >= 2);
 let server, browser, startTimer; const errors = [];

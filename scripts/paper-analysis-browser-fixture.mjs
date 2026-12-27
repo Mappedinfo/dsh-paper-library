@@ -15,7 +15,7 @@ import {createQueuedPaperAnalysis} from '../src/harness/paper-analysis-queue.mjs
 import {createPaperLibrarySettings} from '../src/harness/settings.mjs'
 const project=dirname(dirname(fileURLToPath(import.meta.url)))
 await mkdir(join(project,'.local'),{recursive:true})
-const run=await mkdtemp(join(project,'.local/paper-analysis-browser-')),library=join(run,'library'),home=join(run,'home'),source=join(run,'source'),python=join(project,'.venv/bin/python')
+const run=await mkdtemp(join(project,'.local/paper-analysis-browser-')),library=join(run,'library'),home=join(run,'home'),source=join(run,'source'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
 const generated=spawnSync(python,['scripts/create-reader-demo.py','--output',source],{cwd:project,encoding:'utf8'});assert.equal(generated.status,0,generated.stderr)
 const [paper]=(await core({action:'import',path:join(source,'reader-export.json')},{library,python})).items
 const store=createLocalStateStore({library,home}),route={provider:'synthetic-provider',model:'selected-paper-model'}

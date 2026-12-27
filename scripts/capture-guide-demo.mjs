@@ -7,7 +7,7 @@ import {resolve,join} from 'node:path';
 import {core} from '../src/bridge.mjs';
 import {createFetchHandler} from '../src/http.mjs';
 import {createLocalStateStore} from '../src/local-state.mjs';
-const run=await mkdtemp(resolve('.local/guide-demo-')),library=join(run,'library'),python=resolve('.venv/bin/python');
+const run=await mkdtemp(resolve('.local/guide-demo-')),library=join(run,'library'),python=resolve((process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 const imported=await core({action:'import',path:resolve('docs/demo/guide.pdf')},{library,python});
 const paper=imported.items?.[0]??imported.item;assert.ok(paper?.id,JSON.stringify(imported));
 const pageInfo=await core({action:'page',id:paper.id,page:1,scale:1},{library,python});

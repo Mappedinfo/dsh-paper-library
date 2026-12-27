@@ -273,13 +273,26 @@ export function createPaperChat(ctx, { library, python, dispatch, core = dispatc
       const sourceSelection = source ? ctx.sessionProjections.stateOf(source, 'modelSelection') : undefined
       const initialModel = usesLibraryModel ? paperModel.current() : modelOf(sourceSelection?.pending) ?? modelOf(sourceSelection?.lastUsed) ?? modelOf(ctx.agentDefaultModel.currentSelection())
       if (initialModel) seed.push({ seq: seed.length, time, type: 'model/selection', data: initialModel })
-      // prepare 创建只读待持久化对象；初始事件必须通过 seed 回放，不能 append。
-      const prepared = ctx.sessions.prepare(sessionId, { seed, meta: { cwd: directory, createdAt: time } })
-      const handle = await ctx.sessionPersistence.create(prepared.header, { signal })
-      try {
-        await handle.append(prepared.snapshotEvents(), { signal })
-        await handle.flush({ signal })
-      } finally { await handle.close() }
+      const sessionData = ctx.get?.('sessionData')
+      let prepared
+      if (sessionData?.create) {
+        // DSH 0.4 constructs and persists a new Session through sessionData;
+        // the Session Store then prepares the store-owned object from that data.
+        const data = await sessionData.create(sessionId, { cwd: directory, createdAt: time }, { seed, signal })
+        try {
+          await data.flush()
+        } finally { await data.close() }
+        prepared = ctx.sessions.prepare(data, { mode: 'create' })
+      } else {
+        // DSH 0.2-0.3: prepare creates a detached object from a seed and metadata;
+        // the persistence handle owns the log until it is closed.
+        prepared = ctx.sessions.prepare(sessionId, { seed, meta: { cwd: directory, createdAt: time } })
+        const handle = await ctx.sessionPersistence.create(prepared.header, { signal })
+        try {
+          await handle.append(prepared.snapshotEvents(), { signal })
+          await handle.flush({ signal })
+        } finally { await handle.close() }
+      }
       // Native lists read durable projection hints without opening the log.
       // The prepared Session is already durable; checkpoint its title/blank
       // values without publishing it or activating an Agent. Cache failure

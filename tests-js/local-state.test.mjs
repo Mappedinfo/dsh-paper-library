@@ -55,7 +55,7 @@ test('independent processes cannot silently overwrite the same revision', async 
 
 test('canonical library aliases share state and different libraries stay isolated', async t => {
   const f = await fixture(t), alias = join(f.root,'alias'), other = join(f.root,'other');
-  await symlink(f.library, alias, 'dir'); await mkdir(other);
+  await symlink(f.library, alias, process.platform === 'win32' ? 'junction' : 'dir'); await mkdir(other);
   const record = await f.store.put('preferences', {color:'yellow'}, 0);
   assert.deepEqual(await createLocalStateStore({home:f.home,library:alias}).get(record.key), record);
   assert.equal((await createLocalStateStore({home:f.home,library:other}).get(record.key)).revision, 0);
@@ -137,7 +137,7 @@ test('record, directory, lock symlinks and hardlinks cannot redirect state reads
   await symlink(target,`${f.file('reader')}.lock`);
   await assert.rejects(f.store.put('reader',{},0),errorCode('STATE_UNSAFE_PATH'));
   await rm(`${f.file('reader')}.lock`);
-  await rename(f.directory,`${f.directory}-original`); await symlink(`${f.directory}-original`,f.directory,'dir');
+  await rename(f.directory,`${f.directory}-original`); await symlink(`${f.directory}-original`,f.directory,process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(f.store.get('reader'),errorCode('STATE_UNSAFE_PATH'));
   assert.equal(await readFile(target,'utf8'),'outside');
 });

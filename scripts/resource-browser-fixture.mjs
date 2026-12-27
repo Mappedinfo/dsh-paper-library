@@ -12,7 +12,7 @@ import {createFetchHandler} from '../src/http.mjs';
 import {createLocalStateStore} from '../src/local-state.mjs';
 const project=dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project,'.local'),{recursive:true});
-const run=await mkdtemp(join(project,'.local/resource-browser-')),library=join(run,'library'),home=join(run,'home'),source=join(run,'source'),python=join(project,'.venv/bin/python');
+const run=await mkdtemp(join(project,'.local/resource-browser-')),library=join(run,'library'),home=join(run,'home'),source=join(run,'source'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 const generated=spawnSync(python,['scripts/create-reader-demo.py','--output',source],{cwd:project,encoding:'utf8'});assert.equal(generated.status,0,generated.stderr);
 const [paper]=(await core({action:'import',path:join(source,'reader-export.json')},{library,python})).items;
 const dataFile=join(run,'synthetic.csv');await writeFile(dataFile,'station,journeys,day\n'+Array.from({length:250},(_,i)=>`fixture-${i},${i+2},2026-01-01`).join('\n'));

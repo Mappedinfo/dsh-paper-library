@@ -17,7 +17,7 @@ const request = (name, data) => new Request(base + name, {
 test('本机导入、分页阅读、写入及版本检查使用同一份原生 PDF，并保留第三方批注', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pages-pdf-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const python = resolve(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
+  const python = resolve(process.platform === 'win32' ? '.venv/Scripts/python.exe' : (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
   const source = join(root, 'exercise.pdf'), library = join(root, 'library');
   execFileSync(python, ['-c', `import pymupdf, sys
 with pymupdf.open() as d:

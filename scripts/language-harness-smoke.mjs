@@ -15,7 +15,7 @@ const profile = process.env.DSH_TEST_PROFILE ?? 'paper-chat-test'
 assert.ok(relative(join(project, '.local'), templateHome) && !relative(join(project, '.local'), templateHome).startsWith('..'), 'Only an ignored synthetic profile may be used')
 assert.match(profile, /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/)
 const run = join(templateHome, 'runs', `language-${randomUUID()}`), home = join(run, 'home'), source = join(run, 'source'), library = join(run, 'library')
-const python = join(project, '.venv/bin/python'), reportPath = process.env.LANGUAGE_FIXTURE_REPORT ?? join(project, 'docs/validation/language-harness.json')
+const python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')), reportPath = process.env.LANGUAGE_FIXTURE_REPORT ?? join(project, 'docs/validation/language-harness.json')
 const checks = [], provider = 'paper-library-native-chat-fixture', model = 'deterministic-reader'
 let child, logs = '', startupTimer, phase = 0, report
 const record = value => { checks.push(value); console.log(`PASS ${value}`) }
@@ -55,7 +55,7 @@ try {
   const templateProfile = join(templateHome, 'profiles', profile), fixtureProfile = join(home, 'profiles', profile)
   await access(join(templateProfile, 'package.json')); await mkdir(fixtureProfile, { recursive: true })
   for (const filename of ['package.json', 'cordis.yml', 'cordis.patch.yml']) await copyFile(join(templateProfile, filename), join(fixtureProfile, filename))
-  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), 'dir')
+  await symlink(join(templateProfile, 'node_modules'), join(fixtureProfile, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
   const generated = spawnSync(python, ['scripts/create-demo.py', '--output', source], { cwd: project, encoding: 'utf8' }); assert.equal(generated.status, 0, generated.stderr)
   const manifest = JSON.parse(await readFile(join(source, 'zotero-export.json'), 'utf8'))
   const originalPaths = (manifest.items ?? manifest).flatMap(item => (item.attachments ?? []).map(attachment => attachment.path).filter(Boolean))
@@ -73,7 +73,7 @@ try {
   record('authenticated-language-service-discovers-host-default-without-paper-session')
   const request = { action: 'language_generate', id: paper.id, mode: 'translate', text: 'Epistemic uncertainty remains in this estimate.', page: 2, request_id: 'native-language-translate-1', provider: 'forged-browser-route', model: 'forged-browser-model' }
   const translated = await host.api(request)
-  assert.equal(translated.status, 'complete'); assert.deepEqual(translated.model, { provider, model }); assert.equal(translated.model_source, 'harness-default'); assert.match(translated.prompt_version, /^language-v2:/)
+  assert.equal(translated.status, 'complete'); assert.deepEqual(translated.model, { provider, model }); assert.equal(translated.model_source, 'harness-default'); assert.match(translated.prompt_version, /^language-v3:/)
   assert.equal(translated.result, '合成翻译：该估计仍存在认识不确定性。')
   const polished = await host.api({ ...request, mode: 'polish', request_id: 'native-language-polish-2' })
   assert.equal(polished.status, 'complete'); assert.equal(polished.result, request.text); assert.equal(polished.target_language, 'source')

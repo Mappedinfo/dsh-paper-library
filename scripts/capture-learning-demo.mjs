@@ -18,7 +18,7 @@ import {createLocalStateStore} from '../src/local-state.mjs';
 const project=dirname(dirname(fileURLToPath(import.meta.url)));
 await mkdir(join(project,'.local'),{recursive:true});
 const run=await mkdtemp(join(project,'.local/learning-demo-'));
-const library=join(run,'library'),source=join(run,'source'),python=join(project,'.venv/bin/python');
+const library=join(run,'library'),source=join(run,'source'),python=join(project,(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'));
 const hash=async path=>createHash('sha256').update(await readFile(path)).digest('hex');
 const normalize=text=>text.replace(/\s+/g,' ').trim();
 const titles=['How to read a paragraph','How to ask a clear question','How to revise a draft'];

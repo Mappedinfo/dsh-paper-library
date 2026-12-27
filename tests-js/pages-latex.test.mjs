@@ -10,7 +10,7 @@ import { core } from '../src/bridge.mjs';
 import { handleLatex } from '../src/pages-latex.mjs';
 
 const python = fileURLToPath(new URL(process.platform === 'win32'
-  ? '../.venv/Scripts/python.exe' : '../.venv/bin/python', import.meta.url));
+  ? '../.venv/Scripts/python.exe' : (process.platform === 'win32' ? '../.venv/Scripts/python.exe' : '../.venv/bin/python'), import.meta.url));
 
 async function fixture(t) {
   const temp = await mkdtemp(join(tmpdir(), 'pages-latex-'));
@@ -54,7 +54,7 @@ test('LaTeX web routes share the DSH catalog and preserve concurrent source edit
 test('Projects cannot be created through a redirected manuscripts directory', { skip: process.platform === 'win32' }, async t => {
   const { temp, library, call } = await fixture(t);
   await mkdir(library);
-  await symlink(temp, join(library, 'manuscripts'), 'dir');
+  await symlink(temp, join(library, 'manuscripts'), process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(call('create', { title: 'Synthetic' }), /本地目录/);
 });
 

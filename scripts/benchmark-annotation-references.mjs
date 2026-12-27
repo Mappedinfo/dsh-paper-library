@@ -16,7 +16,7 @@ const sourceLibrary = join(fixture, 'library')
 const harness = resolve(process.env.DSH_CHECKOUT ?? join(project, '../../deepseek-ai/deepseek-harness'))
 const home = join(project, '.local/paper-chat-test-home')
 const profile = 'paper-chat-test'
-const python = join(project, '.venv/bin/python')
+const python = join(project, (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'))
 const run = join(home, 'runs', `reference-memory-${randomUUID()}`)
 const library = join(run, 'library')
 const workerLog = join(run, 'workers.jsonl')

@@ -18,8 +18,15 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const normalizeBody = value => value.replace(/\r\n?/g, '\n').trimEnd();
 const bodyHash = sha256(normalizeBody(body));
 const receiptFile = 'docs/community/discussion.json';
+// Windows command shims such as test gh.cmd (and some package-manager installs)
+// are executable through cmd.exe, not as a CreateProcess image directly.
+const gh = (args, options) => execFileSync(
+  process.platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : 'gh',
+  process.platform === 'win32' ? ['/d', '/s', '/c', 'gh', ...args] : args,
+  options,
+);
 const graphql = (query, variables = {}) => {
-  const result = JSON.parse(execFileSync('gh', ['api', 'graphql', '--input', '-'], {
+  const result = JSON.parse(gh(['api', 'graphql', '--input', '-'], {
     input: JSON.stringify({ query, variables }), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024,
   }));
   assert.ok(!result.errors, JSON.stringify(result.errors));
@@ -44,7 +51,7 @@ if (options.has('--update')) {
   assert.ok(!receipt.bodyHashNormalization || receipt.bodyHashNormalization === 'lf-trim-end', 'Unknown receipt body hash normalization');
 }
 for (const path of config.images) {
-  const remote = JSON.parse(execFileSync('gh', ['api', `repos/Mappedinfo/dsh-paper-library/contents/${path}?ref=main`], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+  const remote = JSON.parse(gh(['api', `repos/Mappedinfo/dsh-paper-library/contents/${path}?ref=main`], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
   assert.equal(remote.encoding, 'base64');
   const local = await readFile(path);
   assert.equal(sha256(Buffer.from(remote.content, 'base64')), sha256(local), `Public screenshot differs: ${path}`);
