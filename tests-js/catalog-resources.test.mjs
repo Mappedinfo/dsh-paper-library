@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFetchHandler } from '../src/http.mjs'
 import { catalogResources } from '../src/catalog-resources.mjs'
+import { createSlidesStore } from '../src/slides-store.mjs'
 
 test('catalog organization client is served through the static allowlist', async () => {
   const handler = createFetchHandler()
@@ -37,6 +38,21 @@ test('mixed timestamp ordering preserves Python microseconds against JS millisec
   const resourceList = async ({ offset, limit }) => ({ items: [paper].slice(offset, offset + limit), total: 1, active_count: 1, counts: {} })
   const result = await catalogResources({ kind: 'all', sort: 'modified', order: 'desc' }, { resourceList, slidesList })
   assert.deepEqual(result.items.map(item => item.resource_kind), ['paper', 'slides'])
+})
+
+test('mixed catalog reading recreates an externally removed slides directory', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'paper-catalog-recreate-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const library = join(root, 'library'), store = createSlidesStore({ library })
+  await store.handle({ action: 'slides_create', title: 'Synthetic talk', template: 'blank' })
+  await rm(join(library, 'slides'), { recursive: true, force: true })
+  const paper = { id: 'synthetic-paper', title: 'Synthetic paper', resource_kind: 'paper', modified: '2026-10-29T00:00:00.000Z' }
+  const resourceList = async ({ offset, limit }) => ({ items: [paper].slice(offset, offset + limit), total: 1, active_count: 1, offset, limit, counts: {} })
+  const result = await catalogResources({ kind: 'all', sort: 'modified', order: 'desc' }, { resourceList, slidesList: () => store.handle({ action: 'slides_catalog' }) })
+  assert.equal(result.total, 1)
+  assert.deepEqual(result.items.map(item => item.id), [paper.id])
+  assert.deepEqual(result.counts.slides, { total: 0, active: 0, archived: 0 })
+  assert.deepEqual(await store.handle({ action: 'slides_catalog' }), { projects: [], truncated: false })
 })
 
 test('catalog merges synthetic papers, datasets and presentations before sorting and paging', async t => {

@@ -171,9 +171,28 @@ async function writeDocument(project, document, previous, meta) {
 export function createSlidesStore({ library } = {}) {
   if (typeof library !== 'string' || !library.trim()) throw slidesError('需要本地资料库路径。');
   let rootPromise;
+  // Cache only path resolution. The slides directory is revalidated and, when
+  // needed, recreated on every call, so an external removal or an earlier
+  // failed initialization can recover without restarting the plugin.
   async function root() {
-    rootPromise ??= (async () => { const selected = resolve(library); await mkdir(selected, { recursive: true, mode: 0o700 }); const canonical = await realpath(selected); const path = join(canonical, 'slides'); await privateDirectory(path); return path; })();
-    const path = await rootPromise; await safeInfo(path, false, true); return path;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        rootPromise ??= (async () => {
+          const selected = resolve(library);
+          await mkdir(selected, { recursive: true, mode: 0o700 });
+          const canonical = await realpath(selected);
+          return join(canonical, 'slides');
+        })();
+        const path = await rootPromise;
+        await privateDirectory(path);
+        return path;
+      } catch (error) {
+        rootPromise = undefined;
+        // The library root may also have been replaced by an older snapshot;
+        // resolve and create it again once before surfacing ENOENT.
+        if (attempt || error.code !== 'ENOENT') throw error;
+      }
+    }
   }
   async function projectPath(id) {
     const path = join(await root(), idValue(id));

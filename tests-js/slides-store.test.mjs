@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, mkdir, rm, symlink, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, mkdir, rm, symlink, readdir, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createSlidesStore, SLIDES_LIMITS } from '../src/slides-store.mjs';
@@ -136,3 +136,30 @@ test('source byte budget counts canonical files before writes and accepted large
   const reopened = await f.request('slides_get', { id: project.id });
   assert.equal(reopened.revision, saved.revision); assert.equal(reopened.document.slides[next.deck.slides[0]].elements.length, 5000);
 });
+
+test('catalog and list recreate the slides directory after an external removal', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'paper-slides-store-recreate-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const library = join(root, 'library'), store = createSlidesStore({ library })
+  const request = (action, input = {}) => store.handle({ action, ...input })
+  assert.deepEqual(await request('slides_catalog'), { projects: [], truncated: false })
+  await rm(join(library, 'slides'), { recursive: true, force: true })
+  assert.deepEqual(await request('slides_catalog'), { projects: [], truncated: false })
+  assert.equal((await lstat(join(library, 'slides'))).isDirectory(), true)
+  await rm(join(library, 'slides'), { recursive: true, force: true })
+  assert.deepEqual(await request('slides_list'), { projects: [], next_offset: null, truncated: false })
+  assert.equal((await lstat(join(library, 'slides'))).isDirectory(), true)
+})
+
+test('a failed slides directory initialization is retried instead of cached', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'paper-slides-store-retry-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const library = join(root, 'library'), slides = join(library, 'slides'), store = createSlidesStore({ library })
+  await mkdir(library, { recursive: true })
+  await writeFile(slides, 'synthetic sentinel')
+  await assert.rejects(store.handle({ action: 'slides_catalog' }), code('SLIDES_UNSAFE_PATH'))
+  assert.equal(await readFile(slides, 'utf8'), 'synthetic sentinel')
+  await rm(slides)
+  assert.deepEqual(await store.handle({ action: 'slides_catalog' }), { projects: [], truncated: false })
+  assert.equal((await lstat(slides)).isDirectory(), true)
+})
