@@ -1,6 +1,6 @@
 /** 将公开 Markdown 构建为中英文导航的静态文档站。 */
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, normalize, posix, relative } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, normalize, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { renderShell, escapeHtml } from '../docs-site/layout.mjs';
@@ -11,6 +11,12 @@ const project = dirname(dirname(fileURLToPath(import.meta.url)));
 const TOPIC_OF = {
   'README.md': 'start',
   'README.en.md': 'start',
+  'docs/quick-install.md': 'start',
+  'docs/quick-install.en.md': 'start',
+  'docs/quick-start.md': 'start',
+  'docs/quick-start.en.md': 'start',
+  'docs/guide.md': 'start',
+  'docs/guide.en.md': 'start',
   'docs/community/README.md': 'start',
   'docs/community/release-v0.1.0.md': 'start',
   'docs/community/release-v0.2.0.md': 'start',
@@ -343,6 +349,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolveArg(process.arg
 }
 
 function resolveArg(arg) {
-  const abs = arg.startsWith('/') ? arg : join(process.cwd(), arg);
+  const abs = isAbsolute(arg) ? arg : join(process.cwd(), arg);
   return normalize(abs);
 }

@@ -15,7 +15,7 @@ const checks = [];
 function pass(label) { checks.push(label); console.log(`PASS ${label}`); }
 
 const markdown = ['README.md', 'README.en.md', ...(await readdir(join(project, 'docs'), { recursive: true }))
-  .filter(path => path.endsWith('.md')).map(path => 'docs/' + path)];
+  .filter(path => path.endsWith('.md')).map(path => 'docs/' + path.replaceAll('\\','/'))];
 assert.equal(index.count, markdown.length);
 assert.equal(new Set(index.entries.map(entry => entry.href)).size, markdown.length);
 pass('every-markdown-document-has-a-unique-search-entry');

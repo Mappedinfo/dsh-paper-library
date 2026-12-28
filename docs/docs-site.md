@@ -1,6 +1,6 @@
 # 文档站构建与发布
 
-[中文文档首页](https://mappedinfo.github.io/dsh-paper-library/docs/)与[英文文档首页](https://mappedinfo.github.io/dsh-paper-library/docs/en/)都提供快速开始、安装指南和主题目录。文章保留仓库 Markdown 的原文和小节地址。右上角可切换界面语言，已有对应译本的使用指南和社区介绍会打开相应译本。每篇文章顶部注明正文语言。
+[中文文档首页](https://mappedinfo.github.io/dsh-paper-library/docs/)与[英文文档首页](https://mappedinfo.github.io/dsh-paper-library/docs/en/)都提供快速安装、快速上手和主题目录。文章保留仓库 Markdown 的原文和小节地址。右上角可切换界面语言，已有对应译本的快速安装、快速上手、完整指南和社区介绍会打开相应译本。每篇文章顶部注明正文语言。
 
 ## 浏览与搜索
 

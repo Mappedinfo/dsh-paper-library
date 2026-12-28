@@ -1,6 +1,6 @@
 // 每个主题的图标、导航名称与目录说明共用同一份配置。
 export const topics = [
-  ['start', 'compass', '入门与社区', 'Getting started', '安装指南、项目介绍与版本记录', 'Installation, project overview and releases'],
+  ['start', 'compass', '入门与社区', 'Getting started', '快速安装、快速上手、项目介绍与版本记录', 'Quick install, quickstart, project overview and releases'],
   ['reading', 'highlighter', '阅读与批注', 'Reading & annotation', '在 PDF 上标记、手写和提问', 'Mark up PDFs, write notes and ask questions'],
   ['library', 'database', '文献库与数据', 'Library & datasets', '导入文献、核对元数据与管理数据集', 'Import papers, check metadata and manage datasets'],
   ['analysis', 'radar', 'AI 分析与雷达', 'Analysis & field radar', '分析全文、追踪学者与研究问题', 'Analyze papers and follow researchers and open questions'],
@@ -16,9 +16,14 @@ export const topics = [
 
 // 导航短标题与原文语言。正文及小节标题始终从 Markdown 生成。
 export const labels = {
-  'readme': ['使用指南（中文）', 'User guide (Chinese)', 'zh'],
-  'readme-en': ['使用指南（英文）', 'User guide (English)', 'en'],
-  'quickstart-en': ['英文快速上手', 'English quickstart', 'en'],
+  'readme': ['项目概览（中文）', 'Project overview (Chinese)', 'zh'],
+  'readme-en': ['项目概览（英文）', 'Project overview (English)', 'en'],
+  'quick-install': ['快速安装（中文）', 'Quick install (Chinese)', 'zh'],
+  'quick-install-en': ['快速安装（英文）', 'Quick install (English)', 'en'],
+  'quick-start': ['快速上手（中文）', 'Quickstart (Chinese)', 'zh'],
+  'quick-start-en': ['快速上手（英文）', 'Quickstart (English)', 'en'],
+  'guide': ['完整使用指南（中文）', 'Full guide (Chinese)', 'zh'],
+  'guide-en': ['完整使用指南（英文）', 'Full guide (English)', 'en'],
   'community/index': ['社区展示', 'Community showcase', 'en'],
   'community/showcase': ['插件介绍（中文）', 'Plugin overview (Chinese)', 'zh'],
   'community/showcase-en': ['插件介绍（英文）', 'Plugin overview (English)', 'en'],
@@ -72,6 +77,12 @@ export const labels = {
 export const counterparts = {
   'readme.html': 'readme-en.html',
   'readme-en.html': 'readme.html',
+  'quick-install.html': 'quick-install-en.html',
+  'quick-install-en.html': 'quick-install.html',
+  'quick-start.html': 'quick-start-en.html',
+  'quick-start-en.html': 'quick-start.html',
+  'guide.html': 'guide-en.html',
+  'guide-en.html': 'guide.html',
   'community/showcase.html': 'community/showcase-en.html',
   'community/showcase-en.html': 'community/showcase.html',
 };

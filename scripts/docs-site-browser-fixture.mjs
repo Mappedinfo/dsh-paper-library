@@ -47,9 +47,9 @@ try {
   assert.notEqual(await page.locator('html').evaluate(el => getComputedStyle(el).backgroundColor), dark);
   checks.push('language-switch-persistence-and-system-theme');
   await page.locator('.hero .button').click();
-  assert.ok(page.url().includes('/en/readme-en.html#start-with-one-pdf'));
+  assert.ok(page.url().includes('/en/quick-install-en.html'));
   await page.locator('.locale').click();
-  assert.equal(new URL(page.url()).pathname, '/docs/readme.html');
+  assert.equal(new URL(page.url()).pathname, '/docs/quick-install.html');
   checks.push('quickstart-and-translated-article-switch');
 
   await page.goto(origin + '/docs/en/community/index.html');

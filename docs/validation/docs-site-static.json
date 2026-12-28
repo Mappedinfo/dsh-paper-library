@@ -1,12 +1,12 @@
 {
-  "verified_at": "2026-12-06T15:58:11.054Z",
+  "verified_at": "2026-12-28T03:47:48.086Z",
   "scope": "Offline generated HTML, relative links and static search data.",
-  "documents": 50,
+  "documents": 56,
   "locales": [
     "zh",
     "en"
   ],
-  "html_pages": 102,
+  "html_pages": 114,
   "checks": [
     "every-markdown-document-has-a-unique-search-entry",
     "zh-catalog-articles-index-sections-controls-and-assets",

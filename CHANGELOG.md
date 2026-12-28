@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- README 与文档治理：顶层中英文 README 收缩为项目概览、快速安装和快速上手入口；完整内容迁入 `docs/guide.md` 与 `docs/guide.en.md`。新增中英文 `quick-install`、`quick-start` 页面，文档站首页、侧栏和主题目录突出快速安装与快速上手，并修复文档构建/校验脚本的 Windows 路径判断。
 - 发布准备：为作用域包显式声明 `publishConfig.access = "public"`；修复 `scripts/check-publication.mjs` 在 Windows 下因 CRLF、`npm.cmd` 调用和 CSL 哈希换行而失败的问题，并将 Git 历史检查改为批量读取；更新发布预检回执。
 
 ## v0.7.1 — 2026-12-28

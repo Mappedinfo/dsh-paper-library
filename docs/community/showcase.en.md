@@ -2,13 +2,13 @@
 
 > Unofficial project, independently developed and maintained by Mappedinfo. This is a community plugin, not an official DeepSeek product.
 
-[Project](https://github.com/Mappedinfo/dsh-paper-library) · [English README and installation](https://github.com/Mappedinfo/dsh-paper-library/blob/main/README.en.md#installation) · [npm](https://www.npmjs.com/package/@mappedinfo/dsh-paper-library) · [Try the standalone board](https://mappedinfo.github.io/dsh-paper-library/)
+[Project](https://github.com/Mappedinfo/dsh-paper-library) · [English README and installation](https://github.com/Mappedinfo/dsh-paper-library/blob/main/README.en.md#quick-install) · [npm](https://www.npmjs.com/package/@mappedinfo/dsh-paper-library) · [Try the standalone board](https://mappedinfo.github.io/dsh-paper-library/)
 
 **Paper Library is a local research workspace inside DeepSeek Harness.** Start with a PDF, leave a question beside a passage, continue the conversation with DSH, and bring useful evidence into a board, a LaTeX draft, or a slide deck.
 
 It integrates with DSH's model services, sessions, tools, and Web authentication without requiring changes to Harness source. Each paper has its own conversation, shared between the plugin and the main DSH view. The plugin runs independently of Zotero and can import Zotero exports.
 
-**This introduction covers current `main` as of November 9, 2026.** The npm release was still `0.2.5` when checked; several features below are newer than that release. Use the [source installation](https://github.com/Mappedinfo/dsh-paper-library/blob/main/README.en.md#installation) to try the current implementation.
+**This introduction covers current `main` as of November 9, 2026.** The npm release was still `0.2.5` when checked; several features below are newer than that release. Use the [source installation](https://github.com/Mappedinfo/dsh-paper-library/blob/main/docs/quick-install.en.md#install-from-source-development) to try the current implementation.
 
 ## Keep the discussion beside the passage
 

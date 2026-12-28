@@ -2,13 +2,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   ArrowRight, ArrowUpRight, BookOpen, CheckCheck, ChevronDown, ChevronRight,
-  Code2, Compass, Database, FileText, Github, Highlighter, Home, Languages,
+  Code2, Compass, Database, Download, FileText, Github, Highlighter, Home, Languages,
   Menu, Monitor, Moon, PanelsTopLeft, PenLine, Play, Radar, Search, Sun, Workflow, X,
 } from 'lucide-react';
 import { topics, counterparts } from './catalog.mjs';
 
 const icons = { arrow: ArrowRight, external: ArrowUpRight, book: BookOpen, check: CheckCheck,
-  down: ChevronDown, right: ChevronRight, code: Code2, compass: Compass, database: Database,
+  down: ChevronDown, right: ChevronRight, code: Code2, compass: Compass, database: Database, download: Download,
   file: FileText, github: Github, highlighter: Highlighter, home: Home, languages: Languages,
   menu: Menu, system: Monitor, dark: Moon, panels: PanelsTopLeft, pen: PenLine, play: Play,
   radar: Radar, search: Search, light: Sun, workflow: Workflow, close: X };
@@ -19,12 +19,12 @@ const repo = 'https://github.com/Mappedinfo/dsh-paper-library';
 export const escapeHtml = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const languageNames = { zh: '中文', en: 'English', mixed: '中文 / English' };
 
-function hero(t, guide, install) {
+function hero(t, quickInstall, quickStart) {
   return `<section class="hero">
     <div class="hero-text"><p class="hero-product"><i aria-hidden="true"></i>DeepSeek Harness</p>
       <h1>Paper Library <span>${t('文档', 'Docs')}</span></h1>
       <p class="lead">${t('从第一篇 PDF 开始，阅读批注、整理文献，在 LaTeX 工作台完成写作。', 'Read and annotate your first PDF, organize the evidence, and take your manuscript into LaTeX.')}</p>
-      <div class="actions"><a class="button" href="${guide}">${t('快速开始', 'Quickstart')} ${icon('arrow')}</a><a class="hero-link" href="${install}">${t('安装指南', 'Installation')} ${icon('right')}</a></div>
+      <div class="actions"><a class="button" href="${quickInstall}">${t('快速安装', 'Quick install')} ${icon('arrow')}</a><a class="hero-link" href="${quickStart}">${t('快速上手', 'Quickstart')} ${icon('right')}</a></div>
     </div>
     <div class="diagram" aria-hidden="true"><div class="plane shadow-plane"></div><div class="plane mid-plane"></div>
       <div class="plane sheet"><i class="sheet-symbol"></i><i class="line l1"></i><i class="line l2"></i><i class="line l3"></i>
@@ -35,11 +35,11 @@ function hero(t, guide, install) {
 }
 
 function landing(ctx) {
-  const { t, lang, groups, guide, install, url } = ctx;
+  const { t, lang, groups, quickInstall, quickStart, url } = ctx;
   const recommended = [
-    ['highlighter', t('阅读与批注', 'Read and annotate'), t('选中原文、添加备注，回到证据所在的页码。', 'Highlight a passage and keep notes beside the original text.'), t('readme.html#文献库-阅读与批注', 'readme-en.html#read-and-annotate-the-pdf-itself')],
-    ['database', t('收集与管理', 'Organize your library'), t('导入 PDF 与 DOI，用标签和项目组织文献。', 'Import PDFs and DOIs, then group papers by tag or project.'), t('readme.html#从收集文献到阅读-整理与写作', 'readme-en.html#collect-organize-and-cite')],
-    ['pen', t('LaTeX 写作', 'Write in LaTeX'), t('编辑源码、预览编译结果，审阅稿件修改。', 'Edit source files, preview the PDF and review revisions.'), t('readme.html#文献工作台', 'readme-en.html#latex-workbench')],
+    ['highlighter', t('阅读与批注', 'Read and annotate'), t('选中原文、添加备注，回到证据所在的页码。', 'Highlight a passage and keep notes beside the original text.'), t('guide.html#文献库-阅读与批注', 'guide-en.html#read-and-annotate-the-pdf-itself')],
+    ['database', t('收集与管理', 'Organize your library'), t('导入 PDF 与 DOI，用标签和项目组织文献。', 'Import PDFs and DOIs, then group papers by tag or project.'), t('guide.html#从收集文献到阅读-整理与写作', 'guide-en.html#collect-organize-and-cite')],
+    ['pen', t('LaTeX 写作', 'Write in LaTeX'), t('编辑源码、预览编译结果，审阅稿件修改。', 'Edit source files, preview the PDF and review revisions.'), t('guide.html#文献工作台', 'guide-en.html#latex-workbench')],
   ];
   const catalog = groups.map(({ topic, docs }) => `<details class="topic" id="shelf-${topic.id}">
     <summary><span class="topic-icon">${icon(topic.icon)}</span><span class="topic-name"><b>${topic.title[lang]}</b>
@@ -47,7 +47,7 @@ function landing(ctx) {
     <ul>${docs.map(doc => `<li><a href="${url(doc.href)}">${escapeHtml(doc.nav[lang])}<small>${languageNames[doc.lang]}</small></a></li>`).join('')}</ul>
   </details>`).join('');
   const count = groups.reduce((n, group) => n + group.docs.length, 0);
-  return `<main class="overview" id="main">${hero(t, guide, install)}
+  return `<main class="overview" id="main">${hero(t, quickInstall, quickStart)}
     <section class="guides"><h2>${t('常用指南', 'Essential guides')}</h2><div class="guide-grid">${recommended.map(([glyph, title, desc, href]) =>
       `<a class="guide" href="${url(href)}"><span class="guide-top"><span class="guide-icon ${glyph}">${icon(glyph)}</span>${icon('arrow')}</span>
       <h3>${title}</h3><p>${desc}</p></a>`).join('')}</div></section>
@@ -70,7 +70,7 @@ function article(ctx, page) {
 }
 
 function sidebar(ctx, current) {
-  const { t, lang, groups, url, guide, siteRoot } = ctx;
+  const { t, lang, groups, url, quickInstall, quickStart, guide, siteRoot } = ctx;
   const topicLinks = groups.map(({ topic, docs }) => {
     const label = `${icon(topic.icon)}<span>${topic.title[lang]}</span>`;
     if (!current) return `<a href="#shelf-${topic.id}">${label}</a>`;
@@ -79,7 +79,9 @@ function sidebar(ctx, current) {
   }).join('');
   return `<nav class="sidebar" id="navigation" aria-label="${t('文档导航', 'Documentation navigation')}">
     <div class="side-group"><h2>${t('指南', 'Guide')}</h2><a href="${url('index.html')}"${current ? '' : ' aria-current="page"'}>${icon('home')}${t('文档首页', 'Overview')}</a>
-    <a href="${guide}">${icon('book')}${t('快速开始', 'Quickstart')}</a></div>
+    <a href="${quickInstall}">${icon('download')}${t('快速安装', 'Quick install')}</a>
+    <a href="${quickStart}">${icon('play')}${t('快速上手', 'Quickstart')}</a>
+    <a href="${guide}">${icon('book')}${t('完整使用指南', 'Full guide')}</a></div>
     <div class="side-group"><h2>${t('主题', 'Topics')}</h2>${topicLinks}</div>
     <div class="side-group resources"><h2>${t('资源', 'Resources')}</h2><a href="${siteRoot}library/">${icon('panels')}${t('浏览器知识库', 'Browser library')}${icon('external')}</a>
     <a href="${siteRoot}board.html">${icon('workflow')}${t('独立画板', 'Whiteboard')}${icon('external')}</a>
@@ -91,9 +93,10 @@ export function renderShell({ lang, page, groups, root, shared }) {
   const t = (zh, en) => lang === 'zh' ? zh : en;
   const url = path => root + path;
   const siteRoot = shared + '../';
-  const guide = url(t('readme.html#使用', 'readme-en.html#start-with-one-pdf'));
-  const install = url(t('readme.html#安装与开发', 'readme-en.html#installation'));
-  const ctx = { t, lang, groups, url, siteRoot, guide, install };
+  const quickInstall = url(t('quick-install.html', 'quick-install-en.html'));
+  const quickStart = url(t('quick-start.html', 'quick-start-en.html'));
+  const guide = url(t('guide.html', 'guide-en.html'));
+  const ctx = { t, lang, groups, url, siteRoot, quickInstall, quickStart, guide };
   const other = t('en', 'zh');
   const currentPath = page?.href ?? 'index.html';
   const alternatePage = page?.lang === other ? currentPath : (counterparts[currentPath] ?? currentPath);
