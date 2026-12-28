@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 文档：快速安装页补充原生 Windows／macOS／Linux 平台支持、`0.2.5` 版本要求、Windows 目录同步与符号链接边界，以及 Windows／Linux 原生回归覆盖范围；Issue #2 在当前 Windows 11 环境复测通过并关闭。
 - 新增整库备份、恢复与跨路径迁移（Issue #5）：`paper-library backup` 生成带 manifest（SHA-256、字节数、源路径与身份、计数）的备份目录，包含 SQLite 在线一致快照、`pdfs/`、`.paper-library/` 与 Paper Library state；`paper-library restore` 在目标资料库路径上校验全部文件并自动重绑定 state 信封与修订号、引用快照 ID/文件名、请求键以及 state 内的快照 ID 引用。恢复不覆盖非空目标，不迁移 DSH 原生会话文件、DSH 设置和外部符号链接源；导入内嵌 `paper-library.csl.json` 的 PDF 时提示单篇元数据可迁移、其余状态需要整库备份。文档补充完整命令、限制和恢复检查清单。
 - 批量导入改进（Issue #6）：`library_import` 工具现暴露 `offset`、`limit` 并说明 `path` 可为 PDF 目录；`paper-library-fetch` 技能和文档说明目录每页最多 100 个、按 `next_offset` 继续到 `done`，以及默认 `requireToolApproval` 审批与 CLI 备用路径。
 - 修复 Issue #4：`slides` 目录被外部删除后不再持续报 `ENOENT`。`createSlidesStore().root()` 只缓存资料库路径解析，每次调用都会幂等校验并重建 `slides` 目录；初始化的任何失败都会清空缓存以允许重试，资料库根目录缺失时会重新解析并在同一次调用内重建。`slides_catalog`、`slides_list` 与混合目录 `catalog_resource_list(kind=all)` 均自动恢复，无需重启插件或手工建目录。

@@ -45,6 +45,14 @@ node scripts/install-harness.mjs --harness /absolute/deepseek-harness --home /ab
 
 把示例中的路径替换为本地已构建的 Harness checkout 和目标 DSH 配置目录。源码更新与 npm 发版分别进行；升级时请核对 [CHANGELOG](../CHANGELOG.md)。
 
+## 平台支持
+
+基础文献管理、PDF 批注和本地状态存储以**原生 Windows、macOS 和 Linux** 为维护目标，Windows 基础路径不需要 WSL。Windows 用户请使用 `0.2.5` 或之后的 npm 版本；从源码安装后请运行 `uv sync --locked` 补齐锁依赖。
+
+文件写入在各平台保留文件同步和同目录原子替换。POSIX 另同步目录；Windows 跳过普通文件 API 不支持的目录同步，因此不承诺与 POSIX 相同的断电后目录项持久性。`0700`／`0600` 权限仅适用于 POSIX；Windows 沿用所在目录的文件系统 ACL。符号链接功能可能需要 Windows 开发者模式或相应权限。
+
+[Windows／Linux 原生回归](https://github.com/Mappedinfo/dsh-paper-library/actions/workflows/windows-compatibility.yml)覆盖真实 CLI、中文路径、跨进程写锁、状态持久化、PDF 保存与恢复、书目导出和知识笔记；它不代表完整桌面 GUI、Pencil 或 Windows TeX 工具链均已验收。完整平台边界见[完整指南 · 安装与开发](guide.md#安装与开发)。
+
 ## 下一步
 
 - [快速上手](quick-start.md)：导入第一篇论文、阅读批注并开始提问。

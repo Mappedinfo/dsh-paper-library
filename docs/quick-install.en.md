@@ -45,6 +45,14 @@ node scripts/install-harness.mjs --harness /absolute/deepseek-harness --home /ab
 
 Replace the example paths with your built Harness checkout and target DSH configuration directory. Source updates and npm releases are separate; check the [changelog](../CHANGELOG.md) when upgrading.
 
+## Platform support
+
+Core library operations, PDF annotations and local state are maintained on **native Windows, macOS and Linux**. Windows does not require WSL for these paths. On Windows, use `0.2.5` or later; after a source installation run `uv sync --locked` to install the locking dependency.
+
+File writes keep file sync and same-directory atomic replacement on every platform. POSIX also syncs directories; Windows skips directory sync because ordinary file APIs do not support it, so it does not promise the same directory-entry durability after power loss. `0700`/`0600` modes apply to POSIX only; Windows inherits filesystem ACLs. Symlinks may require Windows Developer Mode or suitable privileges.
+
+The [Windows/Linux native regression](https://github.com/Mappedinfo/dsh-paper-library/actions/workflows/windows-compatibility.yml) covers the real CLI, Unicode paths, cross-process write locks, state persistence, PDF save/recovery, bibliography export and knowledge notes. It does not establish full desktop GUI, Pencil or Windows TeX toolchain acceptance. See the [full guide · Installation](guide-en.md#installation) for the complete platform boundaries.
+
 ## Next steps
 
 - [Quickstart](quick-start-en.md): import your first paper, annotate it and start asking questions.
