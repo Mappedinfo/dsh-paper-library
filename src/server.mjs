@@ -41,6 +41,7 @@ if (extensionEnabled) {
 }
 const handle = createFetchHandler({library,python,localStateHome,paperAnalysis,citationClaims,loopbackOnly:true,allowExtensionOrigins:extensionEnabled,extensionToken,...(translationServer?{translationServer}:{})});
 void handle.startInkQueue().catch(error=>console.error(`Ink queue recovery: ${error.message}`));
+void handle.startImportQueue().catch(error=>console.error(`Import queue recovery: ${error.message}`));
 const server = createServer(async(req,res) => {
   try {
     const controller = new AbortController();

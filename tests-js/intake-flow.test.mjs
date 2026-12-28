@@ -31,7 +31,10 @@ function transportFor(pdf, html) {
 
 test('raw streamed PDF upload parses, names and saves a portable copy without changing the source',()=>fixture(async({path,library})=>{
   const original=hash(await readFile(path));
-  const handler=createFetchHandler({library});
+  // This test is about the local upload path; keep the public metadata lookup
+  // offline so a real work with a similar generic title cannot change the
+  // expected title or make the check depend on network availability.
+  const handler=createFetchHandler({library,fetchOptions:{resolver:async()=>{throw new Error('Synthetic offline metadata lookup')}}});
   const response=await handler(new Request('http://localhost/upload?filename=dragged.pdf',{method:'POST',headers:{'content-type':'application/pdf',origin:'http://localhost'},body:Readable.toWeb(createReadStream(path,{highWaterMark:1024})),duplex:'half'}));
   const payload=await response.json();
   assert.equal(payload.ok,true,JSON.stringify(payload));

@@ -89,3 +89,49 @@ test('extension clip request reaches the worker and saves content plus metadata'
   assert.equal(stored.text, clip.text);
   assert.equal(stored.metadata.DOI, undefined);
 });
+
+test('deferred PDF upload returns a saved job, then parses and attaches the PDF in the background', { skip: !existsSync(python) && 'Requires project .venv' }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'paper-library-extension-queued-pdf-'));
+  const library = join(root, 'library');
+  const handler = createFetchHandler({
+    library, python, localStateHome: join(root, 'state'),
+    loopbackOnly: true, allowExtensionOrigins: true, extensionToken: token,
+  });
+  t.after(async () => { await handler.disposeImportQueue?.(); await rm(root, { recursive: true, force: true }); });
+  await handler.startImportQueue();
+  const pdf = await readFile(join(project, 'docs', 'demo', 'guide.pdf'));
+  const headers = { Origin: extensionOrigin, 'X-Paper-Library-Token': token };
+  const upload = await handler(new Request(`${origin}/upload?filename=queued-guide.pdf&deferred=1`, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/pdf' }, body: pdf,
+  }));
+  assert.equal(upload.status, 200, await upload.clone().text());
+  assert.equal(upload.headers.get('access-control-allow-origin'), extensionOrigin);
+  const saved = await upload.json();
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  assert.equal(saved.result.queued, true);
+  assert.equal(saved.result.job.status, 'queued');
+  assert.match(saved.result.job.id, /^iq-[a-f0-9]{24}$/);
+  const inbox = join(library, '.paper-library', 'import-queue', saved.result.job.id, 'queued-guide.pdf');
+  assert.deepEqual(await readFile(inbox), pdf);
+
+  const api = payload => handler(new Request(`${origin}/api`, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  }));
+  let job;
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    const listing = await api({ action: 'import_queue_list', limit: 5 });
+    assert.equal(listing.status, 200);
+    const body = await listing.json();
+    assert.equal(body.ok, true, JSON.stringify(body));
+    job = body.result.jobs.find(item => item.id === saved.result.job.id);
+    if (job?.status === 'succeeded' || job?.status === 'failed') break;
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  assert.equal(job?.status, 'succeeded', job?.error || JSON.stringify(job));
+  assert.equal(job.pdf, true);
+  assert.match(job.title, /Paper Library/);
+  assert.equal(existsSync(inbox), false);
+  const listed = await (await api({ action: 'list', limit: 5 })).json();
+  assert.ok(listed.result.items.some(item => item.id === job.item_id && item.pdf === true));
+});

@@ -112,6 +112,24 @@ h1 { margin: 0; font-size: 14px; line-height: 1.4; font-weight: 650; overflow-wr
 .warning { margin: 6px 0 0; color: var(--warning); font-size: 11px; }
 .link-button { margin-top: 7px; padding: 0; border: 0; background: transparent; color: var(--accent-strong); font-weight: 600; font-size: 12px; }
 .link-button:hover { text-decoration: underline; }
+.jobs { padding: 10px 12px; box-shadow: none; }
+.jobs[hidden] { display: none; }
+.jobs-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.jobs-head strong { font-size: 12px; }
+.jobs-head .link-button { margin: 0; font-size: 11px; }
+.jobs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; max-height: 168px; overflow: auto; }
+.job { display: grid; gap: 3px; padding-top: 7px; border-top: 1px solid var(--border); }
+.job:first-child { border-top: 0; padding-top: 0; }
+.job-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.job-title { min-width: 0; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.job-status { flex: 0 0 auto; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.job-status.processing, .job-status.queued { color: var(--accent-strong); }
+.job-status.failed { color: var(--danger); }
+.job-detail, .job-error { margin: 0; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.job-detail { color: var(--muted); }
+.job-error { color: var(--danger); }
+.job-actions { display: flex; gap: 8px; }
+.job-actions .link-button { margin: 0; font-size: 11px; }
 .settings { padding: 12px; box-shadow: none; }
 .settings[hidden] { display: none; }
 .settings h2 { margin: 0 0 9px; font-size: 13px; }

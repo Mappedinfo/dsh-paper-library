@@ -9,6 +9,9 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const MAX_PDF_BYTES = 250 * 1024 * 1024;
 const MAX_DSH_PDF_BYTES = 24 * 1024 * 1024;
 const MAX_CLIP_BYTES = 12 * 1024 * 1024;
+const PENDING_JOBS_KEY = 'pendingImportJobs';
+const IMPORT_POLL_ALARM = 'paper-library:import-poll';
+const MAX_PENDING_JOBS = 20;
 
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error || '操作失败');
@@ -140,7 +143,7 @@ async function sendLocalPdf(settings, pdf) {
   const endpoint = normalizeEndpoint(settings.localEndpoint, DEFAULT_SETTINGS.localEndpoint, '本地服务地址');
   const headers = { 'Content-Type': 'application/pdf' };
   if (settings.localToken) headers['X-Paper-Library-Token'] = settings.localToken;
-  return fetchJson(`${endpoint}/upload?filename=${encodeURIComponent(pdf.filename)}`, {
+  return fetchJson(`${endpoint}/upload?filename=${encodeURIComponent(pdf.filename)}&deferred=1`, {
     method: 'POST', headers, body: pdf.bytes, credentials: 'omit',
   });
 }
@@ -169,8 +172,14 @@ async function ensureDshTab(origin) {
   return tab;
 }
 
-async function executeInDsh(origin, func, args) {
-  const tab = await ensureDshTab(origin);
+async function currentDshTab(origin) {
+  const tabs = await chrome.tabs.query({ url: `${origin}/*` });
+  return tabs.find(item => item.status === 'complete') || null;
+}
+
+async function executeInDsh(origin, func, args, { allowCreate = true } = {}) {
+  const tab = allowCreate ? await ensureDshTab(origin) : await currentDshTab(origin);
+  if (!tab) throw Object.assign(new Error('DSH 页面尚未打开。'), { code: 'DSH_TAB_MISSING' });
   let results;
   try {
     results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func, args });
@@ -193,7 +202,7 @@ async function uploadPdfInPage(origin, filename, base64) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  const response = await fetch(`${origin}/api/paper-library/upload?filename=${encodeURIComponent(filename)}`, {
+  const response = await fetch(`${origin}/api/paper-library/upload?filename=${encodeURIComponent(filename)}&deferred=1`, {
     method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/pdf' }, body: bytes,
   });
   return { status: response.status, text: await response.text() };
@@ -225,6 +234,98 @@ async function sendPdf(settings, pdf) {
   return settings.mode === 'local' ? sendLocalPdf(settings, pdf) : sendDshPdf(settings, pdf);
 }
 
+async function callLibraryApi(settings, payload, { allowCreate = true } = {}) {
+  if (settings.mode === 'local') return sendLocalJson(settings, payload);
+  const origin = normalizeEndpoint(settings.dshOrigin, DEFAULT_SETTINGS.dshOrigin, 'DSH 地址');
+  const result = await executeInDsh(origin, postClipInPage, [origin, payload], { allowCreate });
+  return parseApiResponse(result.status, result.text);
+}
+
+async function getPendingJobs() {
+  try {
+    const stored = await chrome.storage.local.get(PENDING_JOBS_KEY);
+    const jobs = stored?.[PENDING_JOBS_KEY];
+    if (!Array.isArray(jobs)) return [];
+    return jobs.filter(item => item && typeof item.id === 'string' && /^iq-[a-f0-9]{24}$/.test(item.id))
+      .slice(0, MAX_PENDING_JOBS)
+      .map(item => ({ id: item.id, title: String(item.title || 'PDF').slice(0, 300), added_at: Number(item.added_at) || 0 }));
+  } catch { return []; }
+}
+
+async function savePendingJobs(jobs) {
+  await chrome.storage.local.set({ [PENDING_JOBS_KEY]: jobs.slice(0, MAX_PENDING_JOBS) });
+}
+
+async function scheduleImportPoll() {
+  if (!chrome.alarms?.create) return;
+  try { await chrome.alarms.create(IMPORT_POLL_ALARM, { delayInMinutes: 0.5, periodInMinutes: 0.5 }); }
+  catch { /* Polling is best-effort; the save notification is already delivered. */ }
+}
+
+async function stopImportPoll() {
+  if (!chrome.alarms?.clear) return;
+  try { await chrome.alarms.clear(IMPORT_POLL_ALARM); } catch { /* Best-effort cleanup. */ }
+}
+
+async function restoreImportPoll() {
+  if ((await getPendingJobs()).length) await scheduleImportPoll();
+  else await stopImportPoll();
+}
+
+async function rememberQueuedJob(job) {
+  if (!job?.id || !/^iq-[a-f0-9]{24}$/.test(job.id)) return;
+  const pending = await getPendingJobs();
+  if (!pending.some(item => item.id === job.id)) {
+    pending.push({ id: job.id, title: String(job.title || job.filename || 'PDF').slice(0, 300), added_at: Date.now() });
+  } else {
+    const found = pending.find(item => item.id === job.id);
+    if (found && (job.title || job.filename)) found.title = String(job.title || job.filename).slice(0, 300);
+  }
+  await savePendingJobs(pending);
+  await scheduleImportPoll();
+}
+
+let pollingJobs = false;
+async function pollPendingJobs() {
+  if (pollingJobs) return;
+  pollingJobs = true;
+  try {
+    const pending = await getPendingJobs();
+    if (!pending.length) { await stopImportPoll(); return; }
+    let settings;
+    try { settings = await getSettings(); } catch { return; }
+    let listing;
+    try {
+      listing = await callLibraryApi(settings, { action: 'import_queue_list', limit: 50 }, { allowCreate: false });
+    } catch {
+      const remaining = pending.filter(item => Date.now() - item.added_at < 24 * 60 * 60 * 1000);
+      if (remaining.length !== pending.length) await savePendingJobs(remaining);
+      if (remaining.length) await scheduleImportPoll();
+      else await stopImportPoll();
+      return;
+    }
+    const byId = new Map((listing?.jobs || []).map(job => [job.id, job]));
+    const remaining = [];
+    for (const item of pending) {
+      const job = byId.get(item.id);
+      if (!job) {
+        if (Date.now() - item.added_at < 24 * 60 * 60 * 1000) remaining.push(item);
+        continue;
+      }
+      const title = job.title || job.filename || item.title;
+      if (job.status === 'succeeded') {
+        const note = job.warnings?.length ? `（${String(job.warnings[0]).slice(0, 120)}）` : '';
+        await notify('PDF 解析完成', `${title} 已加入 Paper Library${note}`);
+      } else if (job.status === 'failed') {
+        await notify('PDF 解析失败', `${title}：${String(job.error || '解析失败').slice(0, 180)}。原始文件已保留，可在扩展中重试。`);
+      } else remaining.push(item);
+    }
+    await savePendingJobs(remaining);
+    if (remaining.length) await scheduleImportPoll();
+    else await stopImportPoll();
+  } finally { pollingJobs = false; }
+}
+
 async function extractPage(tabId, selectionOnly, fallbackSelection) {
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ['content/extract-core.js', 'content/extract.js'] });
@@ -250,7 +351,12 @@ async function clipPage(tabId, mode, selectionText) {
 
 async function clipPdf(url) {
   const pdf = await fetchPdfBytes(url);
-  return sendPdf(await getSettings(), pdf);
+  const settings = await getSettings();
+  const result = await sendPdf(settings, pdf);
+  if (result?.queued && result.job) {
+    try { await rememberQueuedJob(result.job); } catch { /* The job is already durable on the server. */ }
+  }
+  return result;
 }
 
 function resultItem(result) {
@@ -260,6 +366,8 @@ function resultItem(result) {
 function resultTitle(result) {
   const item = resultItem(result);
   if (item?.title) return item.title;
+  if (result?.job?.title) return result.job.title;
+  if (result?.job?.filename) return result.job.filename;
   if (result?.clip?.title) return result.clip.title;
   return '未命名条目';
 }
@@ -301,7 +409,8 @@ async function openLibrary() {
 async function notify(title, message) {
   try {
     await chrome.notifications.create({
-      type: 'basic', iconUrl: chrome.runtime.getURL('icons/icon128.png'), title, message,
+      type: 'basic', iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+      title: String(title).slice(0, 200), message: String(message).slice(0, 500),
     });
   } catch { /* Notifications are best-effort; the popup reports failures directly. */ }
 }
@@ -321,15 +430,24 @@ chrome.runtime.onInstalled.addListener(async () => {
   const stored = await chrome.storage.local.get('settings');
   if (!stored.settings) await chrome.storage.local.set({ settings: { ...DEFAULT_SETTINGS } });
   installMenus();
+  await restoreImportPoll();
 });
-chrome.runtime.onStartup.addListener(installMenus);
+chrome.runtime.onStartup.addListener(async () => {
+  installMenus();
+  await restoreImportPoll();
+});
+if (chrome.alarms?.onAlarm) {
+  chrome.alarms.onAlarm.addListener(alarm => {
+    if (alarm.name === IMPORT_POLL_ALARM) void pollPendingJobs();
+  });
+}
 
 chrome.commands.onCommand.addListener(async command => {
   if (command !== 'clip-page') return;
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const { result } = await runClipping({ tab, mode: 'page' });
-    await notify('已剪藏到 Paper Library', resultTitle(result));
+    await notify(result?.queued ? 'PDF 已保存，后台解析中' : '已剪藏到 Paper Library', resultTitle(result));
   } catch (error) {
     await notify('Paper Library 剪藏失败', errorMessage(error));
   }
@@ -341,7 +459,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const { result } = await runClipping({
       tab, mode, selectionText: info.selectionText || '', linkUrl: mode === 'pdf-link' ? info.linkUrl || '' : '',
     });
-    await notify('已剪藏到 Paper Library', resultTitle(result));
+    await notify(result?.queued ? 'PDF 已保存，后台解析中' : '已剪藏到 Paper Library', resultTitle(result));
   } catch (error) {
     await notify('Paper Library 剪藏失败', errorMessage(error));
   }
@@ -364,7 +482,29 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         tab: message.tabId ? await chrome.tabs.get(message.tabId) : null,
         mode: message.mode || 'page', selectionText: message.selectionText || '', linkUrl: message.linkUrl || '',
       });
+      if (output.result?.queued) await notify('PDF 已保存，后台解析中', resultTitle(output.result));
       return { ok: true, ...output, title: resultTitle(output.result) };
+    }
+    if (message?.type === 'paper-library:jobs-list') {
+      const settings = await getSettings();
+      try {
+        return { ok: true, ...await callLibraryApi(settings, { action: 'import_queue_list', limit: message.limit || 10 }, { allowCreate: false }) };
+      } catch (error) {
+        if (error.code === 'DSH_TAB_MISSING') return { ok: true, jobs: [], pending: 0, failed: 0, succeeded: 0, unavailable: true };
+        throw error;
+      }
+    }
+    if (message?.type === 'paper-library:jobs-retry') {
+      const settings = await getSettings();
+      const output = await callLibraryApi(settings, { action: 'import_queue_retry', id: message.id });
+      if (output?.job?.status === 'queued') {
+        try { await rememberQueuedJob(output.job); } catch { /* The retried job is already durable on the server. */ }
+      }
+      return { ok: true, ...output };
+    }
+    if (message?.type === 'paper-library:jobs-discard') {
+      const settings = await getSettings();
+      return { ok: true, ...await callLibraryApi(settings, { action: 'import_queue_discard', id: message.id }) };
     }
     if (message?.type === 'paper-library:open-library') {
       await openLibrary();

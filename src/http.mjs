@@ -25,6 +25,7 @@ import { createBoardAnnotationStore, handleBoardAnnotationRequest } from './harn
 import { createWorkspaceNavigation } from './harness/workspace-navigation.mjs';
 import { createPaperLibrarySettings } from './harness/settings.mjs';
 import { createInkQueue } from './ink-queue.mjs';
+import { createImportQueue } from './import-queue.mjs';
 import { createInkDiagnostics } from './ink-diagnostics.mjs';
 import { catalogResources } from './catalog-resources.mjs';
 import { createCatalogCitations } from './catalog-citations.mjs';
@@ -86,7 +87,7 @@ let uploads = 0;
 let jsonRequests = 0, stateRequests = 0;
 
 /** Stream a browser File to disk with backpressure; never encode a whole PDF as JSON. */
-async function importUpload(request, url, options) {
+async function importUpload(request, url, options, importQueue) {
   if (!request.headers.get('content-type')?.startsWith('application/pdf')) return json({ok:false,error:'PDF 上传需要 application/pdf。'},415);
   if (!request.body) return json({ok:false,error:'缺少 PDF 文件。'},400);
   if (Number(request.headers.get('content-length') || 0) > MAX_PDF_BYTES) return json({ok:false,error:'PDF 超过 250 MiB 上限。'},413);
@@ -96,6 +97,9 @@ async function importUpload(request, url, options) {
   uploads++;
   let directory;
   try {
+    if (url.searchParams.get('deferred') === '1') {
+      return json({ ok: true, result: await importQueue.acceptPdf({ filename, body: request.body }) });
+    }
     directory = await mkdtemp(join(tmpdir(),'paper-library-upload-'));
     const path = join(directory,filename);
     let size = 0;
@@ -178,6 +182,11 @@ export function createFetchHandler(options = {}) {
   const boardAnnotations = createBoardAnnotationStore({ localState, boards, flowStore: boardFlows });
   const workspaceNavigation = options.workspaceNavigation || createWorkspaceNavigation({ boards, request: (payload, signal) => dispatch(payload, { ...options, signal }) });
   const inkQueue = options.inkQueue || createInkQueue({store:localState,dispatch,library:options.library||defaultLibrary,python:options.python,autoStart:false});
+  const importQueue = options.importQueue || createImportQueue({
+    library: options.library || defaultLibrary,
+    process: job => dispatch({ action: 'import', path: job.source_path }, { ...options, signal: undefined, workerPriority: 'background' }),
+    autoStart: false,
+  });
   const inkDiagnostics = createInkDiagnostics({store:localState});
   const fieldRadar = options.fieldRadar || createFieldRadarStore({ store: localState, library: options.library || defaultLibrary, request: (payload, signal) => dispatch(payload, { ...options, signal }) });
   const directoryRequest = (payload, signal) => core(payload, { ...options, signal });
@@ -208,7 +217,7 @@ export function createFetchHandler(options = {}) {
         const exported = await fieldRadarExport.get(match[1], match[2]).catch(error => { if (error.code === 'ENOENT') throw Object.assign(new Error('Export not found'), {status:404}); throw error; });
         return new Response(exported.bytes,{headers:{...baseHeaders,'Content-Type':exported.mime,'Content-Disposition':`attachment; filename="field-radar-${match[1]}.${match[2]}"`,'Content-Security-Policy':"default-src 'none'; sandbox"}});
       }
-      if (path === 'upload' && request.method === 'POST') return await importUpload(request,url,options);
+      if (path === 'upload' && request.method === 'POST') return await importUpload(request,url,options,importQueue);
       if (path === 'language-speech' && request.method === 'POST') {
         if (!options.languageSpeech) return json({ok:false,error:'DeepSeek 朗读需要连接 DSH。'},409);
         if (!request.headers.get('content-type')?.startsWith('application/json')) return json({ok:false,error:'需要 application/json 请求。'},415);
@@ -287,6 +296,9 @@ export function createFetchHandler(options = {}) {
             : input?.action === 'settings_get' ? await settings.get()
             : input?.action === 'settings_update' ? await settings.update(input.patch, input.expected_revision)
             : input?.action === 'settings_reset' ? await settings.reset(input.expected_revision)
+            : input?.action === 'import_queue_list' ? await importQueue.list(input)
+            : input?.action === 'import_queue_retry' ? await importQueue.retry(input)
+            : input?.action === 'import_queue_discard' ? await importQueue.discard(input)
             : input?.action === 'catalog_citation_counts' ? await catalogCitations.refresh(input, { signal: request.signal })
             : input?.action === 'recent_papers' ? await recentPapers(request.signal)
             : input?.action === 'catalog_resource_list' ? await catalogList(input, request.signal)
@@ -311,7 +323,7 @@ export function createFetchHandler(options = {}) {
           }
           if(input.action==='status')result={...result,realtime_companion:Boolean(options.companion)};
           if(input.action==='status')result={...result,handwriting_recognition:Boolean(options.handwriting),annotation_caption:Boolean(options.annotationCaption),durable_ink_queue:true};
-          if (input.action === 'status') result = { ...result, paper_conversations: Boolean(options.paperChat), annotation_references: options.paperChat?.annotationReferences === true, catalog_management: true, typed_graph: true, reading_workspace: true, durable_state: true, learning_records: true, language_learning: Boolean(options.languageLearning) };
+          if (input.action === 'status') result = { ...result, paper_conversations: Boolean(options.paperChat), annotation_references: options.paperChat?.annotationReferences === true, catalog_management: true, typed_graph: true, reading_workspace: true, durable_state: true, learning_records: true, language_learning: Boolean(options.languageLearning), import_queue: true };
           if (input.action === 'status') result = { ...result, latex_ai: Boolean(options.latexAI), latex_workspace: Boolean(options.latexWorkspace), latex_root: options.latexRoot || null };
           if (input.action === 'status') result = { ...result, dataset_library:true, dataset_preview:true, paper_dataset_search:Boolean(options.paperDatasetAI && options.paperDatasetModel), knowledge_workflow:true, knowledge_generation:Boolean(options.libraryKnowledge),paper_analysis:Boolean(options.paperAnalysis),paper_analysis_records:true, challenge_mining:Boolean(options.challengeMining), challenge_scan:true, challenge_themes:true, challenge_export:true, challenge_comparison:true, challenge_review_packet:true, whiteboard:true };
           return json({ok:true,result});
@@ -400,5 +412,7 @@ export function createFetchHandler(options = {}) {
   };
   handle.startInkQueue = () => inkQueue.list({});
   handle.disposeInkQueue = () => inkQueue.dispose();
+  handle.startImportQueue = () => importQueue.start();
+  handle.disposeImportQueue = () => importQueue.dispose();
   return handle;
 }

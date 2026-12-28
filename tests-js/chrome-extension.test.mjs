@@ -22,6 +22,7 @@ test('Chrome extension manifest and local assets are complete', async () => {
   assert.equal(manifest.background.service_worker, 'background.js');
   assert.ok(manifest.permissions.includes('scripting'));
   assert.ok(manifest.permissions.includes('storage'));
+  assert.ok(manifest.permissions.includes('alarms'));
   assert.ok(manifest.host_permissions.includes('<all_urls>'));
   assert.ok(manifest.content_scripts.some(script => script.js.includes('content/extract-core.js')));
   for (const path of [
@@ -108,7 +109,7 @@ test('popup initializes from extension settings and sends a clip request', async
   const calls = [];
   dom.window.chrome = {
     runtime: {
-      getManifest: () => ({ version: '0.5.0' }),
+      getManifest: () => ({ version: '0.6.0' }),
       sendMessage: async message => {
         calls.push(message);
         if (message.type === 'paper-library:settings-get') return { ok: true, settings: { mode: 'dsh', dshOrigin: 'http://127.0.0.1:3080', localEndpoint: 'http://127.0.0.1:43121', localToken: '' } };
@@ -129,4 +130,49 @@ test('popup initializes from extension settings and sends a clip request', async
   assert.ok(calls.some(message => message.type === 'paper-library:clip' && message.tabId === 7 && message.mode === 'page'));
   assert.equal(dom.window.document.getElementById('result').hidden, false);
   assert.match(dom.window.document.getElementById('result-detail').textContent, /42/);
+});
+
+test('popup reports a saved PDF job immediately and exposes retry for failed parsing', async t => {
+  const popupHtml = await readFile(join(extension, 'popup.html'), 'utf8');
+  const popupSource = await readFile(join(extension, 'popup.js'), 'utf8');
+  const dom = new JSDOM(popupHtml, { url: 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html', runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const calls = [];
+  const job = { id: `iq-${'a'.repeat(24)}`, kind: 'pdf', status: 'queued', title: 'Queued PDF', filename: '1706.03762.pdf', bytes: 2048, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), attempts: 0 };
+  let listing = { ok: true, jobs: [{ ...job, status: 'processing' }], pending: 1, failed: 0, succeeded: 0 };
+  dom.window.chrome = {
+    runtime: {
+      getManifest: () => ({ version: '0.6.0' }),
+      sendMessage: async message => {
+        calls.push(message);
+        if (message.type === 'paper-library:settings-get') return { ok: true, settings: { mode: 'dsh', dshOrigin: 'http://127.0.0.1:3080', localEndpoint: 'http://127.0.0.1:43121', localToken: '' } };
+        if (message.type === 'paper-library:clip') return { ok: true, kind: 'pdf', title: 'Queued PDF', result: { queued: true, job } };
+        if (message.type === 'paper-library:jobs-list') return listing;
+        if (message.type === 'paper-library:jobs-retry') return { ok: true, job };
+        return { ok: true };
+      },
+    },
+    tabs: { query: async () => [{ id: 9, title: 'Queued PDF', url: 'https://arxiv.org/pdf/1706.03762' }] },
+  };
+  dom.window.eval(popupSource);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(dom.window.document.getElementById('clip-page').textContent, '导入 PDF 到文献库');
+  dom.window.document.getElementById('clip-page').click();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.ok(calls.some(message => message.type === 'paper-library:clip' && message.mode === 'pdf'));
+  assert.equal(dom.window.document.getElementById('result-kicker').textContent, 'PDF 已保存，后台解析中');
+  assert.match(dom.window.document.getElementById('result-detail').textContent, /后台继续/);
+  assert.equal(dom.window.document.getElementById('status').textContent, 'PDF 已保存，后台解析中');
+  assert.equal(dom.window.document.getElementById('jobs-panel').hidden, false);
+  assert.match(dom.window.document.getElementById('jobs-list').textContent, /Queued PDF.*解析中/s);
+
+  listing = { ok: true, jobs: [{ ...job, status: 'failed', error: 'Synthetic parse failure' }], pending: 0, failed: 1, succeeded: 0 };
+  dom.window.document.getElementById('jobs-refresh').click();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.match(dom.window.document.getElementById('jobs-list').textContent, /Synthetic parse failure/);
+  const retry = dom.window.document.querySelector('button[data-retry]');
+  assert.ok(retry);
+  retry.click();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.ok(calls.some(message => message.type === 'paper-library:jobs-retry' && message.id === job.id));
 });

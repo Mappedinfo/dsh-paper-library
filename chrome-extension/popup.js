@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 let activeTab = null;
 let settings = null;
 let busy = false;
+let jobsTimer = null;
 
 function isLoopbackPdf(url) {
   try {
@@ -55,7 +56,7 @@ function renderPage() {
   $('clip-selection').style.display = pdf ? 'none' : '';
   document.querySelector('.actions')?.classList.toggle('pdf-mode', pdf);
   $('clip-hint').textContent = pdf
-    ? 'PDF 将复制到资料库并自动解析题录；不会修改原文件。'
+    ? 'PDF 会先保存到资料库收件箱并立即提醒，再在后台解析题录；不会修改原文件。'
     : !readable
       ? '当前页面不是网页或 PDF，请切换到普通网页后重试。'
       : '整页会保存主要正文、Markdown、元数据与清理后的 HTML 快照；选区模式只保存你选中的文字。';
@@ -96,11 +97,12 @@ async function clip(mode) {
   if (!isReadable(activeTab.url || '')) { setStatus('当前页面不是可剪藏的网页或 PDF。', 'error'); return; }
   setBusy(true);
   $('result').hidden = true;
-  setStatus(mode === 'selection' ? '正在提取选中文本…' : mode === 'pdf' ? '正在读取 PDF 并导入…' : '正在提取正文与元数据…', 'busy');
+  setStatus(mode === 'selection' ? '正在提取选中文本…' : mode === 'pdf' ? '正在读取并保存 PDF…' : '正在提取正文与元数据…', 'busy');
   try {
     const response = await send({ type: 'paper-library:clip', tabId: activeTab.id, mode });
     showResult(response);
-    setStatus('剪藏完成', 'success');
+    setStatus(response.result?.queued ? 'PDF 已保存，后台解析中' : '剪藏完成', 'success');
+    void refreshJobs();
   } catch (error) {
     setStatus(error.message || String(error), 'error');
   } finally {
@@ -111,20 +113,105 @@ async function clip(mode) {
 function showResult(response) {
   const result = response.result || {};
   const item = result.item || result.items?.[0] || null;
-  $('result-title').textContent = item?.title || result?.clip?.title || response.title || '未命名条目';
-  if (response.kind === 'pdf') {
+  const job = result.job || null;
+  $('result-title').textContent = item?.title || job?.title || job?.filename || result?.clip?.title || response.title || '未命名条目';
+  if (result.queued && job) {
+    $('result-kicker').textContent = 'PDF 已保存，后台解析中';
+    $('result-detail').textContent = '原始文件已安全保存到资料库收件箱；题录与全文解析会在后台继续，可以关闭此窗口。';
+    $('result-warnings').hidden = true;
+    $('result-warnings').textContent = '';
+  } else if (response.kind === 'pdf') {
     $('result-kicker').textContent = 'PDF 已导入 Paper Library';
     $('result-detail').textContent = 'PDF 已复制到资料库并自动解析题录。';
+    const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+    $('result-warnings').hidden = !warnings.length;
+    $('result-warnings').textContent = warnings.join('；');
   } else {
     $('result-kicker').textContent = '网页已剪藏到 Paper Library';
     const clip = result.clip || {};
     const chars = clip.text_characters || 0;
     $('result-detail').textContent = `已保存正文（${chars.toLocaleString()} 字符）、元数据${clip.files?.html ? '与 HTML 快照' : ''}${result.source_id ? '，并登记为知识来源' : ''}。`;
+    const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+    $('result-warnings').hidden = !warnings.length;
+    $('result-warnings').textContent = warnings.join('；');
   }
-  const warnings = Array.isArray(result.warnings) ? result.warnings : [];
-  $('result-warnings').hidden = !warnings.length;
-  $('result-warnings').textContent = warnings.join('；');
   $('result').hidden = false;
+}
+
+function jobStatusLabel(status) {
+  return status === 'processing' ? '解析中' : status === 'queued' ? '已保存，等待解析' : status === 'failed' ? '解析失败' : '已完成';
+}
+
+function renderJobs(jobs) {
+  const panel = $('jobs-panel');
+  const list = $('jobs-list');
+  if (!jobs.length) {
+    panel.hidden = true;
+    list.replaceChildren();
+    return;
+  }
+  panel.hidden = false;
+  const entries = jobs.slice(0, 5).map(job => {
+    const entry = document.createElement('li');
+    entry.className = 'job';
+    const top = document.createElement('div');
+    top.className = 'job-top';
+    const title = document.createElement('span');
+    title.className = 'job-title';
+    title.textContent = job.title || job.filename || 'PDF';
+    const status = document.createElement('span');
+    status.className = `job-status ${job.status}`;
+    status.textContent = jobStatusLabel(job.status);
+    top.append(title, status);
+    entry.append(top);
+    if (job.status === 'failed') {
+      const error = document.createElement('p');
+      error.className = 'job-error';
+      error.textContent = job.error || '解析失败。原始文件仍保存在资料库中。';
+      entry.append(error);
+      const actions = document.createElement('div');
+      actions.className = 'job-actions';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'link-button';
+      retry.dataset.retry = job.id;
+      retry.textContent = '重试解析';
+      actions.append(retry);
+      entry.append(actions);
+    } else {
+      const detail = document.createElement('p');
+      detail.className = 'job-detail';
+      if (job.status === 'processing') detail.textContent = '正在解析题录与全文…';
+      else if (job.status === 'queued') detail.textContent = '原始文件已保存，等待后台解析…';
+      else if (job.status === 'succeeded') {
+        const warning = job.warnings?.[0] ? ` ${String(job.warnings[0]).slice(0, 160)}` : '';
+        detail.textContent = `${job.duplicates ? '已在文献库中，已复用现有条目。' : '已加入文献库。'}${warning}`;
+      }
+      entry.append(detail);
+    }
+    return entry;
+  });
+  list.replaceChildren(...entries);
+}
+
+function scheduleJobsRefresh() {
+  if (jobsTimer) return;
+  jobsTimer = setTimeout(async () => {
+    jobsTimer = null;
+    await refreshJobs();
+  }, 3000);
+}
+
+async function refreshJobs() {
+  try {
+    const response = await send({ type: 'paper-library:jobs-list', limit: 5 });
+    const jobs = Array.isArray(response.jobs) ? response.jobs : [];
+    renderJobs(jobs);
+    if (jobs.some(job => job.status === 'queued' || job.status === 'processing')) scheduleJobsRefresh();
+    else if (jobsTimer) { clearTimeout(jobsTimer); jobsTimer = null; }
+  } catch {
+    // The list is an auxiliary status view; keep the clip result visible.
+  }
 }
 
 async function init() {
@@ -136,6 +223,7 @@ async function init() {
     renderSettings();
     renderPage();
     $('footer-version').textContent = `v${chrome.runtime.getManifest().version}`;
+    void refreshJobs();
   } catch (error) {
     setStatus(`初始化失败：${error.message || error}`, 'error');
   }
@@ -171,6 +259,21 @@ $('test-connection').addEventListener('click', async () => {
 $('open-library').addEventListener('click', async () => {
   try { await send({ type: 'paper-library:open-library' }); window.close(); }
   catch (error) { setStatus(error.message || String(error), 'error'); }
+});
+$('jobs-refresh').addEventListener('click', () => { void refreshJobs(); });
+$('jobs-list').addEventListener('click', async event => {
+  const button = event.target.closest?.('button[data-retry]');
+  if (!button) return;
+  button.disabled = true;
+  setStatus('正在重新加入解析队列…', 'busy');
+  try {
+    await send({ type: 'paper-library:jobs-retry', id: button.dataset.retry });
+    setStatus('已重新加入后台解析队列', 'success');
+    await refreshJobs();
+  } catch (error) {
+    setStatus(error.message || String(error), 'error');
+    void refreshJobs();
+  }
 });
 
 void init();

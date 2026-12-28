@@ -1,6 +1,6 @@
 # Paper Library 当前交接
 
-更新时间：2026-12-27（Asia/Shanghai）。本文件是唯一当前状态入口，不是逐轮聊天记录。
+更新时间：2026-12-28（Asia/Shanghai）。本文件是唯一当前状态入口，不是逐轮聊天记录。
 
 ## 1. 接续时先做什么
 
@@ -13,6 +13,8 @@
 历史已移至 [HANDOFF.history.md](HANDOFF.history.md)。该文件约 298 KB，**不应默认读取**；需要旧任务证据时先 `rg -n '关键词' HANDOFF.history.md`，再读取命中附近的小段。npm 安装包未包含历史档案时，请在源码仓库查看。
 
 ## 2. 当前任务与实际状态
+
+2026-12-28。新增 v0.6.0「先保存、立即提醒、后台解析」PDF 剪藏：扩展上传改为 `upload?deferred=1`，服务端新增 `src/import-queue.mjs`，把完整 PDF 与任务记录 fsync 到资料库 `.paper-library/import-queue/iq-…/` 后才返回；随后由按需启动的 Python worker 解析并入库。失败任务保留原件，可在扩展「后台解析」区域重试；中断任务下次启动恢复；成功删收件箱副本，只留受管 PDF 与最近 20 条回执。队列只扫描自己的任务目录，不扫描资料库、不调用模型，最多 50 条待处理/失败任务、合计 1 GiB 收件箱原件。扩展新增 `alarms` 权限、保存/完成/失败通知与任务列表；新增 `tests-js/import-queue.test.mjs`，并扩展 `web-clip-http.test.mjs`、`chrome-extension.test.mjs`。相关回归 29 项与 ink 队列 HTTP 2 项通过；真实临时服务用 arXiv `1706.03762` 验证，2,215,244 字节 PDF 上传回执 86 ms，后台约 7.7 秒解析为 `Attention Is All You Need`。`intake-flow` 的本地解析测试改为显式离线元数据查询，避免与真实同名著作的在线题录互相影响。更广的 JS 测试集合中仍可见既有 Windows 环境问题（POSIX 路径断言、`uv` 缓存权限、沙箱 `git push`、测试缺少 `PaperEncyclopedia` 运行时），与本改动无关。当前 DSH 插件已热重载并初始化了真实资料库的队列目录；扩展本体需在 `chrome://extensions` 重新加载 v0.6.0。本轮未推送远端。
 
 2026-12-28。修复 Windows 低完整性 DSH 宿主下 Chrome 剪藏/PDF 导入报 `WinError 5`：当历史资料库 `~/.local/share/dsh-paper-library` 尚不存在且设置 `DSH_HOME` 时，默认资料库改用 `$DSH_HOME/paper-library`，已有历史资料库保持原路径。当前运行插件重新加载后 `library_search` 已在 `E:\dev\.dsh-home\paper-library` 正常工作；新增 `default-library.test.mjs`，版本升至 v0.5.1。
 
