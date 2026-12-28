@@ -14,6 +14,8 @@
 
 ## 2. 当前任务与实际状态
 
+2026-12-28。修复 Windows 低完整性 DSH 宿主下 Chrome 剪藏/PDF 导入报 `WinError 5`：当历史资料库 `~/.local/share/dsh-paper-library` 尚不存在且设置 `DSH_HOME` 时，默认资料库改用 `$DSH_HOME/paper-library`，已有历史资料库保持原路径。当前运行插件重新加载后 `library_search` 已在 `E:\dev\.dsh-home\paper-library` 正常工作；新增 `default-library.test.mjs`，版本升至 v0.5.1。
+
 2026-12-27。新增 v0.5.0 Chrome 剪藏扩展（`chrome-extension/`，可直接「加载已解压」）：提取网页整页/选区正文、Markdown、结构化 blocks、清理后的 HTML 快照与 JSON-LD/OpenGraph/Highwire 题录，默认通过已登录 DSH 页面写入现有插件，或经 `npm run clip-server --extension` 的独立回环服务与配对令牌写入。新增内核 `web_clip_import`/`web_clip_get`，剪藏保存到 `<library>/clips/wc-…/`，文献 metadata 追加 `web_clips`，正文前 24,000 字符登记为知识来源；PDF 走现有 upload/import 自动解析。新增 Python、HTTP CORS/令牌与 jsdom 提取测试；未修改用户真实文献。
 
 2026-12-27。适配 DeepSeek Harness `0.4.0-rc.1`：宿主 peer 上界放宽到 `<0.5.0-0`；路由不再在 WebServer 认证后重复做 Connection admission；当前冷会话通过 `sessionData.create` 和会话 Store 的 `prepare(data, { mode: 'create' })` 创建，旧版路径保留为回退。DSH 0.4 网页、原生对话、手写、语言与数据集/知识宿主冒烟通过；`paper-analysis` 宿主冒烟仍受既有问卷 v5 夹具漂移影响而只完成部分问题，未作为 0.4 回归通过。Windows 侧修复构建脚本 URL 路径、junction 安装、`.venv/Scripts/python.exe` 解析、临时替换重试及 `gh.cmd` 调用；文件级符号链接测试仍受本机未开启开发者模式限制。

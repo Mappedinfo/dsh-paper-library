@@ -44,6 +44,8 @@ npm run clip-server -- --library "D:\path\to\library" --port 43121
 npm run clip-server -- --extension-token "your-long-hex-token"
 ```
 
+在 Windows 上，如果历史资料库 `%USERPROFILE%\.local\share\dsh-paper-library` 尚不存在且已设置 `DSH_HOME`，默认资料库会放在 `%DSH_HOME%\paper-library`，避免低完整性宿主无法在用户目录下创建文件夹；已有历史资料库时继续沿用旧路径。本地服务和 DSH 插件使用同一默认解析规则。
+
 ## 使用
 
 - **剪藏整页**：点击工具栏图标 →「剪藏整页」，或右键页面 →「剪藏当前页面到 Paper Library」，或按 `Ctrl/Cmd + Shift + Y`。提取主要文章正文、Markdown、清理后的 HTML 快照、JSON-LD/OpenGraph/Highwire meta 题录。

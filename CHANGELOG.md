@@ -4,6 +4,11 @@
 
 ## 未发布
 
+## v0.5.1 — 2026-12-28
+
+- 修复 Windows 低完整性 DSH 宿主下剪藏导入失败（`[WinError 5] 拒绝访问: ...\.local\share`）：当历史资料库 `~/.local/share/dsh-paper-library` 尚不存在且设置了 `DSH_HOME` 时，默认资料库改用 `$DSH_HOME/paper-library`；已有历史资料库继续沿用原位置。
+- 新增默认资料库路径回归测试，并同步剪藏扩展版本与文档。
+
 ## v0.5.0 — 2026-12-27
 
 - 新增 Manifest V3 Chrome 剪藏扩展：一键剪藏网页整页正文、Markdown、选区、自动解析的 JSON-LD/OpenGraph/Highwire 题录与清理后的 HTML 快照；支持右键菜单、快捷键、网页 PDF 链接和直接打开的 PDF。

@@ -17,7 +17,18 @@ import { lookupVenueRanking } from './venue-rankings.mjs';
 import { lookupPaperAuthors } from './harness/paper-authors.mjs';
 
 export const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-export const defaultLibrary = join(homedir(), '.local', 'share', 'dsh-paper-library');
+export function chooseDefaultLibrary({ platform = process.platform, env = process.env, home = homedir(), legacyExists = existsSync(join(home, '.local', 'share', 'dsh-paper-library')) } = {}) {
+  const legacy = join(home, '.local', 'share', 'dsh-paper-library');
+  if (platform !== 'win32' || legacyExists) return legacy;
+  // Sandboxed Windows hosts can run under a low-integrity token that cannot
+  // create directories below the real user profile even when the DACL allows
+  // it. DSH's own home is provisioned for the host, so keep a fresh Windows
+  // library there instead. Existing libraries at the historical path stay put.
+  const profile = env.DSH_PROFILE_DIR?.trim();
+  const dshHome = env.DSH_HOME?.trim() || (profile ? dirname(dirname(profile)) : '');
+  return dshHome ? join(dshHome, 'paper-library') : legacy;
+}
+export const defaultLibrary = chooseDefaultLibrary();
 const actions = new Set(['paper_outline','paper_dataset_sources','paper_visual_read','paper_text_find','paper_text_search','paper_text_read','document_elements_scan','document_elements_clear','document_elements_list','document_element_preview','document_element_download','document_element_favorite_set','document_element_annotate','document_element_flow','web_clip_import','web_clip_get','status','import','list','get','create','archive','restore','update','paper_organization_update','paper_tags_list','attach','page_layout','page','reading_distribution','annotations','annotation_preview','annotation_caption_result','annotation_catalog','annotation_context_exact','annotation_translation_result','annotate','annotation_reply_create','annotation_update','annotation_reselect','annotation_style','annotation_delete','export_annotations','export_pdf','link','graph','graph_statistics','graph_references_extract','graph_references_get','graph_node_put','graph_node_delete','graph_edge_put','graph_edge_delete','feedback_context','save_feedback','feedback']);
 const challengeActions = new Set(['challenge_scan','challenge_themes','challenge_theme_list','challenge_theme_get','challenge_theme_review','challenge_theme_merge','challenge_theme_check','challenge_export','challenge_comparison','challenge_comparison_list','challenge_comparison_get','challenge_review_packet']);
 const projectActions = new Set(['project_create','project_update','project_get','project_list','project_archive','project_restore','project_link','project_unlink','project_for_paper']);
