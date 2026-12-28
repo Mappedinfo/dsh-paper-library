@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- 发布准备：为作用域包显式声明 `publishConfig.access = "public"`；修复 `scripts/check-publication.mjs` 在 Windows 下因 CRLF、`npm.cmd` 调用和 CSL 哈希换行而失败的问题，并将 Git 历史检查改为批量读取；更新发布预检回执。
+
 ## v0.7.1 — 2026-12-28
 
 - 文献库列表支持乐观显示与自动更新：Chrome 上传的 PDF 在后台解析期间先显示带动画的占位条目；arXiv 自动附带 PDF 时在已有网页剪藏条目上显示「PDF 导入中」状态，不重复插入占位行。
