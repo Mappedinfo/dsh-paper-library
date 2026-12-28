@@ -131,3 +131,64 @@ test('non-PDF bytes are rejected before a durable job is created', async t => {
   await assert.rejects(queue.acceptPdf({ filename: 'queued-paper.pdf', body: stream(Buffer.from('not a pdf')) }), /不是 PDF/);
   assert.deepEqual((await queue.list()).jobs, []);
 });
+
+test('an arXiv follow-up stores only its public target and deduplicates while active', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'paper-import-queue-arxiv-'));
+  const library = join(root, 'library');
+  await mkdir(library, { recursive: true });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let release, started;
+  const gate = new Promise(resolve => { release = resolve; });
+  const startedPromise = new Promise(resolve => { started = resolve; });
+  const seen = [];
+  const queue = createImportQueue({ library, process: async job => {
+    seen.push(job);
+    started();
+    await gate;
+    return { imported: 0, duplicates: 1, items: [{ id: 'paper-arxiv', title: 'Attention Is All You Need', pdf: true }], warnings: [] };
+  } });
+  t.after(() => queue.dispose());
+  const first = await queue.enqueueArxiv({ arxiv: '1601.06733', title: 'Attention Is All You Need' });
+  assert.equal(first.queued, true);
+  assert.equal(first.job.kind, 'url');
+  assert.equal(first.job.url, 'https://arxiv.org/abs/1601.06733');
+  await withTimeout(startedPromise);
+  assert.equal(seen[0].kind, 'url');
+  assert.equal(seen[0].url, 'https://arxiv.org/abs/1601.06733');
+  assert.equal(seen[0].path, undefined);
+  const second = await queue.enqueueArxiv({ arxiv: '1601.06733v7', title: 'Attention Is All You Need' });
+  assert.equal(second.job.id, first.job.id);
+  assert.equal((await queue.list()).jobs.filter(job => job.kind === 'url').length, 1);
+  release();
+  await queue.idle();
+  const finished = (await queue.list()).jobs.find(job => job.id === first.job.id);
+  assert.equal(finished.status, 'succeeded');
+  assert.equal(finished.pdf, true);
+  assert.equal(finished.item_id, 'paper-arxiv');
+  await assert.rejects(queue.enqueueArxiv({ arxiv: 'not-an-arxiv-id' }), /arXiv/);
+});
+
+test('clipping the page again requeues a failed automatic arXiv follow-up', async t => {
+  let attempts = 0;
+  const root = await mkdtemp(join(tmpdir(), 'paper-import-queue-arxiv-retry-'));
+  const library = join(root, 'library');
+  await mkdir(library, { recursive: true });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const queue = createImportQueue({ library, process: async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('Synthetic arXiv network failure');
+    return { imported: 0, duplicates: 1, items: [{ id: 'paper-arxiv', title: 'Retried arXiv paper', pdf: true }], warnings: [] };
+  } });
+  t.after(() => queue.dispose());
+  const first = await queue.enqueueArxiv({ arxiv: '1601.06733', title: 'Retried arXiv paper' });
+  await queue.idle();
+  let job = (await queue.list()).jobs.find(value => value.id === first.job.id);
+  assert.equal(job.status, 'failed');
+  const again = await queue.enqueueArxiv({ arxiv: '1601.06733', title: 'Retried arXiv paper' });
+  assert.equal(again.queued, true);
+  assert.equal(again.job.id, first.job.id);
+  await queue.idle();
+  job = (await queue.list()).jobs.find(value => value.id === first.job.id);
+  assert.equal(job.status, 'succeeded');
+  assert.equal(attempts, 2);
+});

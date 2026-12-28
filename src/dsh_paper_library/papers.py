@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import unicodedata
 import uuid
@@ -83,6 +84,7 @@ class Papers:
         CREATE INDEX IF NOT EXISTS papers_doi ON papers(doi);
         CREATE INDEX IF NOT EXISTS papers_citekey ON papers(citekey);
         CREATE INDEX IF NOT EXISTS papers_pdf_sha ON papers(json_extract(metadata,'$.source_pdf_sha256'));
+        CREATE INDEX IF NOT EXISTS papers_arxiv_location ON papers(json_extract(metadata,'$.archive_location'));
         CREATE TABLE IF NOT EXISTS links(source TEXT, target TEXT, relation TEXT, note TEXT, provenance TEXT, created TEXT, UNIQUE(source,target,relation));
         CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY, paper_id TEXT NOT NULL, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS paper_archive(paper_id TEXT PRIMARY KEY, archived_at TEXT NOT NULL);
@@ -468,6 +470,8 @@ class Papers:
             if not existing and old_title != "untitled" and new_title != "untitled" and old_title != new_title:
                 raise ValueError(f"Citation key collision for {key!r}: different titles without a matching DOI; resolve the key before importing")
             existing = existing or key_record
+        if not existing and item.get("archive_location") and str(item.get("archive") or "").strip().lower() == "arxiv":
+            existing = self._find_arxiv(item["archive_location"])
         if not existing and item.get("source_pdf_sha256"):
             existing = self.db.execute("SELECT id FROM papers WHERE json_extract(metadata,'$.source_pdf_sha256')=?", (item["source_pdf_sha256"],)).fetchone()
         if existing:
@@ -497,6 +501,24 @@ class Papers:
         item["provenance"] = {"source": source, "imported": now()}
         self.db.execute("INSERT INTO papers VALUES(?,?,?,?,?,?,?,?)", (id, json.dumps(item, ensure_ascii=False), item["title"], doi, item["citekey"], None, now(), now()))
         return self.get(id), False
+
+    def _find_arxiv(self, location):
+        """Match an arXiv work across versioned and versionless imports."""
+        base = re.sub(r"v\d+$", "", str(location or "").strip())
+        if not base:
+            return None
+        rows = self.db.execute(
+            """SELECT id, json_extract(metadata,'$.archive_location') AS location FROM papers
+               WHERE lower(json_extract(metadata,'$.archive'))='arxiv'
+                 AND (json_extract(metadata,'$.archive_location')=? OR json_extract(metadata,'$.archive_location') LIKE ?)""",
+            (base, base + "v%"),
+        ).fetchall()
+        for row in rows:
+            if re.sub(r"v\d+$", "", row["location"] or "") == base:
+                # Keep the sqlite row-compatible shape used by _upsert's
+                # DOI and citekey lookups: existing[0] is the paper id.
+                return (row["id"],)
+        return None
 
     def _check_shared_citekey(self, key, paper_id=None):
         """Respect additive dataset/alias registrations without changing paper IDs."""

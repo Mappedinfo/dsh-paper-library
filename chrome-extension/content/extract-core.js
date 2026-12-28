@@ -18,6 +18,7 @@
   ]);
   const NOISE_ROLES = new Set(['navigation', 'complementary', 'search', 'dialog', 'banner', 'contentinfo']);
   const NOISE_CLASS = /(?:^|\s)(?:advertisement|advert|ads?|social-share|share-buttons?|comments?|comment-list|newsletter|cookie-banner|cookie-consent|related-posts?|recommended-posts?)(?:\s|$)/i;
+  const ARXIV_ID = /^(?:\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}|[a-z]+(?:-[a-z]+)*(?:\.[A-Z]{2})?\/\d{2}(?:0[1-9]|1[0-2])\d{3})(?:v[1-9]\d*)?$/;
 
   const clean = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
   const unique = values => [...new Set(values.filter(Boolean))];
@@ -47,6 +48,17 @@
     if (typeof value !== 'string') return '';
     const doi = value.trim().replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, '').toLowerCase();
     return /^10\.\d{4,9}\/\S+$/.test(doi) ? doi : '';
+  }
+
+  function cleanArxivId(value) {
+    if (typeof value !== 'string') return '';
+    const text = value.trim();
+    const bare = text.replace(/^arxiv:\s*/i, '');
+    if (ARXIV_ID.test(bare)) return bare;
+    const link = text.match(/^(?:https?:\/\/)?((?:www\.|export\.)?arxiv\.org)(\/[^?#]*)(?:[?#].*)?$/i);
+    if (!link || /[\s\\\u0000-\u001f\u007f]/.test(text)) return '';
+    const path = link[2].match(/^\/(?:abs|pdf|html)\/(.+?)(?:\.pdf)?\/?$/);
+    return path && ARXIV_ID.test(path[1]) ? path[1] : '';
   }
 
   function normalizeAuthors(value) {
@@ -152,6 +164,12 @@
       const doi = cleanDoi(identifier && typeof identifier === 'object' ? identifier.value : identifier);
       if (doi) { metadata.doi = doi; break; }
     }
+    for (const identifier of identifiers) {
+      const arxiv = cleanArxivId(identifier && typeof identifier === 'object'
+        ? (identifier.value || identifier['@id'] || identifier.url)
+        : identifier);
+      if (arxiv) { metadata.arxivId = arxiv; break; }
+    }
     const url = optionalUrl(node.url || node.mainEntityOfPage?.['@id'] || node.mainEntityOfPage?.url || '', doc.location?.href);
     if (url) metadata.url = url;
     return metadata;
@@ -181,9 +199,11 @@
     const containerTitle = clean(journal || conference) || json.containerTitle || '';
     const language = clean(doc.documentElement?.getAttribute('lang') || first('citation_language') || first('og:locale')) || json.language || '';
     const canonical = optionalUrl(doc.querySelector('link[rel~="canonical" i]')?.getAttribute('href') || first('og:url') || json.url || '', base);
+    const arxivId = cleanArxivId(first('citation_arxiv_id') || json.arxivId || '');
+    const pdfUrl = optionalUrl(first('citation_pdf_url') || json.pdfUrl || '', base);
     return {
       type, title, authors, doi, published, modified, excerpt, siteName, containerTitle, language,
-      url: base, canonicalUrl: canonical,
+      url: base, canonicalUrl: canonical, arxivId, pdfUrl,
     };
   }
 
@@ -337,19 +357,21 @@
     const textResult = limit(selectionOnly ? selection : blocks.map(block => block.text).join('\n\n'), LIMIT.text, 'Text');
     const markdownResult = limit(selectionOnly ? selection : markdownFor(blocks), LIMIT.markdown, 'Markdown');
     truncated = truncated || textResult.truncated || markdownResult.truncated;
-    const { type, title, authors, doi, published, modified, excerpt, siteName, containerTitle, language, url, canonicalUrl } = metadata;
+    const { type, title, authors, doi, published, modified, excerpt, siteName, containerTitle, language, url, canonicalUrl, arxivId, pdfUrl } = metadata;
     const meta = {
       type, title, author: authors, URL: canonicalUrl || url,
       ...(doi ? { DOI: doi } : {}), ...(excerpt ? { abstract: excerpt } : {}),
       ...(containerTitle ? { 'container-title': containerTitle } : {}),
       ...(siteName ? { publisher: siteName } : {}), ...(language ? { language } : {}),
       ...(published ? { issued: published } : {}),
+      ...(arxivId ? { archive: 'arXiv', archive_location: arxivId } : {}),
     };
     return {
       url, canonical_url: canonicalUrl || url, title, authors, doi, published, modified,
       site_name: siteName, excerpt, language, text: textResult.value, markdown: markdownResult.value,
       html, blocks, selection, mode: selectionOnly ? 'selection' : 'page', metadata: meta,
       source: 'chrome-extension', captured_at: new Date().toISOString(), truncated,
+      ...(arxivId ? { arxiv_id: arxivId } : {}), ...(pdfUrl ? { pdf_url: pdfUrl } : {}),
     };
   }
 

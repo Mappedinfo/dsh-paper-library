@@ -101,7 +101,13 @@ async function clip(mode) {
   try {
     const response = await send({ type: 'paper-library:clip', tabId: activeTab.id, mode });
     showResult(response);
-    setStatus(response.result?.queued ? 'PDF 已保存，后台解析中' : '剪藏完成', 'success');
+    const followup = response.result?.pdf_followup;
+    setStatus(
+      response.result?.queued ? 'PDF 已保存，后台解析中'
+        : followup?.queued && followup.job ? '网页已剪藏，arXiv PDF 后台导入中'
+          : '剪藏完成',
+      'success',
+    );
     void refreshJobs();
   } catch (error) {
     setStatus(error.message || String(error), 'error');
@@ -114,6 +120,8 @@ function showResult(response) {
   const result = response.result || {};
   const item = result.item || result.items?.[0] || null;
   const job = result.job || null;
+  const followup = result.pdf_followup;
+  const followupActive = Boolean(followup?.queued && followup.job);
   $('result-title').textContent = item?.title || job?.title || job?.filename || result?.clip?.title || response.title || '未命名条目';
   if (result.queued && job) {
     $('result-kicker').textContent = 'PDF 已保存，后台解析中';
@@ -130,7 +138,10 @@ function showResult(response) {
     $('result-kicker').textContent = '网页已剪藏到 Paper Library';
     const clip = result.clip || {};
     const chars = clip.text_characters || 0;
-    $('result-detail').textContent = `已保存正文（${chars.toLocaleString()} 字符）、元数据${clip.files?.html ? '与 HTML 快照' : ''}${result.source_id ? '，并登记为知识来源' : ''}。`;
+    const detail = `已保存正文（${chars.toLocaleString()} 字符）、元数据${clip.files?.html ? '与 HTML 快照' : ''}${result.source_id ? '，并登记为知识来源' : ''}。`;
+    $('result-detail').textContent = followupActive
+      ? `${detail} 已自动开始导入对应 arXiv PDF，可在「后台解析」查看进度。`
+      : detail;
     const warnings = Array.isArray(result.warnings) ? result.warnings : [];
     $('result-warnings').hidden = !warnings.length;
     $('result-warnings').textContent = warnings.join('；');
@@ -167,7 +178,7 @@ function renderJobs(jobs) {
     if (job.status === 'failed') {
       const error = document.createElement('p');
       error.className = 'job-error';
-      error.textContent = job.error || '解析失败。原始文件仍保存在资料库中。';
+      error.textContent = job.error || (job.kind === 'url' ? '导入失败。请稍后重试。' : '解析失败。原始文件仍保存在资料库中。');
       entry.append(error);
       const actions = document.createElement('div');
       actions.className = 'job-actions';
@@ -175,14 +186,14 @@ function renderJobs(jobs) {
       retry.type = 'button';
       retry.className = 'link-button';
       retry.dataset.retry = job.id;
-      retry.textContent = '重试解析';
+      retry.textContent = job.kind === 'url' ? '重新导入' : '重试解析';
       actions.append(retry);
       entry.append(actions);
     } else {
       const detail = document.createElement('p');
       detail.className = 'job-detail';
-      if (job.status === 'processing') detail.textContent = '正在解析题录与全文…';
-      else if (job.status === 'queued') detail.textContent = '原始文件已保存，等待后台解析…';
+      if (job.status === 'processing') detail.textContent = job.kind === 'url' ? '正在按公开路径获取并解析 arXiv PDF…' : '正在解析题录与全文…';
+      else if (job.status === 'queued') detail.textContent = job.kind === 'url' ? '已加入 arXiv PDF 后台导入队列…' : '原始文件已保存，等待后台解析…';
       else if (job.status === 'succeeded') {
         const warning = job.warnings?.[0] ? ` ${String(job.warnings[0]).slice(0, 160)}` : '';
         detail.textContent = `${job.duplicates ? '已在文献库中，已复用现有条目。' : '已加入文献库。'}${warning}`;

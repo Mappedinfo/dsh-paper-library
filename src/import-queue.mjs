@@ -1,11 +1,12 @@
-/** Durable save-first inbox for extension PDF imports.
+/** Durable save-first inbox for extension PDF imports and arXiv follow-ups.
  *
  * The upload response is sent only after the original PDF bytes and their job
  * record have been fsynced under the selected library. Parsing is a separate,
  * on-demand worker run: no library-wide scan, indexing or model is started.
  * Failed jobs keep their source PDF for an explicit retry; a missing claim from
  * a crashed process is recovered on the next start. Only receipt metadata is
- * pruned, never an unconsumed source file.
+ * pruned, never an unconsumed source file. URL jobs carry only an arXiv
+ * identifier and are fetched through the same public path as library_import.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -22,6 +23,7 @@ export const IMPORT_QUEUE_LIMITS = Object.freeze({
 });
 const SCHEMA = 1;
 const ID = /^iq-[a-f0-9]{24}$/;
+const ARXIV_ID = /^(?:\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}|[a-z]+(?:-[a-z]+)*(?:\.[A-Z]{2})?\/\d{2}(?:0[1-9]|1[0-2])\d{3})(?:v[1-9]\d*)?$/;
 const STATUSES = new Set(['queued', 'processing', 'succeeded', 'failed']);
 const activeOwners = new Set();
 
@@ -33,14 +35,21 @@ const publicTitle = filename => basename(filename, '.pdf').replaceAll('_', ' ').
 
 function validJob(job, id) {
   if (!job || typeof job !== 'object' || Array.isArray(job)) return false;
-  if (job.schema !== SCHEMA || job.id !== id || !ID.test(job.id) || job.kind !== 'pdf') return false;
+  if (job.schema !== SCHEMA || job.id !== id || !ID.test(job.id) || !['pdf', 'url'].includes(job.kind)) return false;
   if (!STATUSES.has(job.status)) return false;
-  if (typeof job.filename !== 'string' || basename(job.filename) !== job.filename || !/\.pdf$/i.test(job.filename)) return false;
-  if (typeof job.source !== 'string' || job.source !== job.filename) return false;
-  if (!Number.isSafeInteger(job.bytes) || job.bytes < 1 || job.bytes > IMPORT_QUEUE_LIMITS.pdf_bytes) return false;
+  if (typeof job.title !== 'string') return false;
   if (!Number.isSafeInteger(job.attempts) || job.attempts < 0 || job.attempts > 1000) return false;
   if (typeof job.created_at !== 'string' || !Number.isFinite(Date.parse(job.created_at))) return false;
   if (typeof job.updated_at !== 'string' || !Number.isFinite(Date.parse(job.updated_at))) return false;
+  if (job.kind === 'pdf') {
+    if (typeof job.filename !== 'string' || basename(job.filename) !== job.filename || !/\.pdf$/i.test(job.filename)) return false;
+    if (typeof job.source !== 'string' || job.source !== job.filename) return false;
+    if (!Number.isSafeInteger(job.bytes) || job.bytes < 1 || job.bytes > IMPORT_QUEUE_LIMITS.pdf_bytes) return false;
+  } else {
+    if (typeof job.arxiv !== 'string' || !ARXIV_ID.test(job.arxiv)) return false;
+    if (typeof job.url !== 'string' || job.url !== `https://arxiv.org/abs/${job.arxiv}`) return false;
+    if (job.bytes !== 0) return false;
+  }
   return true;
 }
 
@@ -102,6 +111,7 @@ function publicJob(job) {
   return {
     id: job.id, kind: job.kind, status: job.status, title: job.title, filename: job.filename,
     bytes: job.bytes, created_at: job.created_at, updated_at: job.updated_at, attempts: job.attempts,
+    ...(job.kind === 'url' ? { url: job.url, arxiv: job.arxiv } : {}),
     ...(job.error?.message ? { error: job.error.message } : {}),
     ...(job.outcome ? {
       imported: job.outcome.imported, duplicates: job.outcome.duplicates,
@@ -265,10 +275,13 @@ export function createImportQueue({ library, process: processJob, autoStart = fa
 
   async function execute({ directory, job, owner }) {
     try {
-      const source = join(directory, job.source);
-      const info = await lstat(source).catch(() => null);
-      if (!info || !info.isFile() || info.isSymbolicLink()) fail('已保存的原始 PDF 不存在或已被移动。', 'IMPORT_QUEUE_SOURCE_MISSING', 409);
-      const result = await processJob({ ...job, path: source, source_path: source });
+      let source = null;
+      if (job.kind === 'pdf') {
+        source = join(directory, job.source);
+        const info = await lstat(source).catch(() => null);
+        if (!info || !info.isFile() || info.isSymbolicLink()) fail('已保存的原始 PDF 不存在或已被移动。', 'IMPORT_QUEUE_SOURCE_MISSING', 409);
+      }
+      const result = await processJob({ ...job, ...(source ? { path: source, source_path: source } : {}) });
       const outcome = summarize(result);
       const completed = {
         ...job, status: 'succeeded', updated_at: now(), outcome,
@@ -278,7 +291,7 @@ export function createImportQueue({ library, process: processJob, autoStart = fa
       await writeJob(directory, completed);
       // The library now owns the portable PDF. Only after its receipt is durable
       // is the inbox copy removed; a crash before this point retries idempotently.
-      await rm(source, { force: true }).catch(() => {});
+      if (source) await rm(source, { force: true }).catch(() => {});
       await pruneReceipts().catch(() => {});
     } catch (error) {
       const failed = {
@@ -398,6 +411,55 @@ export function createImportQueue({ library, process: processJob, autoStart = fa
     }
   }
 
+  async function enqueueArxiv({ arxiv, title = 'arXiv paper', itemId } = {}) {
+    if (typeof arxiv !== 'string' || !ARXIV_ID.test(arxiv.trim())) fail('arXiv 标识无效。');
+    const requested = arxiv.trim();
+    const base = requested.replace(/v\d+$/, '');
+    await ensureRoot();
+    const { entries } = await scan();
+    const matches = entries.filter(({ job }) => job.kind === 'url' && job.arxiv.replace(/v\d+$/, '') === base);
+    const active = matches.find(({ job }) => job.status === 'queued' || job.status === 'processing');
+    if (active) return { queued: true, job: publicJob(active.job) };
+    const succeeded = matches.find(({ job }) => job.status === 'succeeded'
+      && (!itemId || job.outcome?.items?.some(item => item.id === itemId)));
+    if (succeeded) return { queued: false, already: true, job: publicJob(succeeded.job) };
+    const failed = matches.find(({ job }) => job.status === 'failed');
+    if (failed) {
+      const updated = { ...failed.job, status: 'queued', updated_at: now() };
+      delete updated.error;
+      await writeJob(failed.directory, updated);
+      kick();
+      return { queued: true, job: publicJob(updated) };
+    }
+    const used = await capacity();
+    if (used.jobs + 1 > IMPORT_QUEUE_LIMITS.jobs) {
+      throw Object.assign(new Error('后台解析队列已满，请等待已有任务解析或重试后再试。'), { code: 'IMPORT_QUEUE_FULL', status: 429 });
+    }
+    let id, directory;
+    for (;;) {
+      id = `iq-${randomUUID().replaceAll('-', '').slice(0, 24)}`;
+      directory = join(root, id);
+      try { await mkdir(directory, { mode: 0o700 }); break; }
+      catch (error) { if (error.code !== 'EEXIST') throw error; }
+    }
+    const stamp = now();
+    const cleanTitle = typeof title === 'string' ? title.trim().slice(0, 500) || 'arXiv paper' : 'arXiv paper';
+    const job = {
+      schema: SCHEMA, id, kind: 'url', status: 'queued', title: cleanTitle,
+      arxiv: requested, url: `https://arxiv.org/abs/${requested}`, bytes: 0,
+      created_at: stamp, updated_at: stamp, attempts: 0,
+    };
+    try {
+      await writeJsonAtomic(directory, 'job.json', job);
+      await syncDirectory(root);
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
+    kick();
+    return { queued: true, job: publicJob(job) };
+  }
+
   async function list({ limit = 20 } = {}) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) fail('后台解析列表数量需要在 1–50 之间。');
     const { entries, corrupt } = await scan();
@@ -425,9 +487,11 @@ export function createImportQueue({ library, process: processJob, autoStart = fa
     if (!job) fail('后台解析任务不存在。', 'IMPORT_QUEUE_MISSING', 404);
     if (job.status === 'queued' || job.status === 'processing') return { job: publicJob(job) };
     if (job.status === 'succeeded') return { job: publicJob(job) };
-    const source = join(directory, job.source);
-    const info = await lstat(source).catch(() => null);
-    if (!info || !info.isFile() || info.isSymbolicLink()) fail('已保存的原始 PDF 不存在，无法重试。', 'IMPORT_QUEUE_SOURCE_MISSING', 409);
+    if (job.kind === 'pdf') {
+      const source = join(directory, job.source);
+      const info = await lstat(source).catch(() => null);
+      if (!info || !info.isFile() || info.isSymbolicLink()) fail('已保存的原始 PDF 不存在，无法重试。', 'IMPORT_QUEUE_SOURCE_MISSING', 409);
+    }
     const updated = { ...job, status: 'queued', updated_at: now() };
     delete updated.error;
     await writeJob(directory, updated);
@@ -468,7 +532,7 @@ export function createImportQueue({ library, process: processJob, autoStart = fa
 
   if (autoStart) kick();
   return {
-    acceptPdf, list, retry, discard, start, dispose, idle,
+    acceptPdf, enqueueArxiv, list, retry, discard, start, dispose, idle,
     get activeJobId() { return activeJobId; },
   };
 }

@@ -106,3 +106,32 @@ def test_selection_mode_requires_text_and_invalid_inputs_fail_closed(tmp_path):
             web_clips.get_clip(library, {"clip_id": "../outside"})
     finally:
         library.close()
+
+
+def test_arxiv_identity_merges_a_clip_with_a_versioned_import(tmp_path):
+    library = Library(tmp_path / "library")
+    try:
+        first = web_clips.import_clip(library, clip_payload(
+            url="https://arxiv.org/abs/1601.06733",
+            canonical_url="https://arxiv.org/abs/1601.06733",
+            title="Synthetic arXiv clip",
+            metadata={"type": "article", "title": "Synthetic arXiv clip", "archive": "arXiv", "archive_location": "1601.06733"},
+        ))
+        item = first["item"]
+        assert item["archive"] == "arXiv"
+        assert item["archive_location"] == "1601.06733"
+        merged = library.import_items(items=[{
+            "id": "arxiv:1601.06733v7", "type": "article", "title": "Synthetic arXiv clip",
+            "archive": "arXiv", "archive_location": "1601.06733v7",
+        }])
+        assert merged["duplicates"] == 1
+        assert merged["imported"] == 0
+        assert merged["items"][0]["id"] == item["id"]
+        different = library.import_items(items=[{
+            "id": "arxiv:1706.03762v7", "type": "article", "title": "Another synthetic arXiv work",
+            "archive": "arXiv", "archive_location": "1706.03762v7",
+        }])
+        assert different["imported"] == 1
+        assert library.list()["total"] == 2
+    finally:
+        library.close()

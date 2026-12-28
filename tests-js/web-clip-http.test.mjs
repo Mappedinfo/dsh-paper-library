@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -134,4 +135,89 @@ test('deferred PDF upload returns a saved job, then parses and attaches the PDF 
   assert.equal(existsSync(inbox), false);
   const listed = await (await api({ action: 'list', limit: 5 })).json();
   assert.ok(listed.result.items.some(item => item.id === job.item_id && item.pdf === true));
+});
+
+test('clipping an arXiv page automatically fetches its PDF once and merges it into the clipped record', { skip: !existsSync(python) && 'Requires project .venv' }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'paper-library-extension-arxiv-followup-'));
+  const library = join(root, 'library');
+  const pdf = await readFile(join(project, 'docs', 'demo', 'guide.pdf'));
+  const title = 'Paper Library 使用手册';
+  const arxivXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+  <entry>
+    <id>http://arxiv.org/abs/1601.06733v7</id>
+    <updated>2017-04-24T00:00:00Z</updated>
+    <published>2016-01-25T00:00:00Z</published>
+    <title>${title}</title>
+    <summary>Synthetic arXiv abstract.</summary>
+    <author><name>Ada Reader</name></author>
+  </entry>
+</feed>`;
+  const requests = [];
+  const reply = (statusCode, type, body) => ({
+    statusCode, headers: { 'content-type': type, 'content-length': String(body.length) },
+    body: Readable.from([body]), close() {},
+  });
+  const fetchOptions = {
+    resolver: async () => [{ address: '93.184.216.34', family: 4 }],
+    transport: async ({ url }) => {
+      requests.push(url.href);
+      if (url.hostname === 'export.arxiv.org' && url.pathname === '/api/query') return reply(200, 'application/xml', Buffer.from(arxivXml));
+      if (url.hostname === 'arxiv.org' && url.pathname === '/pdf/1601.06733v7') return reply(200, 'application/pdf', pdf);
+      return reply(404, 'text/plain', Buffer.from('not found'));
+    },
+  };
+  const handler = createFetchHandler({
+    library, python, localStateHome: join(root, 'state'), fetchOptions,
+    loopbackOnly: true, allowExtensionOrigins: true, extensionToken: token,
+  });
+  t.after(async () => { await handler.disposeImportQueue?.(); await rm(root, { recursive: true, force: true }); });
+  await handler.startImportQueue();
+  const headers = { Origin: extensionOrigin, 'X-Paper-Library-Token': token };
+  const api = payload => handler(new Request(`${origin}/api`, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  }));
+  const clip = {
+    url: 'https://arxiv.org/abs/1601.06733', canonical_url: 'https://arxiv.org/abs/1601.06733', title,
+    authors: [{ literal: 'Ada Reader' }], published: '2016-01-25', excerpt: 'Synthetic arXiv abstract.',
+    language: 'en', mode: 'page', text: 'Synthetic arXiv webpage body.',
+    markdown: `# ${title}\n\nSynthetic arXiv webpage body.`, selection: 'Synthetic arXiv webpage body.',
+    html: `<article><h1>${title}</h1><p>Synthetic arXiv webpage body.</p></article>`,
+    blocks: [{ type: 'heading', level: 1, text: title }, { type: 'paragraph', text: 'Synthetic arXiv webpage body.' }],
+    captured_at: new Date().toISOString(), metadata: { type: 'article', title },
+  };
+  const clipped = await (await api({ action: 'web_clip_import', clip })).json();
+  assert.equal(clipped.ok, true, JSON.stringify(clipped));
+  const item = clipped.result.item;
+  assert.equal(item.pdf, false);
+  assert.equal(item.archive, 'arXiv');
+  assert.equal(item.archive_location, '1601.06733');
+  assert.equal(clipped.result.pdf_followup?.queued, true);
+  assert.equal(clipped.result.pdf_followup.job.kind, 'url');
+  assert.match(clipped.result.pdf_followup.job.id, /^iq-[a-f0-9]{24}$/);
+
+  let job;
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    const listing = await (await api({ action: 'import_queue_list', limit: 10 })).json();
+    job = listing.result?.jobs?.find(value => value.id === clipped.result.pdf_followup.job.id);
+    if (job?.status === 'succeeded' || job?.status === 'failed') break;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  assert.equal(job?.status, 'succeeded', job?.error || JSON.stringify(job));
+  assert.equal(job.item_id, item.id);
+  assert.equal(job.pdf, true);
+  assert.ok(requests.includes('https://export.arxiv.org/api/query?id_list=1601.06733'));
+  assert.ok(requests.includes('https://arxiv.org/pdf/1601.06733v7'));
+  const listed = await (await api({ action: 'list', limit: 5 })).json();
+  assert.equal(listed.result.total, 1);
+  assert.equal(listed.result.items[0].id, item.id);
+  assert.equal(listed.result.items[0].pdf, true);
+  assert.equal(listed.result.items[0].title, title);
+
+  const clippedAgain = await (await api({ action: 'web_clip_import', clip: { ...clip, captured_at: new Date().toISOString() } })).json();
+  assert.equal(clippedAgain.result.pdf_followup?.status, 'already_saved');
+  assert.equal(clippedAgain.result.pdf_followup?.queued, false);
+  const afterAgain = await (await api({ action: 'import_queue_list', limit: 10 })).json();
+  assert.equal(afterAgain.result.jobs.filter(value => value.kind === 'url').length, 1);
 });

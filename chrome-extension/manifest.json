@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Paper Library Clipper",
   "short_name": "Paper Clipper",
-  "version": "0.6.0",
-  "description": "将当前网页、选区或 PDF 及元数据剪藏到 Paper Library 文献库；PDF 先保存、立即提醒，再后台解析。",
+  "version": "0.7.0",
+  "description": "将当前网页、选区或 PDF 及元数据剪藏到 Paper Library 文献库；PDF 先保存、立即提醒，再后台解析；arXiv 页面自动附带对应 PDF。",
   "minimum_chrome_version": "102",
   "permissions": [
     "activeTab",

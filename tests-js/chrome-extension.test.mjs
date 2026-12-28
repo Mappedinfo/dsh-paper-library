@@ -102,6 +102,22 @@ test('extractor falls back to JSON-LD and keeps selection-only clips bounded to 
   assert.doesNotMatch(selected.text, /Main page body/);
 });
 
+test('extractor records arXiv identity and its declared PDF link for automatic follow-up', () => {
+  const html = `<!doctype html><html lang="en"><head>
+    <title>arXiv page</title>
+    <meta name="citation_title" content="Long Short-Term Memory-Networks for Machine Reading">
+    <meta name="citation_author" content="Cheng, Jianpeng">
+    <meta name="citation_arxiv_id" content="1601.06733">
+    <meta name="citation_pdf_url" content="https://arxiv.org/pdf/1601.06733">
+    <link rel="canonical" href="https://arxiv.org/abs/1601.06733">
+  </head><body><main><p>Synthetic arXiv abstract page.</p></main></body></html>`;
+  const clip = extract(html, { url: 'https://arxiv.org/abs/1601.06733' });
+  assert.equal(clip.arxiv_id, '1601.06733');
+  assert.equal(clip.pdf_url, 'https://arxiv.org/pdf/1601.06733');
+  assert.equal(clip.metadata.archive, 'arXiv');
+  assert.equal(clip.metadata.archive_location, '1601.06733');
+});
+
 test('popup initializes from extension settings and sends a clip request', async () => {
   const popupHtml = await readFile(join(extension, 'popup.html'), 'utf8');
   const popupSource = await readFile(join(extension, 'popup.js'), 'utf8');
@@ -175,4 +191,32 @@ test('popup reports a saved PDF job immediately and exposes retry for failed par
   retry.click();
   await new Promise(resolve => setTimeout(resolve, 40));
   assert.ok(calls.some(message => message.type === 'paper-library:jobs-retry' && message.id === job.id));
+});
+
+test('popup reports the automatic arXiv PDF follow-up started by a webpage clip', async t => {
+  const popupHtml = await readFile(join(extension, 'popup.html'), 'utf8');
+  const popupSource = await readFile(join(extension, 'popup.js'), 'utf8');
+  const dom = new JSDOM(popupHtml, { url: 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html', runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const job = { id: `iq-${'b'.repeat(24)}`, kind: 'url', status: 'queued', title: 'Long Short-Term Memory-Networks for Machine Reading', arxiv: '1601.06733', bytes: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), attempts: 0 };
+  dom.window.chrome = {
+    runtime: {
+      getManifest: () => ({ version: '0.7.0' }),
+      sendMessage: async message => {
+        if (message.type === 'paper-library:settings-get') return { ok: true, settings: { mode: 'dsh', dshOrigin: 'http://127.0.0.1:3080', localEndpoint: 'http://127.0.0.1:43121', localToken: '' } };
+        if (message.type === 'paper-library:clip') return { ok: true, kind: 'page', title: job.title, result: { clip: { text_characters: 42, files: { html: 'snapshot' } }, source_id: 'ks-synthetic', pdf_followup: { queued: true, job } } };
+        if (message.type === 'paper-library:jobs-list') return { ok: true, jobs: [job], pending: 1, failed: 0, succeeded: 0 };
+        return { ok: true };
+      },
+    },
+    tabs: { query: async () => [{ id: 11, title: job.title, url: 'https://arxiv.org/abs/1601.06733' }] },
+  };
+  dom.window.eval(popupSource);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  dom.window.document.getElementById('clip-page').click();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(dom.window.document.getElementById('status').textContent, '网页已剪藏，arXiv PDF 后台导入中');
+  assert.match(dom.window.document.getElementById('result-detail').textContent, /自动开始导入对应 arXiv PDF/);
+  assert.equal(dom.window.document.getElementById('jobs-panel').hidden, false);
+  assert.match(dom.window.document.getElementById('jobs-list').textContent, /arXiv PDF 后台导入队列/);
 });

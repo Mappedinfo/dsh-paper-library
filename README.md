@@ -29,7 +29,7 @@ Paper Library 将文献收集、PDF 阅读与批注、知识整理和 LaTeX 写�
 | 积累语言与知识 | 中英翻译、五种表述优化方向、双语词条与原句来源、全文分析与引用图谱 |
 | 写作与展示 | 多文献画板、LaTeX 工作台、PlainDeck Slides 与可编辑 PPTX 导出 |
 
-**版本说明**：当前源码版本为 `0.6.0`，支持 DeepSeek Harness 0.4（已在 `0.4.0-rc.1` 验证），并新增 Chrome 网页与 PDF 剪藏扩展；PDF 剪藏支持先保存、立即提醒、后台解析与失败重试。npm 徽章显示注册表上的实际版本，使用 `npm view @mappedinfo/dsh-paper-library version` 可核对。安装方式见[安装与开发](#安装与开发)。
+**版本说明**：当前源码版本为 `0.7.0`，支持 DeepSeek Harness 0.4（已在 `0.4.0-rc.1` 验证），并新增 Chrome 网页与 PDF 剪藏扩展；PDF 剪藏支持先保存、立即提醒、后台解析与失败重试，剪藏 arXiv 页面时会自动追加对应 PDF。npm 徽章显示注册表上的实际版本，使用 `npm view @mappedinfo/dsh-paper-library version` 可核对。安装方式见[安装与开发](#安装与开发)。
 
 **把使用说明当作演示来试用**：[PDF 手册](docs/demo/guide.pdf) · [带批注 PDF 示例](docs/demo/guide-annotated.pdf) · [可编辑动态 PPTX](docs/demo/slides.pptx) · [PlainDeck 项目 ZIP](docs/demo/slides.zip) · [Slides 静态 PDF](docs/demo/slides.pdf)。导入手册阅读批注，导入 ZIP 修改并再次导出；[主稿与复现说明](docs/demo/README.md)记录内容和验证范围。
 
@@ -57,6 +57,7 @@ Paper Library 将文献收集、PDF 阅读与批注、知识整理和 LaTeX 写�
 仓库提供可直接加载的 Manifest V3 扩展 `chrome-extension/`：[安装与使用说明](chrome-extension/README.md)。在 `chrome://extensions` 打开开发者模式后加载该目录即可。
 
 - 在任意网页点击工具栏按钮、右键菜单或 `Ctrl/Cmd + Shift + Y`，剪藏整页正文、Markdown、选区、自动解析的题录与清理后的 HTML 快照；正文同时登记为该文献的知识来源。
+- 剪藏 arXiv 页面（或声明 `citation_arxiv_id` / `citation_pdf_url` 的论文页面）时，网页保存成功后会自动通过同一套公开获取流程（与 `paper-library-fetch` 的 `library_import` 相同）排队导入对应 PDF，并按 arXiv 标识合并到同一条文献记录；已有管理 PDF 时不会重复下载。
 - 直接打开的 PDF 或网页中的 PDF 链接会先写入资料库收件箱并立即通知，再由后台队列解析题录、生成受管副本并完成全文索引；原文件不修改，解析失败会保留原件并可在扩展中重试，重启后未完成任务自动恢复。
 - 默认通过已登录的本机 DSH 页面写入插件使用的资料库，无需额外令牌；也可运行 `npm run clip-server` 使用独立本地服务与配对令牌。
 - 剪藏文件保存在资料库 `clips/wc-…/`，条目 metadata 内保留 `web_clips` 摘要；缺失的作者、日期与 DOI 不会被猜测。
@@ -594,7 +595,7 @@ PDF 上传和下载均使用流式处理，不做整份 Base64 拷贝。服务�
 
 在已有 DSH 中使用，请见[快速安装到 DSH](#快速安装到-dsh)。以下步骤用于从源码安装和开发。
 
-**当前源码版本为 v0.6.0，新增 Chrome 网页/选区/PDF 剪藏与元数据自动解析，并把 PDF 剪藏改为先保存、立即提醒、后台解析，适配 DeepSeek Harness 0.4，并修复 Windows 源码安装、剪藏默认资料库与测试路径。** 用 `npm view @mappedinfo/dsh-paper-library version` 核对 `latest`，或按下方步骤安装当前 `main` 源码。
+**当前源码版本为 v0.7.0，新增 Chrome 网页/选区/PDF 剪藏与元数据自动解析，把 PDF 剪藏改为先保存、立即提醒、后台解析，并在剪藏 arXiv 页面时自动附带对应 PDF，适配 DeepSeek Harness 0.4，并修复 Windows 源码安装、剪藏默认资料库与测试路径。** 用 `npm view @mappedinfo/dsh-paper-library version` 核对 `latest`，或按下方步骤安装当前 `main` 源码。
 
 Node `^22.19 || >=24`、Python `>=3.11`、`uv` 和已构建的本地 DeepSeek Harness。
 

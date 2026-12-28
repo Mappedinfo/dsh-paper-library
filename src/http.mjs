@@ -6,7 +6,7 @@ import { createFieldRadarStore } from './harness/field-radar.mjs';
 import { createEncyclopedia } from './encyclopedia.mjs';
 import { createAnnotationTranslation } from './harness/annotation-translation.mjs';
 import { createPaperAbstracts } from './harness/paper-abstracts.mjs';
-import { resolveMetadata } from './paper-fetch.mjs';
+import { arxivID, resolveMetadata } from './paper-fetch.mjs';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
@@ -130,6 +130,42 @@ async function readBounded(request, maxBytes, limitMessage = '上传超过 32 MB
   return Buffer.concat(chunks).toString('utf8');
 }
 
+function clipArxivId(clip) {
+  if (!clip || typeof clip !== 'object' || Array.isArray(clip)) return null;
+  const metadata = clip.metadata && typeof clip.metadata === 'object' && !Array.isArray(clip.metadata) ? clip.metadata : {};
+  const archive = typeof metadata.archive === 'string' ? metadata.archive.trim().toLowerCase() : '';
+  const candidates = [
+    clip.arxiv_id,
+    !archive || archive === 'arxiv' ? metadata.archive_location : null,
+    metadata.URL,
+    clip.pdf_url,
+    clip.canonical_url,
+    clip.url,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    try {
+      const id = arxivID(candidate.trim());
+      if (id) return id;
+    } catch { /* Continue with the next page-declared identity. */ }
+  }
+  return null;
+}
+
+function clipWithArxivMetadata(clip, arxiv) {
+  const metadata = clip.metadata && typeof clip.metadata === 'object' && !Array.isArray(clip.metadata) ? clip.metadata : {};
+  const archive = typeof metadata.archive === 'string' ? metadata.archive.trim() : '';
+  if (archive && archive.toLowerCase() !== 'arxiv') return clip;
+  return {
+    ...clip,
+    metadata: {
+      ...metadata,
+      archive: 'arXiv',
+      ...(metadata.archive_location ? {} : { archive_location: arxiv }),
+    },
+  };
+}
+
 export function createFetchHandler(options = {}) {
   const basePath = (options.basePath || '').replace(/\/$/, '');
   const store = options.localState || createLocalStateStore({ library: options.library || defaultLibrary, home: options.localStateHome });
@@ -184,7 +220,14 @@ export function createFetchHandler(options = {}) {
   const inkQueue = options.inkQueue || createInkQueue({store:localState,dispatch,library:options.library||defaultLibrary,python:options.python,autoStart:false});
   const importQueue = options.importQueue || createImportQueue({
     library: options.library || defaultLibrary,
-    process: job => dispatch({ action: 'import', path: job.source_path }, { ...options, signal: undefined, workerPriority: 'background' }),
+    process: async job => {
+      const request = job.kind === 'pdf' ? { action: 'import', path: job.source_path } : { action: 'import', url: job.url };
+      const result = await dispatch(request, { ...options, signal: undefined, workerPriority: 'background' });
+      if (job.kind === 'url' && !result?.items?.some(item => item.pdf === true)) {
+        throw Object.assign(new Error(result?.warnings?.[0] || 'arXiv PDF 未能下载或解析。'), { code: 'IMPORT_QUEUE_NO_PDF' });
+      }
+      return result;
+    },
     autoStart: false,
   });
   const inkDiagnostics = createInkDiagnostics({store:localState});
@@ -243,7 +286,11 @@ export function createFetchHandler(options = {}) {
         if (jsonRequests >= 2) return json({ok:false,error:'已有请求正在处理，请稍后重试。'},429);
         jsonRequests++;
         try {
-          const input = JSON.parse(await readBounded(request, 45*1024*1024));
+          let input = JSON.parse(await readBounded(request, 45*1024*1024));
+          const clipArxiv = input?.action === 'web_clip_import' ? clipArxivId(input.clip) : null;
+          if (clipArxiv && input?.clip && typeof input.clip === 'object' && !Array.isArray(input.clip)) {
+            input = { ...input, clip: clipWithArxivMetadata(input.clip, clipArxiv) };
+          }
           if (input?.action === 'slides_export_pptx') {
             const { bytes, mime, filename, warnings } = await (await getSlidesStore()).exportPptx(input, { signal: request.signal });
             const encoded = encodeURIComponent(filename).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16)}`);
@@ -317,6 +364,22 @@ export function createFetchHandler(options = {}) {
             : chatAction
             ? await options.paperChat(input, { signal: request.signal })
             : await dispatch(input, { ...options, settings, signal: request.signal, publicationLookup: true });
+          if (clipArxiv && result?.item) {
+            if (result.item.pdf === true) {
+              result.pdf_followup = { queued: false, status: 'already_saved', arxiv: clipArxiv };
+            } else {
+              try {
+                const followup = await importQueue.enqueueArxiv({ arxiv: clipArxiv, title: result.item.title || input.clip?.title, itemId: result.item.id });
+                result.pdf_followup = followup;
+                if (followup.queued === false && followup.already === true) {
+                  result.warnings = [...(result.warnings || []), '该 arXiv PDF 的先前后台任务已完成，但未关联到当前网页条目，请检查文献条目。'];
+                }
+              } catch (error) {
+                result.pdf_followup = { queued: false, status: 'failed', arxiv: clipArxiv, error: String(error?.message || error).slice(0, 500) };
+                result.warnings = [...(result.warnings || []), `网页已剪藏，但对应的 arXiv PDF 未自动排队：${error?.message || error}`];
+              }
+            }
+          }
           if(options.companion&&['annotate','annotation_update'].includes(input?.action)&&input.view!=='paper-remark'&&input.companion_skip!==true){
             try{result.companion=await options.companion.saved(input.id,result.annotation)}
             catch(error){result.companion={status:'failed',error:`批注已保存，伴学未入队：${error.message}`}}

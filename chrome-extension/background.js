@@ -315,9 +315,10 @@ async function pollPendingJobs() {
       const title = job.title || job.filename || item.title;
       if (job.status === 'succeeded') {
         const note = job.warnings?.length ? `（${String(job.warnings[0]).slice(0, 120)}）` : '';
-        await notify('PDF 解析完成', `${title} 已加入 Paper Library${note}`);
+        await notify(job.kind === 'url' ? 'arXiv PDF 导入完成' : 'PDF 解析完成', `${title} 已加入 Paper Library${note}`);
       } else if (job.status === 'failed') {
-        await notify('PDF 解析失败', `${title}：${String(job.error || '解析失败').slice(0, 180)}。原始文件已保留，可在扩展中重试。`);
+        const retryHint = job.kind === 'url' ? '可稍后重试或重新剪藏该页面。' : '原始文件已保留，可在扩展中重试。';
+        await notify('PDF 解析失败', `${title}：${String(job.error || '解析失败').slice(0, 180)}。${retryHint}`);
       } else remaining.push(item);
     }
     await savePendingJobs(remaining);
@@ -372,6 +373,17 @@ function resultTitle(result) {
   return '未命名条目';
 }
 
+function followupJob(result) {
+  const followup = result?.pdf_followup;
+  return followup?.queued && followup.job ? followup.job : null;
+}
+
+function clipNotice(result) {
+  if (result?.queued) return ['PDF 已保存，后台解析中', resultTitle(result)];
+  if (followupJob(result)) return ['网页已剪藏，arXiv PDF 后台导入中', resultTitle(result)];
+  return ['已剪藏到 Paper Library', resultTitle(result)];
+}
+
 async function runClipping({ tab, mode = 'page', selectionText = '', linkUrl = '' }) {
   const targetUrl = linkUrl || tab?.url || '';
   if (!targetUrl) throw new Error('没有可剪藏的当前页面。');
@@ -382,6 +394,9 @@ async function runClipping({ tab, mode = 'page', selectionText = '', linkUrl = '
   }
   if (!tab?.id) throw new Error('无法访问当前标签页。');
   const result = await clipPage(tab.id, mode, selectionText);
+  if (followupJob(result)) {
+    try { await rememberQueuedJob(followupJob(result)); } catch { /* The follow-up is already durable on the server. */ }
+  }
   return { kind: 'page', result };
 }
 
@@ -447,7 +462,8 @@ chrome.commands.onCommand.addListener(async command => {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const { result } = await runClipping({ tab, mode: 'page' });
-    await notify(result?.queued ? 'PDF 已保存，后台解析中' : '已剪藏到 Paper Library', resultTitle(result));
+    const [title, message] = clipNotice(result);
+    await notify(title, message);
   } catch (error) {
     await notify('Paper Library 剪藏失败', errorMessage(error));
   }
@@ -459,7 +475,8 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const { result } = await runClipping({
       tab, mode, selectionText: info.selectionText || '', linkUrl: mode === 'pdf-link' ? info.linkUrl || '' : '',
     });
-    await notify(result?.queued ? 'PDF 已保存，后台解析中' : '已剪藏到 Paper Library', resultTitle(result));
+    const [title, message] = clipNotice(result);
+    await notify(title, message);
   } catch (error) {
     await notify('Paper Library 剪藏失败', errorMessage(error));
   }
@@ -482,7 +499,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         tab: message.tabId ? await chrome.tabs.get(message.tabId) : null,
         mode: message.mode || 'page', selectionText: message.selectionText || '', linkUrl: message.linkUrl || '',
       });
-      if (output.result?.queued) await notify('PDF 已保存，后台解析中', resultTitle(output.result));
+      if (output.result?.queued || followupJob(output.result)) {
+        const [title, body] = clipNotice(output.result);
+        await notify(title, body);
+      }
       return { ok: true, ...output, title: resultTitle(output.result) };
     }
     if (message?.type === 'paper-library:jobs-list') {

@@ -11,6 +11,7 @@ description: "将已确定论文的 DOI、arXiv 或公开链接下载到 Paper L
 
 - 对 DOI、arXiv ID、PDF 直链或论文页面调用 `library_import`：`{"url":"论文链接或 arXiv ID"}`，DOI 也可用 `{"doi":"10.…/…"}`。
 - 对已存在的 PDF 调用 `library_import`：`{"path":"本地 PDF 的路径"}`。相对路径以当前 DSH 会话工作区为基准。
+- Chrome 扩展剪藏 arXiv 页面（或声明 arXiv 标识的论文页面）时，会在网页剪藏成功后自动使用同一套公开获取流程追加对应 PDF，并按 arXiv 标识复用已有文献条目；无需另行调用 `library_import`。
 - 只有标题时，先用当前可用的检索工具结合作者、年份定位 DOI 或官方页面；多义标题不要随意取第一个结果。本技能不承诺未安装的 MCP 或浏览器 provider 可用。
 - 用户已经指定下载或导入的论文就直接处理；批量按顺序执行，逐篇报告结果。已有管理副本会去重或复用。
 
