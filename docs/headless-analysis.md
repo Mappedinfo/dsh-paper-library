@@ -10,6 +10,17 @@ Paper Library 的后台可以直接运行，不需要浏览器或 DSH。独立�
 
 已有本地 PDF 才能进行文本分析。分析入口不会下载 OSS 对象，不会扫描整库或发现私人凭据。将文本提交给模型发生在明确提交的分析请求中；单纯列出文献或读取已有结果不会启动模型。
 
+## 无界面入库
+
+入库与后续分析分开：`import` 只下载/解析并写入资料，不调用模型。独立 CLI 和 DSH 共用同一条类型路由：
+
+- 新闻/博客：`{"action":"import","url":"公开页面","type":"webpage"}`，保存 Markdown 与 HTML 快照；没有 `citation_*` 题录且没有 PDF 的公开 HTML 页面也会自动归为网页。
+- 报告：`{"action":"import","path":"报告.pdf","type":"report"}` 或对报告页面传 `url` 与 `type:"report"`；无 PDF 页面保留 HTML 快照。
+- 数据集：DataCite 数据集 DOI 或数据仓库 URL 自动进入数据集目录，保留 DOI/版本；用 `dataset_link_put` 关联论文。
+- 工作论文/审稿中：OpenReview 论坛 URL 或 `type:"working-paper"` 生成 metadata-only 工作论文，保存 `review_status`、来源标识和 `publication_versions`；匿名作者不会猜测。
+
+用 `resource_list`（`kind` + `type`）或 CLI 的 `{"action":"resource_list","type":"webpage"}` 核对结果。完整字段、类型筛选与限制见[操作接口](api.md)和[使用指南](guide.md#网页报告数据集与工作论文)。所有路径都要求显式 `--library`，不依赖 Chrome 扩展或 DSH。
+
 ## 显式模型配置
 
 将配置保存在公开源码仓库之外，例如 `/absolute/private/model.json`。配置只写凭据变量名，不写密钥值：

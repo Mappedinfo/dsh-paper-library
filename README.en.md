@@ -61,6 +61,7 @@ For the full reference — import details, annotations, language tools, graphs, 
 | Task | Start here |
 | --- | --- |
 | Import, organize, cite and check metadata | [Library and reading](https://mappedinfo.github.io/dsh-paper-library/docs/en/guide-en.html#collect-organize-and-cite) |
+| Webpages, reports, datasets and under-review papers | [Type-aware imports](https://mappedinfo.github.io/dsh-paper-library/docs/en/guide-en.html) |
 | Native PDF annotations, handwriting and questions | [Read and annotate](https://mappedinfo.github.io/dsh-paper-library/docs/en/guide-en.html#read-and-annotate-the-pdf-itself) · [Annotation styles](https://mappedinfo.github.io/dsh-paper-library/docs/pdf-annotation-variants.html) |
 | Paper conversations, companion and vocabulary | [Ask DSH while reading](https://mappedinfo.github.io/dsh-paper-library/docs/en/guide-en.html#ask-dsh-while-reading) · [Language and entries](https://mappedinfo.github.io/dsh-paper-library/docs/en/guide-en.html#language-and-entries) |
 | Reading projects, boards and workflows | [Literature boards](https://mappedinfo.github.io/dsh-paper-library/docs/en/guide-en.html#literature-boards) · [Paper workflows](https://mappedinfo.github.io/dsh-paper-library/docs/paper-flow.html) |

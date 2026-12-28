@@ -39,6 +39,7 @@ window.PaperWorkbench = (() => {
     } catch { return null; }
   }
   const fileType = item => item.resource_kind==='slides'?'PlainDeck':item.pdf?'PDF':
+    item.web_clips?.length?'网页快照':
     item.storage_formats?.length?item.storage_formats.slice(0,3).map(format=>/^[a-z0-9]+$/i.test(format)?format.toUpperCase():format).join(' / ')+(item.storage_formats.length>3?'…':''):'无附件';
   const columns = [
     ['title','标题'], [null,'备注','remark'], ['author','作者'], ['year','年份'], ['journal','期刊 / 出处'],
@@ -165,7 +166,7 @@ window.PaperWorkbench = (() => {
     $('catalog-table').addEventListener('scroll',hideCellPreview,{passive:true});
     $('catalog-table').addEventListener('keydown',e=>{if(e.key==='Escape')hideCellPreview();});
     const catalogCitations = window.PaperCatalogCitations?.create({ root: $('catalog-table'), api, toast, onResort: loadList,
-      sortScope: () => state.sort === 'citations' ? JSON.stringify([state.library,state.archived,state.project,state.kind,state.query,state.tag,state.favorite,state.order,state.offset,state.limit]) : null });
+      sortScope: () => state.sort === 'citations' ? JSON.stringify([state.library,state.archived,state.project,state.kind,state.type,state.query,state.tag,state.favorite,state.order,state.offset,state.limit]) : null });
     window.addEventListener('resize',hideCellPreview);
     const brand=document.querySelector('.brand'), brandGroup=node('div',undefined,'brand-group');brand.before(brandGroup);brandGroup.append(brand,$('toolbar-paper'));
     // Move the existing controls, retaining their event handlers and IDs.
@@ -190,9 +191,10 @@ window.PaperWorkbench = (() => {
     sort.addEventListener('change',()=>sortBy(sort.value,descendingByDefault.has(sort.value)&&state.sort!==sort.value?'desc':state.order));
     const order=button('降序 ↓','catalog-order',()=>sortBy(state.sort,state.order==='asc'?'desc':'asc'));
     const kind=node('select');kind.id='catalog-kind';kind.setAttribute('aria-label','条目类型');for(const [value,label] of [['all','全部类型'],['paper','文献'],['dataset','数据集'],['slides','演示文稿']]){const option=node('option',label);option.value=value;kind.append(option);}kind.addEventListener('change',()=>{state.kind=kind.value;state.offset=0;void loadList();});
+    const resourceType=node('select');resourceType.id='catalog-resource-type';resourceType.setAttribute('aria-label','资料类型');for(const [value,label] of [['','全部资料'],['webpage','网页 / 新闻 / 博客'],['report','报告'],['dataset','数据集'],['preprint','预印本'],['working-paper','工作论文 / 审稿中']]){const option=node('option',label);option.value=value;resourceType.append(option);}resourceType.value=state.type||'';resourceType.addEventListener('change',()=>{state.type=resourceType.value;state.offset=0;void loadList();});
     const projectFilter=document.querySelector('.library-filterbar > .library-organizer-row');
     if(projectFilter)controls.append(projectFilter);
-    controls.append(kind,scope,sort,order,button('＋ 文献','catalog-create',()=>edit(null)),button('＋ 数据集','dataset-create',()=>resource()?.edit()));
+    controls.append(kind,resourceType,scope,sort,order,button('＋ 文献','catalog-create',()=>edit(null)),button('＋ 数据集','dataset-create',()=>resource()?.edit()));
     document.querySelector('.list-heading').replaceWith(controls);
     const filterBar=controls.closest('.library-filterbar')||controls;
     const railFilters=node('details',undefined,'library-rail-filters');

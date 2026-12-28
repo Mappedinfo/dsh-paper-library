@@ -20,7 +20,7 @@ export function metadataMatchesPDF(metadata, inspection) {
   return local === title;
 }
 
-export async function importPDF(path, options, core, remote = {}) {
+export async function importPDF(path, options, core, remote = {}, overrides = {}) {
   const inspection = await core({action:'inspect_pdf',path},options);
   const warnings = [...(remote.warnings || [])];
   let metadata = {}, source, enrichment;
@@ -73,7 +73,19 @@ export async function importPDF(path, options, core, remote = {}) {
     warnings:[...new Set(warnings)],
   } : undefined;
   if (provenance) metadata.acquisition = provenance;
+  const overridesToApply = {};
+  for (const key of ['type', 'genre', 'review_status', 'venue', 'venue_id', 'source_id', 'submitted_at']) {
+    if (overrides?.[key] !== undefined && overrides[key] !== null && overrides[key] !== '') {
+      overridesToApply[key] = overrides[key];
+    }
+  }
   const result = await core({action:'import',path,...(Object.keys(metadata).length?{metadata,metadata_source:source || 'source-provenance',metadata_verified:Boolean(source)}:{})},options);
+  if (Object.keys(overridesToApply).length && result.items?.[0]) {
+    // Explicit type/lifecycle fields are separate from the PDF's verified
+    // bibliographic provenance. Apply them after import so an embedded CSL
+    // record cannot silently keep an article type for a requested report.
+    result.items[0] = await core({ action: 'update', id: result.items[0].id, metadata: overridesToApply, expected_modified: result.items[0].modified }, options);
+  }
   result.warnings = [...(result.warnings || []),...warnings];
   if (remote.status) result.acquisition = {
     status:result.items?.some(item=>item.pdf)?'downloaded':'metadata_only',

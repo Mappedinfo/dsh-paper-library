@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { arxivID, isDirectPDFURL, normalizeDOI, publicationCandidates, resolveAndFetch, resolveDOIMetadata, resolveMetadata, resolveTitleMetadata } from './paper-fetch.mjs';
+import { arxivID, fetchPublicWebpage, isDirectPDFURL, normalizeDOI, openReviewId, publicationCandidates, resolveAndFetch, resolveDOIMetadata, resolveDatasetMetadata, resolveMetadata, resolveOpenReview, resolveTitleMetadata } from './paper-fetch.mjs';
 import { bibliographicMetadata, importPDF } from './import-pdf.mjs';
 import { createTranslationServerClient } from './translation-server.mjs';
 import { resourcePolicyFor } from './resource-policy.mjs';
@@ -292,7 +292,123 @@ function runProcess(command, args, request, options) {
   });
 }
 
+const WEB_IMPORT_TYPES = new Set(['webpage', 'website', 'web', 'post-weblog', 'post', 'article-newspaper', 'article-magazine', 'news', 'blog']);
+const WORKING_IMPORT_TYPES = new Set(['working-paper', 'working paper', 'working_paper', 'preprint', 'manuscript']);
+function normalizeImportType(value) {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' || value.length > 80) throw new Error('导入类型无效。');
+  const type = value.trim().toLowerCase();
+  if (!type) return undefined;
+  if (['working-paper', 'working paper', 'working_paper'].includes(type)) return 'working-paper';
+  return type;
+}
+function isWebImportType(type) { return WEB_IMPORT_TYPES.has(type); }
+function webCaptureWarnings(warnings) {
+  return (warnings || []).filter(warning => warning !== 'Landing page exposed no public PDF link; no login, cookies, or paywall bypass attempted');
+}
+function importOverrides(request, type = normalizeImportType(request.type)) {
+  const overrides = {};
+  for (const key of ['genre', 'review_status', 'venue', 'venue_id', 'source_id', 'submitted_at']) if (request[key] !== undefined) overrides[key] = request[key];
+  if (type === 'report') overrides.type = 'report';
+  else if (WORKING_IMPORT_TYPES.has(type)) {
+    overrides.type = 'article';
+    overrides.genre = overrides.genre ?? 'Preprint';
+    overrides.review_status = overrides.review_status ?? (type === 'working-paper' ? 'under-review' : 'unknown');
+  } else if (type && !isWebImportType(type) && type !== 'dataset') overrides.type = type;
+  return overrides;
+}
+async function importWebpage(request, options, type, fetchedMetadata = {}, fetchedWarnings = []) {
+  const url = typeof request.url === 'string' ? request.url.trim() : '';
+  if (!url) throw new Error('网页导入需要公开 URL。');
+  const warnings = [...fetchedWarnings];
+  let html = typeof request.html === 'string' ? request.html : '';
+  let finalUrl = typeof request.canonical_url === 'string' ? request.canonical_url : undefined;
+  if (!html) {
+    try {
+      const page = await fetchPublicWebpage(url, { ...(options.fetchOptions || {}), signal: options.signal });
+      html = page.html; finalUrl = page.url; warnings.push(...(page.warnings || []));
+    } catch (error) {
+      if (!(typeof request.markdown === 'string' && request.markdown.trim()) && !(typeof request.text === 'string' && request.text.trim())) throw error;
+      warnings.push('未能抓取 HTML 快照；仅保存调用方提供的正文。');
+    }
+  }
+  const explicit = normalizeImportType(type ?? request.type);
+  const overrides = importOverrides(request, explicit);
+  const metadata = { ...(fetchedMetadata && typeof fetchedMetadata === 'object' ? fetchedMetadata : {}), ...(request.metadata && typeof request.metadata === 'object' ? request.metadata : {}), ...overrides };
+  if (explicit && isWebImportType(explicit)) metadata.type = ['news', 'blog', 'website', 'web'].includes(explicit) ? 'webpage' : explicit;
+  else if (!explicit && (!metadata.type || metadata.type === 'article')) metadata.type = 'webpage';
+  if (request.title !== undefined) metadata.title = String(request.title);
+  const clip = {
+    url, ...(finalUrl ? { canonical_url: finalUrl } : {}), ...(html ? { html } : {}),
+    ...(typeof request.markdown === 'string' ? { markdown: request.markdown } : {}),
+    ...(typeof request.text === 'string' ? { text: request.text } : {}),
+    ...(Object.keys(metadata).length ? { metadata } : {}), source: { kind: 'headless' },
+  };
+  const result = await core({ action: 'web_clip_import', clip }, options);
+  return {
+    imported: result.imported ?? (result.duplicate ? 0 : 1), duplicates: result.duplicate ? 1 : 0,
+    items: [result.item], warnings: [...warnings, ...(result.warnings || [])],
+    acquisition: { status: metadata.type === 'report' ? 'metadata_only' : 'webpage', source_url: result.clip?.url || url },
+    clip: result.clip, clip_id: result.clip_id,
+  };
+}
+async function importDatasetMetadata(metadata, options, acquisition) {
+  if (!metadata || typeof metadata !== 'object') throw new Error('未能解析数据集题录。');
+  const result = await core({ action: 'import', items: [{ ...metadata, type: 'dataset' }] }, options);
+  result.acquisition = acquisition || { status: 'dataset', source_url: metadata.URL || metadata.DOI };
+  return result;
+}
+async function importOpenReviewPaper(target, request, options, overrides) {
+  const id = openReviewId(target), forumURL = `https://openreview.net/forum?id=${id}`;
+  const placeholderTitle = `OpenReview submission ${id}`;
+  let resolved;
+  try {
+    resolved = await resolveOpenReview(target, { ...(options.fetchOptions || {}), signal: options.signal });
+  } catch (error) {
+    const supplied = request.metadata && typeof request.metadata === 'object' ? request.metadata : {};
+    const fallback = {
+      type: 'article', genre: 'Preprint', title: typeof request.title === 'string' && request.title.trim() ? request.title.trim() : supplied.title || placeholderTitle,
+      URL: forumURL, archive: 'OpenReview', archive_location: id, source_id: `openreview:${id}`,
+      review_status: request.review_status || overrides.review_status || 'unknown',
+      ...(supplied.author?.length ? { author: supplied.author } : {}),
+      ...(request.venue ? { venue: request.venue } : supplied.venue ? { venue: supplied.venue } : {}),
+      ...(request.venue_id ? { venue_id: request.venue_id } : supplied.venue_id ? { venue_id: supplied.venue_id } : {}),
+      ...(request.submitted_at || supplied.submitted_at ? { submitted_at: request.submitted_at || supplied.submitted_at } : {}),
+      publication_versions: [{ kind: 'preprint', status: 'posted', venue: 'OpenReview', source: 'OpenReview', url: forumURL }],
+    };
+    resolved = {
+      metadata: fallback,
+      warnings: [`OpenReview 公开题录暂不可用（${String(error.message).slice(0, 160)}）；已按来源 URL 登记 metadata-only 工作论文，未猜测作者或会议信息。`],
+    };
+  }
+  const metadata = { ...resolved.metadata, ...overrides };
+  if (request.title !== undefined) metadata.title = String(request.title);
+  const result = await core({ action: 'import', items: [metadata] }, options);
+  if (result.duplicates && result.items?.[0]) {
+    const existing = result.items[0], patch = {};
+    for (const key of ['type', 'genre', 'review_status', 'venue', 'venue_id', 'source_id', 'submitted_at']) {
+      if (metadata[key] !== undefined && metadata[key] !== existing[key] && !(key === 'review_status' && metadata[key] === 'unknown' && existing[key])) patch[key] = metadata[key];
+    }
+    if ((!existing.title || existing.title === 'Untitled' || existing.title === placeholderTitle) &&
+        metadata.title && metadata.title !== existing.title) patch.title = metadata.title;
+    if (metadata.author?.length && !existing.author?.length) patch.author = metadata.author;
+    const versions = [], seen = new Set();
+    for (const version of [...(existing.publication_versions || []), ...(metadata.publication_versions || [])]) {
+      const key = version?.doi || version?.arxiv || version?.url || `${version?.venue}|${version?.status}`;
+      if (!key || seen.has(key)) continue;
+      seen.add(key); versions.push(version);
+    }
+    if (versions.length && JSON.stringify(versions) !== JSON.stringify(existing.publication_versions || [])) patch.publication_versions = versions.slice(-16);
+    if (Object.keys(patch).length) result.items[0] = await core({ action: 'update', id: existing.id, metadata: patch, expected_modified: existing.modified }, options);
+  }
+  result.acquisition = { status: 'metadata_only', source_url: metadata.URL };
+  result.warnings = [...(resolved.warnings || []), ...(result.warnings || [])];
+  return result;
+}
+
 async function importFile(request, options) {
+  const requestedType = normalizeImportType(request.type);
+  const overrides = importOverrides(request, requestedType);
   if (request.content_base64 !== undefined) {
     const content = String(request.content_base64);
     if (content.length > 44 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(content)) throw new Error('上传文件无效或超过 32 MB；大文件请用本地路径导入。');
@@ -302,11 +418,22 @@ async function importFile(request, options) {
     try {
       const path = join(dir, filename);
       await writeFile(path, Buffer.from(content, 'base64'), { mode: 0o600 });
-      return await importFile({ action: 'import', path, offset:request.offset, limit:request.limit }, options);
+      return await importFile({ ...request, action: 'import', path, content_base64: undefined }, options);
     } finally { await rm(dir, { recursive: true, force: true }); }
   }
   if (request.doi || request.url) {
     const target = String(request.doi || request.url).trim();
+    if (isWebImportType(requestedType)) {
+      if (!request.url) throw new Error('网页导入需要公开 URL，不能只传 DOI。');
+      return await importWebpage(request, options, requestedType);
+    }
+    if (requestedType === 'dataset') {
+      const resolved = await resolveDatasetMetadata(target, { ...(options.fetchOptions || {}), signal: options.signal });
+      return await importDatasetMetadata({ ...resolved.metadata, ...overrides }, options, { status: 'dataset', source_url: resolved.metadata.URL || target, source: 'DataCite' });
+    }
+    if (openReviewId(target) && (!requestedType || WORKING_IMPORT_TYPES.has(requestedType))) {
+      return await importOpenReviewPaper(target, request, options, overrides);
+    }
     const doi=target.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,'').replace(/^doi:\s*/i,'').toLowerCase();
     if (/^10\.\d{4,9}\/[^\s?#]+$/i.test(doi)) {
       const found=await core({action:'list',query:doi,limit:100},options);
@@ -322,25 +449,57 @@ async function importFile(request, options) {
         // arxiv:doi can point to a later publication, not to the imported PDF.
         fetched.metadata = { ...publicRecord, DOI: undefined };
       }
+      if (fetched.metadata?.type === 'dataset') {
+        return await importDatasetMetadata({ ...fetched.metadata, ...overrides }, options, { status: 'dataset', source_url: fetched.metadata.URL || target, source: fetched.provenance });
+      }
       if(fetched.path) {
-        const result = await importPDF(fetched.path,options,core,fetched);
+        const result = await importPDF(fetched.path, options, core, fetched, overrides);
         return await enrichImportedPreprint(result, publicRecord, arxiv, options);
       }
+      if (requestedType === 'report' || WORKING_IMPORT_TYPES.has(requestedType)) {
+        if (!request.doi && request.url && !isDirectPDFURL(target)) {
+          try { return await importWebpage(request, options, undefined, { ...(fetched.metadata || {}), ...overrides }, webCaptureWarnings(fetched.warnings)); }
+          catch (webError) { if (!fetched.metadata?.title) throw webError; }
+        }
+        if (fetched.metadata?.title) {
+          const metadata = { ...bibliographicMetadata(fetched.metadata), acquisition: fetched.provenance, ...overrides };
+          const result = await core({ action: 'import', items: [metadata] }, options);
+          result.acquisition = { ...fetched, path: undefined };
+          result.warnings = [...(result.warnings || []), ...(fetched.warnings || []), '已保存文献资料；尚未获得可读 PDF，可拖入文件继续关联。'];
+          return result;
+        }
+        throw new Error(fetched.warnings?.join('；') || '未找到可公开获取的报告或工作论文资料。');
+      }
+      if (!requestedType && fetched.metadata?.type === 'webpage') {
+        return await importWebpage(request, options, undefined, fetched.metadata, webCaptureWarnings(fetched.warnings));
+      }
       if(fetched.metadata?.title) {
-        const metadata={...bibliographicMetadata(fetched.metadata),acquisition:fetched.provenance};
+        const metadata={...bibliographicMetadata(fetched.metadata),acquisition:fetched.provenance,...overrides};
         const result=await core({action:'import',items:[metadata]},options);
         result.acquisition={...fetched,path:undefined};
         result.warnings=[...(result.warnings || []),...(fetched.warnings || []),'已保存文献资料；尚未获得可读 PDF，可拖入文件继续关联。'];
         return await enrichImportedPreprint(result, publicRecord, arxiv, options);
       }
+      if (request.url && !request.doi && !isDirectPDFURL(target)) {
+        try { return await importWebpage(request, options, requestedType, {}, webCaptureWarnings(fetched.warnings)); }
+        catch (webError) { /* Keep the original acquisition error. */ }
+      }
       throw new Error(fetched.warnings?.join('；') || '未找到可公开获取的 PDF。请拖入已有 PDF，或使用论文的直接下载链接。');
     } finally {await rm(directory,{recursive:true,force:true});}
   }
-  if (request.path && extname(String(request.path)).toLowerCase() === '.pdf') return importPDF(request.path,options,core);
+  if (request.path && extname(String(request.path)).toLowerCase() === '.pdf') {
+    if (isWebImportType(requestedType)) throw new Error('网页导入需要公开 URL，不能使用 PDF 文件路径。');
+    if (requestedType === 'dataset') throw new Error('数据集导入需要 DOI 或数据仓库 URL，不能使用 PDF 文件路径。');
+    return importPDF(request.path, options, core, {}, overrides);
+  }
   if (request.path && extname(String(request.path)).toLowerCase() === '.bib') {
     if ((await stat(request.path)).size > 16 * 1024 * 1024) throw new Error('BibTeX 文件超过 16 MB；请分批导入。');
     const items = await citationJob({ action:'parse', text:await readFile(request.path,'utf8') }, options);
-    return core({ action: 'import', items, offset:request.offset, limit:request.limit }, options);
+    const mapped = Object.keys(overrides).length ? items.map(item => ({ ...item, ...overrides })) : items;
+    return core({ action: 'import', items: mapped, offset:request.offset, limit:request.limit }, options);
+  }
+  if (Array.isArray(request.items) && Object.keys(overrides).length) {
+    return core({ ...request, items: request.items.map(item => item && typeof item === 'object' && !Array.isArray(item) ? { ...item, ...overrides } : item) }, options);
   }
   return core(request, options);
 }
@@ -865,6 +1024,16 @@ export async function dispatch(request, options = {}) {
     const bytes = Buffer.byteLength(JSON.stringify(safe), 'utf8');
     if (safe.action === 'web_clip_import' && bytes > 12 * 1024 * 1024) throw new Error('网页剪藏请求超过 12 MiB；请缩小页面内容后重试。');
     if (safe.action === 'web_clip_get' && bytes > 64 * 1024) throw new Error('网页剪藏读取请求过大。');
+    if (safe.action === 'web_clip_import') {
+      const nested = safe.clip && typeof safe.clip === 'object' && !Array.isArray(safe.clip);
+      const raw = nested ? safe.clip : safe;
+      const hasBody = ['html', 'text', 'markdown', 'selection'].some(key => typeof raw[key] === 'string' && raw[key].trim());
+      if (!hasBody && typeof raw.url === 'string' && raw.url.trim()) {
+        const page = await fetchPublicWebpage(raw.url, { ...(options.fetchOptions || {}), signal: options.signal });
+        const next = { ...raw, html: page.html, canonical_url: raw.canonical_url || page.url, source: raw.source || { kind: 'headless' } };
+        if (nested) safe.clip = next; else Object.assign(safe, next);
+      }
+    }
     return core(safe, options);
   }
   if (libraryActions.has(safe.action) || safe.action === 'dataset_cite') {

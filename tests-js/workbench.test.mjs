@@ -468,16 +468,18 @@ test('source markers and manual classification use bibliographic fields, and spl
 test('file format and citation type have independent columns and only the selected record starts a DOI lookup', async () => {
   const paper={...original(),type:'paper-conference',DOI:'',pdf:true};
   const dataset={id:'ds-synthetic',title:'Synthetic data',resource_kind:'dataset',storage_formats:['csv','jsonl']};
+  const webpage={id:'web-synthetic',title:'Synthetic news page',type:'webpage',pdf:false,web_clips:[{id:'wc-synthetic',files:{markdown:'content.md',html:'snapshot.html'}}]};
   const f=environment({active:paper,panelHost:{enableAutomaticDoi:()=>true},respond:async action=>{
     assert.equal(action,'catalog_doi_lookup');return {status:'not-found'};
   }});
-  f.state.items.push(dataset);f.workbench.setTable(true);
+  f.state.items.push(dataset,webpage);f.workbench.setTable(true);
   await flush();
   const grid=f.element('catalog-table');
   assert.deepEqual(grid.querySelectorAll('th').slice(-2).map(n=>n.textContent),['文献类型','文件格式']);
   const rows=grid.querySelectorAll('tr').slice(1);
   assert.deepEqual(rows[0].children.slice(-2).map(n=>n.children[0].textContent),['会议论文','PDF']);
   assert.deepEqual(rows[1].children.slice(-2).map(n=>n.children[0].textContent),['数据集','CSV / JSONL']);
+  assert.deepEqual(rows[2].children.slice(-2).map(n=>n.children[0].textContent),['网页','网页快照']);
   assert.deepEqual(f.requests,[{action:'catalog_doi_lookup',id:paper.id,manual:false}]);
 });
 

@@ -44,6 +44,20 @@ The standalone interface supports local library work. The integrated paper conve
 - `library_import` is a write tool. With the default `requireToolApproval:true`, the host approval flow still applies; if the host automatically rejects approval (for example in a never-ask mode), the call fails and must not be reported as imported. An alternative is `paper-library --library <library> < request.json` (or `node src/cli.mjs --library <library> < request.json` from a checkout), using the same request body with `{"action":"import","path":"...","limit":100,"offset":0}`, or an explicit deployment decision to change `requireToolApproval`.
 - See the [import operation](api.md) and [paper-library-fetch](../skills/paper-library-fetch/SKILL.md).
 
+### Webpages, reports, datasets and working papers
+
+`import` routes public resources by type instead of treating every URL or PDF as a journal article:
+
+- **News, blogs and announcements.** `{"action":"import","url":"https://example.org/news/story","type":"webpage"}`. Without an explicit type, a public HTML page with no `citation_*` academic metadata and no PDF is also saved as a `webpage`. The server stores a sanitized HTML snapshot, derived Markdown, source URL and web metadata; no PDF is normal, and the same URL deduplicates. Login-only, paywalled or non-HTML sources fail explicitly without bypassing access controls.
+- **Reports and white papers.** Pass `"type":"report"` for a report PDF or report page. A report page without a PDF keeps its HTML/Markdown snapshot; missing authors and dates stay absent.
+- **Datasets.** A DataCite dataset DOI or a repository page with Schema.org `Dataset` JSON-LD routes to the dataset catalog with its DOI, version, creators, publisher, date and abstract; link it to a paper with `dataset_link_put`. Use explicit release records when a concrete family/release relationship is known.
+- **Under-review and working papers.** An OpenReview forum URL (or an explicit `type:'working-paper'`) creates a metadata-only article with `genre:'Preprint'`, `review_status`, `archive:'OpenReview'`, `archive_location`, `source_id`, available `venue`/`venue_id` and `submitted_at`, plus a `publication_versions` source record. Anonymous authors are omitted and unknown venues are not inferred; re-importing the forum after acceptance updates the same record. If the public OpenReview API/page requires a challenge or login, or is unavailable, the source URL is still registered with a transparent placeholder title, caller-supplied status or `unknown`, a warning, and no guessed authors or venue; no verification bypass is attempted. Add a formal version through `update` (`publication_versions`) or associate the formal paper with `library_link`.
+- **Type filter.** The catalog table and `resource_list`/`catalog_resource_list` accept `type`: `webpage` (also `news`, `blog`, `website`), `report`, `dataset`, `preprint`, `working-paper`, or an exact CSL type. The catalog toolbar exposes the same filter as **Resource type**.
+
+Entries with a saved webpage/report snapshot but no PDF are marked **网页快照** (webpage snapshot) in the catalog and reader, rather than presented as a missing full text awaiting a PDF. A PDF can still be attached later.
+
+All of these paths work through the CLI without DSH or the Chrome extension; pass `--library` explicitly. Only public HTTP(S) pages and APIs are read: no browser cookies, login/paywall bypass or automatic model analysis of webpages/datasets.
+
 ## Collect, organize, and cite
 
 - Import PDFs, public paper URLs, DOI and arXiv links, or metadata in JSON, RIS, and BibTeX. Zotero exports can be imported without turning the plugin into a Zotero extension.

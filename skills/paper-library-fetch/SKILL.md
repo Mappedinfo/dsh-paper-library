@@ -1,6 +1,6 @@
 ---
 name: paper-library-fetch
-description: "将已确定论文的 DOI、arXiv 或公开链接下载到 Paper Library，校验 PDF、解析资料并自动重命名；也可导入本地 PDF。"
+description: "将已确定论文的 DOI、arXiv 或公开链接下载到 Paper Library，校验 PDF、解析资料并自动重命名；也可导入本地 PDF、网页/新闻、报告、DataCite 数据集和 OpenReview 工作论文。"
 ---
 
 # 论文获取与入库
@@ -20,9 +20,17 @@ description: "将已确定论文的 DOI、arXiv 或公开链接下载到 Paper L
 
 导入工具负责公开链接解析、流式下载、PDF 可读性校验、最多前三页的本地资料提取、经题名匹配的 DOI 资料补全，以及管理副本命名。格式是 `作者-年份-标题--稳定标识.pdf`；缺失作者或年份保留明确占位，原件不改动。题名匹配失败、扫描件或识别不完整时使用 `parse.needs_review` 和 warnings 表示待核验，不能编造缺失信息。
 
+## 按类型导入其他资料
+
+- **网页、新闻、博客**：`{"url":"公开页面 URL","type":"webpage"}`。也接受 `news`、`blog`、`website` 等别名；没有 `citation_*` 学术题录且没有 PDF 的公开 HTML 页面也会自动归为 `webpage`。保存 URL、Markdown 正文和清理后的 HTML 快照；`pdf:false` 是正常状态，不是导入失败。重复 URL 会去重。
+- **报告、白皮书**：对报告页面或报告 PDF 传 `"type":"report"`，例如 `{"path":"本地报告.pdf","type":"report"}`。没有 PDF 的报告页面会保存 HTML/Markdown 快照；缺失作者、日期或会议时保持为空。
+- **数据集**：直接导入 DataCite 数据集 DOI 或带 `Dataset` JSON-LD 的数据仓库 URL，例如 `{"doi":"10.48577/jpl.gimjn1"}`。结果进入数据集目录（`resource_kind:"dataset"`），保留 DOI、版本、作者、发布者、日期和摘要；需要与论文关联时使用 `library_dataset` 的 `link_put`（或在 API 中调用 `dataset_link_put`）。
+- **审稿中投稿/工作论文**：OpenReview `https://openreview.net/forum?id=…` 或显式 `"type":"working-paper"` / `"preprint"` 会生成 metadata-only 工作论文，保存 `review_status`（如 `under-review`）、`archive_location`、`source_id`、可得的 `venue`、`submitted_at` 与 `publication_versions`。匿名作者和未知会议不会被编造。若 OpenReview 触发验证码/登录或 API 不可用，仍按来源 URL 先登记占位题名的 metadata-only 记录（状态由调用方提供或 `unknown`，并带警告，不绕过验证）；已知标题、venue、review_status 可显式传入。再次导入同一 OpenReview 论坛会更新状态，不会新建重复记录；有正式版本时用 `update` 补充 `publication_versions` 或用 `library_link` 建立关联。
+- **筛选**：查到结果后用 `library_resources`（`resource_list`）的 `type` 过滤：`webpage`、`report`、`dataset`、`preprint`、`working-paper`，其他值按精确 CSL 类型筛选。
+
 ## 判断实际结果
 
-1. 检查返回的 `items`、`warnings` 和 `acquisition`。只有 `item.pdf === true` 才有已保存的管理 PDF；`metadata_only` 表示只获得了文献资料，不能说“论文已下载”。
+1. 检查返回的 `items`、`warnings`、`acquisition` 与 `item.type`。只有 `item.pdf === true` 才有已保存的管理 PDF；`metadata_only` 表示只获得了文献资料，不能说“论文已下载”。`webpage` 的 HTML/Markdown 快照在 `web_clips` 中，本身不需要 PDF；报告没有 PDF 时则应有 `web_clips` 快照，工作论文可以是 metadata-only。
 2. 需要核对信息时用 `library_get` 读取条目；`pdf_filename` 是实际管理文件名，`parse` 说明解析来源与待核验状态。用阅读面板或 `library_annotations` 查看已有批注。
 3. 没有 PDF 时报告具体原因。可使用用户已有、合法获得的 PDF 继续导入；不能把摘要、网页、登录页或 HTML 错误页当作论文 PDF。
 4. 用户要求引用时用 `library_cite` 输出 APA 或 BibLaTeX；不手写 DOI、作者或引用键。用户要求批注反馈时使用 `library_feedback`，默认继承当前 Harness 模型。

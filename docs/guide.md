@@ -284,6 +284,20 @@ PDF 工具栏的「文内搜索」可点击展开或收起，⌘/Ctrl + F 直接
 - `library_import` 是写工具，默认 `requireToolApproval:true` 仍通过 DSH 的审批流程。如果宿主在 never-ask／自动拒绝模式下没有完成审批，代理会收到拒绝，不能把这次调用当作成功。可改用 `paper-library --library <资料库> < request.json`（源码检出版本为 `node src/cli.mjs --library <资料库> < request.json`），请求体与工具参数相同，包含 `{"action":"import","path":"...","limit":100,"offset":0}`；或在确认信任该工作流后由部署方调整 `requireToolApproval`。
 - 返回字段与目录限制见 [操作接口 · import](api.md)，技能说明见 [paper-library-fetch](../skills/paper-library-fetch/SKILL.md)。
 
+### 网页、报告、数据集与工作论文
+
+`import` 会按类型把不同的公开资料放进合适的目录，不再把所有 URL/PDF 都当作期刊论文：
+
+- **新闻、博客和机构公告**：`{"action":"import","url":"https://example.org/news/story","type":"webpage"}`。不写 `type` 时，没有 `citation_*` 学术题录且没有 PDF 的公开 HTML 页面也会自动保存为 `webpage`。服务端保存清理后的 HTML 快照、提取出的 Markdown 正文与来源 URL；没有 PDF 不视为错误，重复 URL 会去重。页面需要登录、付费或不是 HTML 时会明确失败，不绕过访问限制。
+- **报告和白皮书**：对报告 PDF 或报告网页传 `"type":"report"`，例如 `{"action":"import","path":"D:\\reports\\annual.pdf","type":"report"}`。报告网页没有 PDF 时会同时保存 HTML/Markdown 快照；作者、日期或会议缺失时保持为空。
+- **数据集**：DataCite 数据集 DOI（如 `{"action":"import","doi":"10.48577/jpl.gimjn1"}`）或带 Schema.org `Dataset` JSON-LD 的数据仓库页面会进入数据集目录，保留 DOI、版本、作者、发布者、日期与摘要；可用 `dataset_link_put` 与论文建立关系。`resource_list` 的 `kind:'dataset'` 可查询，具体版本族/子版本仍按数据集目录的显式 release 规则处理。
+- **审稿中投稿和工作论文**：OpenReview 论坛 URL（`https://openreview.net/forum?id=…`）或显式 `type:'working-paper'` 会保存为 metadata-only 工作论文：类型为文章、`genre:'Preprint'`，并记录 `review_status`、`archive:'OpenReview'`、`archive_location`、`source_id`、可获得的 `venue`/`venue_id` 与 `submitted_at`，同时在 `publication_versions` 保存公开来源记录。匿名作者不会被编造，未知会议也不会猜测；同一论坛后来出现接收/发表状态时会更新原记录。若 OpenReview API 或页面要求验证码、登录或暂不可用，仍会按来源 URL 先登记 metadata-only 记录：标题使用可识别的占位标题，状态由调用方提供或为 `unknown`，同时返回警告，不绕过验证，也不猜测作者/会议；可显式传 `review_status`、`venue`、`title` 补充已知信息。正式版本可用 `update` 补充 `publication_versions`，或用 `library_link` 与正式论文建立关联。
+- **类型筛选**：资料表和 `resource_list`/`catalog_resource_list` 支持 `type`。网页、新闻、博客对应 `webpage`（也接受 `news`、`blog`、`website`），报告对应 `report`，数据集对应 `dataset`，预印本/OpenReview 对应 `preprint`，工作论文/审稿中对应 `working-paper`；其他值按精确 CSL 类型筛选。资料表工具栏的「资料类型」下拉框使用同一筛选。
+
+已保存网页/报告快照但暂无 PDF 的条目会在资料表和阅读页标记为「网页快照」，不会显示成待关联 PDF 的缺全文记录；之后仍可补充 PDF。
+
+上述入口也可以直接用 CLI 执行（不依赖 DSH 或 Chrome 扩展），`--library` 总是显式指定资料库。它们只抓取公开可访问的 HTTP(S) 页面/API；不读取浏览器 cookie、不绕过登录或付费墙，也不为网页和数据集自动启动模型分析。
+
 ## 整库备份、恢复与迁移
 
 只复制 `pdfs/` 会保留 PDF 与单篇内嵌题录，但会丢失目录数据库、引用快照／请求绑定和 Paper Library state。完整备份、恢复命令、manifest 校验、自动重绑定以及 DSH 原生会话的限制见 [整库备份、恢复与跨路径迁移](library-backup.md)。常用命令：
@@ -449,7 +463,7 @@ AI 按连续阅读方式回应释义、复述、追问、批判或联想，区�
 
 数据集、版本、关联、固定来源和结构化草稿位于资料库 SQLite；笔记正文在 `knowledge/notes/*.md`，草稿和生成请求记录使用 DSH-home 文件存储。支持 CAS 冲突提示、显式核对和中断后的笔记恢复。浏览器缓存不承担持久化。
 
-导出范围有明确区别：APA／BibLaTeX／CSL JSON 是**引用元数据**；CSL JSON 还保留数据集与版本的身份映射。「导出知识记录」包含当前范围的已审核图、笔记及它们引用的来源。「RKOS」是带映射和损失报告的兼容子集；原版不支持的数据集原生来源仍保留在知识 JSON 中。以上均不等同于包含原始文件、全部草稿与会话的整库备份；完整备份使用[整库备份、恢复与跨路径迁移](library-backup.md)。详见[实施与存储约定](library-datasets-knowledge-design.md)和[验证记录](validation.md)。
+导出范围有明确区别：APA／BibLaTeX／CSL JSON 是**引用元数据**；CSL JSON 还保留数据集与版本的身份映射，引用导出也保留网页、报告、预印本/工作论文等 CSL 类型及数据集类型。「导出知识记录」包含当前范围的已审核图、笔记及它们引用的来源。「RKOS」是带映射和损失报告的兼容子集；原版不支持的数据集原生来源仍保留在知识 JSON 中。以上均不等同于包含原始文件、全部草稿与会话的整库备份；完整备份使用[整库备份、恢复与跨路径迁移](library-backup.md)。详见[实施与存储约定](library-datasets-knowledge-design.md)和[验证记录](validation.md)。
 
 ## 文献工作台
 

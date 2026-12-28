@@ -67,6 +67,10 @@ export async function catalogResources(input, { resourceList, slidesList }) {
   const kind = input.kind ?? 'all', query = input.query ?? '', archived = input.archived ?? false;
   const sort = input.sort || 'modified', order = input.order || (dateSorts.has(sort) || ['modified', 'created', 'year', 'citations'].includes(sort) ? 'desc' : 'asc');
   const offset = input.offset ?? 0, limit = input.limit ?? 40;
+  const requestedType = input.type === undefined ? undefined : input.type;
+  if (requestedType !== undefined && (typeof requestedType !== 'string' || !requestedType.trim() || requestedType.length > 80)) throw new Error('类型筛选必须是 80 字以内的文本。');
+  const type = requestedType?.trim().toLowerCase();
+  const slidesAllowed = !type || ['presentation', 'slides', 'slide'].includes(type);
   if (!['all', 'paper', 'dataset', 'slides'].includes(kind)) throw new Error('不支持的目录类型。');
   if (typeof query !== 'string' || query.length > 500) throw new Error('检索词必须是 500 字以内的文本。');
   if (typeof archived !== 'boolean' || !sorts.has(sort) || !['asc', 'desc'].includes(order)) throw new Error('目录筛选或排序无效。');
@@ -76,7 +80,7 @@ export async function catalogResources(input, { resourceList, slidesList }) {
   // Slides do not belong to reading projects or the paper/dataset recycle bin.
   // Avoid touching their metadata entirely when they cannot occur in the result.
   const paperScope = input.favorite === true || Boolean(input.tag?.trim());
-  if (kind === 'slides' && (archived || input.project || paperScope)) {
+  if (kind === 'slides' && (archived || input.project || paperScope || !slidesAllowed)) {
     return { items: [], total: 0, offset, limit, truncated: false, next_offset: null, kind, archived, counts: {}, sort, order, search_mode: 'slides-title' };
   }
   if (kind === 'paper' || kind === 'dataset' || archived || input.project || paperScope) {
@@ -89,7 +93,7 @@ export async function catalogResources(input, { resourceList, slidesList }) {
     if (error instanceof Error) error.message = `无法读取完整演示文稿目录：${error.message} 可切换“文献”或“数据集”类型继续使用。`;
     throw error;
   }
-  const allSlides = catalog.projects.map(slideResource);
+  const allSlides = (slidesAllowed ? catalog.projects : []).map(slideResource);
   const needle = query.trim().toLowerCase();
   const matching = archived || input.project ? [] : allSlides.filter(item => !needle || item.title.toLowerCase().includes(needle));
   const slideCount = { total: allSlides.length, active: allSlides.length, archived: 0 };

@@ -74,6 +74,27 @@ def test_import_clip_parses_metadata_persists_files_and_registers_knowledge(tmp_
         library.close()
 
 
+def test_headless_html_only_clip_derives_markdown_and_records_its_source(tmp_path):
+    library = Library(tmp_path / "library")
+    try:
+        html = "<html><body><nav>Navigation</nav><article><h1>Headline</h1><p>Body text.</p></article></body></html>"
+        result = web_clips.import_clip(library, {
+            "url": "https://news.example/story", "html": html, "mode": "page",
+            "metadata": {"type": "webpage", "title": "Headline"},
+            "source": {"kind": "headless"},
+        })
+        item = result["item"]
+        assert item["type"] == "webpage"
+        assert item["pdf"] is False
+        stored = web_clips.get_clip(library, {"clip_id": result["clip_id"]})
+        assert stored["source"] == {"kind": "headless"}
+        assert stored["markdown"].startswith("# Headline\n\nBody text.")
+        assert "Navigation" not in stored["markdown"]
+        assert stored["text"] == stored["markdown"]
+    finally:
+        library.close()
+
+
 def test_clipping_same_page_again_appends_without_overwriting_catalog_edits(tmp_path):
     library = Library(tmp_path / "library")
     try:

@@ -4,7 +4,7 @@
 const $ = (id) => document.getElementById(id);
 const catalogPageSizes = new Set([20, 40, 60, 100, 200]);
 const state = {
-  items: [], total: 0, libraryCount: 0, offset: 0, limit: 40, query: '', sort: 'modified', order: 'desc', archived: false, kind: 'all', favorite: false, tag: '', pendingImports: [], importQueue: false, active: null, tab: 'reader',
+  items: [], total: 0, libraryCount: 0, offset: 0, limit: 40, query: '', sort: 'modified', order: 'desc', archived: false, kind: 'all', type: '', favorite: false, tag: '', pendingImports: [], importQueue: false, active: null, tab: 'reader',
   page: 1, pageCount: 0, pageData: null, selection: null, annotations: [], noteOffset: 0, annotationOrder: 'position',
   models: [], harnessContext: null, modelTicket: 0, library: '', project: '', listTicket: 0, itemTicket: 0, pageTicket: 0, metadataDraft: null, openedId: null,
   pageWanted: null, pageRunning: false, pagePromise: null, annotationDraft: null, aiBusy: false,
@@ -140,7 +140,7 @@ async function loadList() {
   errorAt('library-error', null);
   if (!state.items.length) $('paper-list').replaceChildren(el('div', 'loading', '正在检索文献…'));
   try {
-    const result = await api('catalog_resource_list', { kind: state.kind, query: state.query, limit: state.limit, offset: state.offset, sort: state.sort, order: state.order, archived: state.archived, favorite: state.favorite, tag: state.tag, ...(state.project ? { project: state.project } : {}) });
+    const result = await api('catalog_resource_list', { kind: state.kind, query: state.query, limit: state.limit, offset: state.offset, sort: state.sort, order: state.order, archived: state.archived, favorite: state.favorite, tag: state.tag, ...(state.project ? { project: state.project } : {}), ...(state.type ? { type: state.type } : {}) });
     if (ticket !== state.listTicket) return;
     // Removing a star/tag can empty the last filtered page; return to the last
     // existing page rather than showing an impossible range such as 41–40.
@@ -157,7 +157,7 @@ async function loadList() {
   }
 }
 function pendingImportsVisible() {
-  return state.offset === 0 && !state.query && !state.archived && !state.project && !state.favorite && !state.tag && state.kind === 'all';
+  return state.offset === 0 && !state.query && !state.archived && !state.project && !state.favorite && !state.tag && !state.type && state.kind === 'all';
 }
 function pendingImportLabel(job) {
   if (job.status === 'completing') return '正在更新文献列表…';
@@ -271,6 +271,7 @@ function renderList() {
     if (item.resource_kind === 'slides') footer.append(el('span', 'chip', '演示文稿'));
     if (pendingPdf) footer.append(el('span', 'pdf-chip pending-import-chip', 'PDF 导入中…'));
     else if (item.pdf) footer.append(el('span', 'pdf-chip', 'PDF'));
+    else if (item.web_clips?.length) footer.append(el('span', 'pdf-chip', '网页快照'));
     if (item.journal_rankings?.length) footer.append(el('span', 'chip', window.PaperWorkbench?.ranking(item)));
     if (item.citekey) footer.append(el('span', 'card-key', item.citekey));
     if(item.resource_kind==='dataset')for (const tag of tags(item).slice(0, 3)) footer.append(el('span', 'chip', tag));
@@ -281,7 +282,7 @@ function renderList() {
   if (!state.items.length && !pendingCardNodes.length) fragment.append(emptyState('没有匹配的条目', state.project && state.kind==='slides' ? '演示文稿不属于阅读项目；切回全部条目查看。' : state.query ? '试试更短的检索词。' : '导入文献或数据集，或新建演示文稿。'));
   $('paper-list').replaceChildren(fragment);
   $('search-summary').textContent = state.query || state.favorite || state.tag ? `筛选结果 · ${state.total}` : '全部条目';
-  if (!state.query && !state.archived && !state.project && !state.favorite && !state.tag && state.kind === 'all') { $('item-count').textContent = state.total; state.libraryCount = state.total; }
+  if (!state.query && !state.archived && !state.project && !state.favorite && !state.tag && !state.type && state.kind === 'all') { $('item-count').textContent = state.total; state.libraryCount = state.total; }
   organizationUI?.sync();
   renderWelcome();
   if(typeof refreshBoardShelf==='function')void refreshBoardShelf();
@@ -396,6 +397,12 @@ async function openResource(item){
   $('download-pdf').hidden = !item.pdf; $('download-pdf').href = `./pdf/${encodeURIComponent(item.id)}`;
   $('open-in-pane').hidden = window.parent === window;
   $('no-pdf').hidden = Boolean(item.pdf); $('reader-content').hidden = !item.pdf;
+  if (!item.pdf) {
+    const snapshot = Boolean(item.web_clips?.length), heading = $('no-pdf').querySelector('h3'), copy = $('no-pdf').querySelector('p'), attach = $('attach-open');
+    if (heading) heading.textContent = snapshot ? '网页快照已保存' : '添加 PDF，开始精读';
+    if (copy) copy.textContent = snapshot ? 'HTML 与 Markdown 正文保存在资料库中；无需 PDF，仍可作为知识来源、引用和关联。' : '文献资料已保存。关联本地 PDF 后，即可逐页阅读、批注与反馈。';
+    if (attach) attach.textContent = snapshot ? '补充 PDF' : '关联 PDF';
+  }
   workbenchUI?.header();
   readingShell?.sync();
   languageUI?.sync();

@@ -189,6 +189,16 @@ def normalize_research_metadata(item):
                                      for field, value in values.items() if value not in (None, "")}
     if "publication_versions" in item:
         item["publication_versions"] = publication_versions(item["publication_versions"])
+    if "review_status" in item:
+        value = bounded_text(item["review_status"], "review_status", 40, required=True)
+        if value not in {"under-review", "accepted", "published", "rejected", "withdrawn", "unknown"}:
+            raise ValueError("Unsupported review_status")
+        item["review_status"] = value
+    for field, limit in (("venue", 350), ("venue_id", 500), ("source_id", 500)):
+        if field in item:
+            item[field] = bounded_text(item[field], field, limit, required=True)
+    if "submitted_at" in item:
+        item["submitted_at"] = publication_date(item["submitted_at"], "submitted_at")
     if "journal_rankings" in item:
         rankings = item["journal_rankings"]
         if not isinstance(rankings, list) or len(rankings) > 30:

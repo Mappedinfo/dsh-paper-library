@@ -472,6 +472,11 @@ class Papers:
             existing = existing or key_record
         if not existing and item.get("archive_location") and str(item.get("archive") or "").strip().lower() == "arxiv":
             existing = self._find_arxiv(item["archive_location"])
+        if not existing and item.get("archive_location") and str(item.get("archive") or "").strip().lower() == "openreview":
+            existing = self.db.execute(
+                "SELECT id FROM papers WHERE lower(coalesce(json_extract(metadata,'$.archive'),''))='openreview' "
+                "AND json_extract(metadata,'$.archive_location')=?", (item["archive_location"],)
+            ).fetchone()
         if not existing and item.get("source_pdf_sha256"):
             existing = self.db.execute("SELECT id FROM papers WHERE json_extract(metadata,'$.source_pdf_sha256')=?", (item["source_pdf_sha256"],)).fetchone()
         if existing:

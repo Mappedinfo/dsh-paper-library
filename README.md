@@ -61,6 +61,7 @@ dsh plugin --profile web add @mappedinfo/dsh-paper-library
 | 工作 | 从这里开始 |
 | --- | --- |
 | 文献入库、检索、元数据与引用 | [文献库与阅读](https://mappedinfo.github.io/dsh-paper-library/docs/guide.html#文献库-阅读与批注) |
+| 网页、报告、数据集与审稿中投稿 | [按类型自动入库](https://mappedinfo.github.io/dsh-paper-library/docs/guide.html) |
 | 原生 PDF 批注、手写与批注提问 | [Pencil 与手写](https://mappedinfo.github.io/dsh-paper-library/docs/guide.html#pencil-文字标注与关联手写) · [批注样式](https://mappedinfo.github.io/dsh-paper-library/docs/pdf-annotation-variants.html) |
 | 论文对话、伴学与语言词条 | [论文对话](https://mappedinfo.github.io/dsh-paper-library/docs/guide.html#论文对话) · [实时伴学](https://mappedinfo.github.io/dsh-paper-library/docs/guide.html#实时伴学) |
 | 阅读项目、文献画板与研究流程 | [文献画板](https://mappedinfo.github.io/dsh-paper-library/docs/guide.html#文献画板) · [论文流程](https://mappedinfo.github.io/dsh-paper-library/docs/paper-flow.html) |

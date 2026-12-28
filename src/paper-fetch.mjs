@@ -533,9 +533,33 @@ function repositoryDataset(html) {
     const top = Array.isArray(item) ? item : Array.isArray(item?.['@graph']) ? item['@graph'] : [item]
     for (const record of top) {
       if (![record?.['@type']].flat().some(type => ['Dataset', 'https://schema.org/Dataset', 'http://schema.org/Dataset'].includes(type))) continue
-      const title = clean(record.name)
-      if (title) found.push({ title, version: clean(record.version),
-        access: record.isAccessibleForFree === true ? 'accessible' : record.isAccessibleForFree === false ? 'restricted' : 'unknown' })
+      const title = clean(record.name || record.headline)
+      if (!title) continue
+      const version = clean(record.version)
+      const people = record.creator ?? record.author
+      const author = (Array.isArray(people) ? people : people ? [people] : []).slice(0, 100).flatMap(person => {
+        if (typeof person === 'string') return clean(person) ? [{ literal: clean(person) }] : []
+        if (!person || typeof person !== 'object') return []
+        const family = clean(person.familyName), given = clean(person.givenName), name = clean(person.name)
+        if (name) return [{ literal: name }]
+        return family || given ? [{ ...(family ? { family } : {}), ...(given ? { given } : {}) }] : []
+      })
+      const publisher = typeof record.publisher === 'string' ? clean(record.publisher) : clean(record.publisher?.name)
+      const date = partialDate(record.datePublished)
+      let DOI
+      for (const value of [record.doi, record.identifier, record['@id'], record.url]) {
+        for (const candidate of Array.isArray(value) ? value : [value]) {
+          const raw = candidate && typeof candidate === 'object' ? candidate.value || candidate['@id'] || candidate.identifier : candidate
+          if (typeof raw !== 'string') continue
+          try { DOI = normalizeDOI(raw); if (DOI) break } catch { /* Not a DOI. */ }
+        }
+        if (DOI) break
+      }
+      found.push({
+        title, version, access: record.isAccessibleForFree === true ? 'accessible' : record.isAccessibleForFree === false ? 'restricted' : 'unknown',
+        ...(author.length ? { author } : {}), ...(publisher ? { publisher } : {}),
+        ...(date ? { issued: date } : {}), ...(DOI ? { DOI } : {}),
+      })
     }
   }
   return found.length === 1 ? found[0] : undefined
@@ -590,6 +614,11 @@ function attrs(tag) {
   return result
 }
 
+function documentTitle(html) {
+  const match = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)
+  return match ? clean(match[1]) : undefined
+}
+
 function landingMetadata(html, url, ctx) {
   const meta = new Map()
   const citationAuthors = []
@@ -611,9 +640,10 @@ function landingMetadata(html, url, ctx) {
   }
   const get = key => first(meta.get(key))
   const conference = get('citation_conference_title'), journal = get('citation_journal_title');
+  const academic = [...meta.keys()].some(key => key.startsWith('citation_')) || Boolean(conference || journal);
   const metadata = { type: conference ? 'paper-conference' : journal ? 'article-journal' : 'article', URL: url }
   if (conference) metadata['event-title'] = conferenceLabel(conference)
-  const title = get('citation_title') ?? get('dc.title') ?? get('og:title')
+  const title = get('citation_title') ?? get('dc.title') ?? get('og:title') ?? get('twitter:title') ?? documentTitle(html)
   if (title) metadata.title = clean(title)
   const abstract=get('citation_abstract')??get('dc.description.abstract')
   if(abstract)metadata.abstract=clean(abstract)
@@ -641,7 +671,21 @@ function landingMetadata(html, url, ctx) {
     if (attributes.href && (attributes.type?.toLowerCase() === 'application/pdf' || /\.pdf(?:$|[?#])/i.test(attributes.href))) candidates.push(attributes.href)
     if (candidates.length >= 12) break
   }
-  return { metadata: metadata.title || metadata.DOI ? metadata : undefined, candidates: candidates.slice(0, 12).flatMap(candidate => { try { return [new URL(candidate, url).href] } catch { return [] } }) }
+  const dataset = repositoryDataset(html)
+  if (dataset) {
+    metadata.type = 'dataset'
+    if (!metadata.title) metadata.title = dataset.title
+    if (dataset.version) metadata.version = dataset.version
+    if (dataset.DOI) metadata.DOI = dataset.DOI
+    if (dataset.author?.length) metadata.author = dataset.author
+    if (dataset.publisher) metadata.publisher = dataset.publisher
+    if (dataset.issued) metadata.issued = { 'date-parts': [dataset.issued.split('-').map(Number)] }
+  }
+  return {
+    metadata: metadata.title || metadata.DOI ? metadata : undefined,
+    candidates: candidates.slice(0, 12).flatMap(candidate => { try { return [new URL(candidate, url).href] } catch { return [] } }),
+    webpage: !academic && !dataset,
+  }
 }
 
 const identityText = value => clean(value).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -922,6 +966,13 @@ export async function resolveAndFetch(target, options = {}) {
   try { doi = normalizeDOI(target) } catch {}
   if (doi) {
     try { const result = await doiMetadata(doi, ctx); metadata = result.metadata; result.candidates.forEach(url => add(url)) } catch (error) { warn(ctx, error) }
+    if (!metadata) try {
+      const response = await requestPublic(`https://api.datacite.org/dois/${encodeURIComponent(doi)}`, ctx, 'metadata')
+      const record = JSON.parse(await readText(response)).data
+      const item = dataciteCSL(record)
+      if (item && item.DOI.toLowerCase() === doi.toLowerCase()) metadata = item
+    } catch (error) { warn(ctx, error) }
+    if (metadata?.type === 'dataset') return { status: 'metadata_only', metadata, provenance: ctx.provenance, warnings: [...new Set(ctx.warnings)] }
     add(`https://doi.org/${doi}`)
   } else {
     const id = arxivID(target)
@@ -932,6 +983,8 @@ export async function resolveAndFetch(target, options = {}) {
       add(`https://arxiv.org/abs/${version}`)
     } else add(target)
   }
+  const identifierMetadata = Boolean(metadata)
+  let webpageLanding = false
   await mkdir(options.directory, { recursive: true })
   for (let index = 0; index < queue.length && index < ctx.maxCandidates; index++) {
     if (ctx.signal.aborted || ctx.requests >= 16) break
@@ -942,6 +995,8 @@ export async function resolveAndFetch(target, options = {}) {
       if (result.path) return { status: 'downloaded', path: result.path, metadata, bytes: result.bytes, provenance: { ...ctx.provenance, source_url: response.url, validation: 'pdf_signature_only' }, warnings: ctx.warnings }
       const landing = landingMetadata(result.html, response.url, ctx)
       metadata = mergeMetadata(metadata, landing.metadata, ctx)
+      if (landing.webpage && !identifierMetadata) webpageLanding = true
+      if (metadata?.type === 'dataset') break
       if (candidate.depth < 2) landing.candidates.forEach(url => add(url, candidate.depth + 1))
       if (!landing.candidates.length) ctx.warnings.push('Landing page exposed no public PDF link; no login, cookies, or paywall bypass attempted')
     } catch (error) { warn(ctx, error) }
@@ -949,5 +1004,131 @@ export async function resolveAndFetch(target, options = {}) {
   ctx.options.signal?.throwIfAborted()
   if (ctx.signal.aborted) ctx.warnings.push('Public acquisition deadline reached')
   if (ctx.requests >= 16) ctx.warnings.push('Public request limit reached')
+  if (metadata && webpageLanding && metadata.type === 'article') metadata = { ...metadata, type: 'webpage' }
   return { status: metadata ? 'metadata_only' : 'unavailable', metadata, provenance: ctx.provenance, warnings: [...new Set(ctx.warnings)] }
+}
+
+/** Fetch one bounded public HTML page without following it as a paper PDF. */
+export async function fetchPublicWebpage(target, options = {}) {
+  if (typeof target !== 'string' || !target.trim() || target.length > 4096) throw new Error('Provide a public webpage URL')
+  const ctx = context(options, target.trim()), url = publicURL(target.trim())
+  if (isDirectPDFURL(url.href)) throw new Error('A direct PDF URL is not an HTML webpage')
+  const response = await requestPublic(url.href, ctx, 'landing-metadata')
+  if (!/\b(?:html|xhtml)\b/i.test(response.headers['content-type'] ?? '')) {
+    response.close?.()
+    throw new Error('The public URL did not return HTML')
+  }
+  const html = await readText(response, 4 * 1024 * 1024, true)
+  return { status: 'webpage', url: response.url, html, provenance: ctx.provenance, warnings: [...new Set(ctx.warnings)] }
+}
+
+/** Resolve dataset metadata from a DataCite/Crossref dataset DOI or a public repository page. */
+export async function resolveDatasetMetadata(target, options = {}) {
+  if (typeof target !== 'string' || !target.trim() || target.length > 4096) throw new Error('Provide a dataset DOI or public repository URL')
+  target = target.trim()
+  const ctx = context(options, target)
+  let doi
+  try { doi = normalizeDOI(target) } catch {}
+  if (doi) {
+    try {
+      const response = await requestPublic(`https://api.datacite.org/dois/${encodeURIComponent(doi)}`, ctx, 'metadata')
+      const record = JSON.parse(await readText(response)).data
+      const metadata = dataciteCSL(record)
+      if (metadata?.type === 'dataset' && metadata.DOI.toLowerCase() === doi.toLowerCase()) {
+        return { status: 'dataset', metadata, provenance: ctx.provenance, warnings: [...new Set(ctx.warnings)] }
+      }
+    } catch (error) { warn(ctx, error) }
+    try {
+      const fallback = await resolveMetadata(target, options)
+      if (fallback.metadata?.type === 'dataset') return { status: 'dataset', metadata: fallback.metadata, provenance: fallback.provenance, warnings: fallback.warnings }
+    } catch (error) { warn(ctx, error) }
+    throw new Error('DOI does not identify a public dataset')
+  }
+  const page = await fetchPublicWebpage(target, options)
+  const landing = landingMetadata(page.html, page.url, ctx)
+  if (!landing.metadata?.title) throw new Error('The public repository page exposed no dataset title')
+  landing.metadata.type = 'dataset'
+  landing.metadata.URL = page.url
+  return {
+    status: 'dataset', metadata: landing.metadata,
+    provenance: { ...ctx.provenance, requests: [...(ctx.provenance.requests ?? []), ...(page.provenance?.requests ?? [])] },
+    warnings: [...new Set([...ctx.warnings, ...(page.warnings ?? [])])],
+  }
+}
+
+export function openReviewId(value) {
+  if (typeof value !== 'string' || !value.trim()) return undefined
+  let url
+  try { url = new URL(value.trim()) } catch { return undefined }
+  if (!['openreview.net', 'www.openreview.net'].includes(url.hostname)) return undefined
+  if (!['/forum', '/pdf'].includes(url.pathname.replace(/\/$/, ''))) return undefined
+  const id = url.searchParams.get('id')
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(id) ? id : undefined
+}
+
+function openReviewValue(note, key) {
+  const value = note?.content?.[key]
+  return value && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, 'value') ? value.value : value
+}
+
+function openReviewAuthors(value) {
+  if (!Array.isArray(value)) return []
+  return value.slice(0, 300).flatMap(person => {
+    if (typeof person === 'string') {
+      const name = clean(person)
+      return name && !/^anonymous(?:\s+authors?)?$/i.test(name) ? [{ literal: name }] : []
+    }
+    if (!person || typeof person !== 'object') return []
+    const name = clean(person.fullname || person.name)
+    if (name && /^anonymous(?:\s+authors?)?$/i.test(name)) return []
+    if (person.family || person.given) return [{
+      ...(person.family ? { family: clean(person.familyName || person.family) } : {}),
+      ...(person.given ? { given: clean(person.givenName || person.given) } : {}),
+    }]
+    return name ? [{ literal: name }] : []
+  })
+}
+
+function openReviewStatus(venue, venueId) {
+  const text = `${venue || ''} ${venueId || ''}`.toLowerCase()
+  if (/withdraw/.test(text)) return 'withdrawn'
+  if (/reject/.test(text)) return 'rejected'
+  if (/under[\s_-]*review|submitted|submission/.test(text)) return 'under-review'
+  if (/accepted|published/.test(text)) return 'accepted'
+  return venue && venueId ? 'accepted' : 'unknown'
+}
+
+/** Resolve a public OpenReview forum as a metadata-only working paper/preprint. */
+export async function resolveOpenReview(target, options = {}) {
+  const id = openReviewId(target)
+  if (!id) throw new Error('Provide a public OpenReview forum URL')
+  const ctx = context(options, target), forumURL = `https://openreview.net/forum?id=${id}`
+  let note
+  for (const endpoint of [`https://api2.openreview.net/notes?forum=${encodeURIComponent(id)}`, `https://api2.openreview.net/notes?id=${encodeURIComponent(id)}`]) {
+    if (note) break
+    try {
+      const response = await requestPublic(endpoint, ctx, 'metadata', 7000)
+      const notes = JSON.parse(await readText(response, 2 * 1024 * 1024)).notes
+      if (Array.isArray(notes)) note = notes.find(entry => entry?.id === id && (!entry.forum || entry.forum === id))
+    } catch (error) { warn(ctx, error) }
+  }
+  if (!note) throw new Error('OpenReview returned no public submission metadata for this forum')
+  const title = clean(openReviewValue(note, 'title'))
+  if (!title) throw new Error('OpenReview submission has no public title')
+  const authors = openReviewAuthors(openReviewValue(note, 'authors'))
+  const venue = clean(openReviewValue(note, 'venue')), venueId = clean(openReviewValue(note, 'venueid'))
+  const status = openReviewStatus(venue, venueId)
+  const timestamp = [note.pdate, note.tcdate, note.cdate].map(Number).find(value => Number.isSafeInteger(value) && value > 0 && value <= Date.now())
+  const date = timestamp ? new Date(timestamp).toISOString().slice(0, 10) : undefined
+  const metadata = {
+    type: 'article', genre: 'Preprint', title, URL: forumURL, archive: 'OpenReview', archive_location: id,
+    source_id: `openreview:${id}`, review_status: status,
+    ...(authors.length ? { author: authors } : {}), ...(venue ? { venue } : {}), ...(venueId ? { venue_id: venueId } : {}),
+    ...(date ? { submitted_at: date } : {}),
+    publication_versions: [{
+      kind: 'preprint', status: 'posted', venue: 'OpenReview', source: 'OpenReview', url: forumURL,
+      ...(date ? { date, year: Number(date.slice(0, 4)) } : {}),
+    }],
+  }
+  return { status: 'working-paper', metadata, provenance: ctx.provenance, warnings: [...new Set(ctx.warnings)] }
 }

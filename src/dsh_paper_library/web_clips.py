@@ -43,7 +43,8 @@ META_KEYS = {
     "publisher-place", "volume", "issue", "page", "ISBN", "ISSN", "language", "edition",
     "number", "event-title", "event-place", "archive", "archive_location", "genre",
     "note", "keywords", "tags", "status", "section", "source", "title-short", "medium",
-    "dimensions", "version", "references",
+    "dimensions", "version", "references", "review_status", "venue", "venue_id", "source_id",
+    "submitted_at",
 }
 
 
@@ -199,6 +200,117 @@ def _sanitize_html(value):
     cleaned = re.sub(r"(?is)\son[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", "", cleaned)
     cleaned = re.sub(r"(?is)(href|src|xlink:href)\s*=\s*([\"'])\s*(?:javascript|vbscript|data:text/html):[^\"']*\2", r'\1="#"', cleaned)
     return cleaned
+
+
+class _MarkdownExtractor(HTMLParser):
+    """Small bounded HTML-to-Markdown projection for headless web captures."""
+
+    SKIP = {"script", "style", "noscript", "template", "svg", "head", "nav", "footer", "aside", "form", "button", "select", "textarea", "iframe", "object", "embed"}
+    HEADING = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
+    BLOCKS = {"p", "div", "section", "article", "main", "li", "blockquote", "tr", "td", "th", "dt", "dd", "figcaption"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.skip = 0
+        self.pre = 0
+        self.links = []
+
+    def _break(self, count=2):
+        while self.parts and self.parts[-1].endswith(" "):
+            self.parts[-1] = self.parts[-1].rstrip(" ")
+        tail = "".join(self.parts[-2:]) if self.parts else ""
+        existing = len(tail) - len(tail.rstrip("\n"))
+        if existing < count:
+            self.parts.append("\n" * (count - existing))
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if tag in self.SKIP:
+            self.skip += 1
+            return
+        if self.skip:
+            return
+        values = {key.lower(): (value or "") for key, value in attrs}
+        if tag in self.HEADING:
+            self._break(2)
+            self.parts.append("#" * self.HEADING[tag] + " ")
+        elif tag == "p":
+            self._break(2)
+        elif tag == "li":
+            self._break(1)
+            self.parts.append("- ")
+        elif tag == "blockquote":
+            self._break(2)
+            self.parts.append("> ")
+        elif tag == "pre":
+            self._break(2)
+            self.parts.append("```\n")
+            self.pre += 1
+        elif tag == "br":
+            self.parts.append("\n")
+        elif tag == "a":
+            href = values.get("href", "").strip()
+            self.links.append(href if href and len(href) <= 2000 and not re.match(r"(?i)\s*(?:javascript|vbscript|data:text/html):", href) else "")
+            self.parts.append("[")
+        elif tag == "img":
+            alt = re.sub(r"\s+", " ", values.get("alt", "")).strip()
+            if alt:
+                self.parts.append(f"![{alt}]")
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if tag in self.SKIP:
+            if self.skip:
+                self.skip -= 1
+            return
+        if self.skip:
+            return
+        if tag in self.HEADING or tag == "p" or tag == "blockquote":
+            self._break(2)
+        elif tag in self.BLOCKS:
+            self._break(1)
+        elif tag == "pre":
+            self.pre = max(0, self.pre - 1)
+            self.parts.append("\n```\n")
+            self._break(2)
+        elif tag == "a":
+            href = self.links.pop() if self.links else ""
+            self.parts.append(f"]({href})" if href else "]")
+
+    def handle_data(self, data):
+        if self.skip:
+            return
+        if self.pre:
+            self.parts.append(data)
+            return
+        text = re.sub(r"\s+", " ", data)
+        if text.strip() or (text and self.parts and not self.parts[-1].endswith(("\n", " "))):
+            self.parts.append(text)
+
+
+def _html_markdown(html):
+    """Extract a bounded Markdown-like body; raw HTML remains the full snapshot."""
+    if not html or not html.strip():
+        return ""
+    candidates = []
+    for tag in ("article", "main"):
+        candidates.extend((len(match.group(1)), match.group(1)) for match in re.finditer(fr"(?is)<{tag}\b[^>]*>([\s\S]*?)</{tag}\s*>", html))
+    if candidates:
+        body = max(candidates, key=lambda value: value[0])[1]
+    else:
+        match = re.search(r"(?is)<body\b[^>]*>([\s\S]*?)</body\s*>", html)
+        body = match.group(1) if match else html
+    parser = _MarkdownExtractor()
+    try:
+        parser.feed(body)
+        parser.close()
+    except Exception:
+        pass
+    text = "".join(parser.parts)
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
 
 
 def _first(meta, key):
@@ -406,6 +518,9 @@ def parse_html_metadata(html, url):
 def _normalize_metadata(raw, clip, html_meta):
     provided = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
     meta = {key: provided[key] for key in META_KEYS if provided.get(key) not in (None, "", [], {})}
+    for key, limit in (("type", 80), ("genre", 200), ("review_status", 40), ("venue", 350), ("venue_id", 500), ("source_id", 500)):
+        if raw.get(key) not in (None, "") and not meta.get(key):
+            meta[key] = _text(raw[key], key, max_chars=limit)
     title = _text(raw.get("title") or clip.get("title") or html_meta.get("title") or provided.get("title") or "Untitled", "title", max_chars=MAX_TITLE)
     meta["title"] = title
     url = clip["canonical_url"]
@@ -536,6 +651,10 @@ def import_clip(library, request):
             raise ValueError("Selection clip requires selected text")
         text = selection
         markdown = selection
+    if mode != "selection" and not (text.strip() or markdown.strip()) and html:
+        derived = _html_markdown(html)
+        if derived:
+            markdown = _content(derived, "markdown", MAX_MARKDOWN_BYTES)
     if not (text.strip() or markdown.strip() or selection.strip()):
         raise ValueError("Web clip requires text, markdown or selection")
     if not text.strip():
@@ -568,13 +687,17 @@ def import_clip(library, request):
         except FileExistsError:
             continue
     files = {"clip": f"clips/{clip_id}/clip.json", "markdown": f"clips/{clip_id}/content.md"}
+    source_value = raw.get("source")
+    source_kind = source_value.get("kind") if isinstance(source_value, dict) and isinstance(source_value.get("kind"), str) else "chrome-extension"
+    if source_kind not in {"chrome-extension", "headless", "cli", "agent"}:
+        source_kind = "chrome-extension"
     clip_record = {
         "schema": SCHEMA, "id": clip_id, "url": url, "canonical_url": canonical_url,
         "title": title, "authors": authors, "published": published, "modified": modified,
         "site_name": site_name, "excerpt": excerpt, "language": language, "mode": mode,
         "text": text, "markdown": markdown, "selection": selection, "blocks": blocks,
         "metadata": metadata, "captured_at": captured_at, "content_hash": content_hash,
-        "source": {"kind": "chrome-extension"},
+        "source": {"kind": source_kind},
         "files": {"markdown": "content.md", **({"html": "snapshot.html"} if html else {})},
     }
     _write_private(directory / "content.md", markdown)

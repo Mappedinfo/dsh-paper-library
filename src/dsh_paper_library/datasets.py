@@ -349,6 +349,29 @@ def list_resources(library, request):
         args.append(project)
     if kind != "all":
         where.append("kind=?"); args.append(kind)
+    requested_type = request.get("type")
+    type_key = None
+    if requested_type is not None:
+        if not isinstance(requested_type, str) or not requested_type.strip() or len(requested_type) > 80:
+            raise ValueError("type must be a non-empty filter of at most 80 characters")
+        type_key = requested_type.strip().lower()
+        if type_key in {"webpage", "website", "web", "news", "blog"}:
+            where.append("kind='paper' AND lower(coalesce(json_extract(metadata,'$.type'),'')) "
+                         "IN ('webpage','website','post-weblog','post','article-newspaper','article-magazine')")
+        elif type_key in {"working-paper", "working_paper", "working paper"}:
+            where.append("kind='paper' AND (json_extract(metadata,'$.review_status') IS NOT NULL "
+                         "OR lower(coalesce(json_extract(metadata,'$.genre'),'')) LIKE '%working paper%' "
+                         "OR lower(coalesce(json_extract(metadata,'$.type'),'')) IN ('manuscript','preprint'))")
+        elif type_key == "preprint":
+            where.append("kind='paper' AND (lower(coalesce(json_extract(metadata,'$.type'),'')) IN ('preprint','manuscript') "
+                         "OR (lower(coalesce(json_extract(metadata,'$.type'),''))='article' "
+                         "AND (lower(coalesce(json_extract(metadata,'$.genre'),''))='preprint' "
+                         "OR lower(coalesce(json_extract(metadata,'$.archive'),'')) IN ('arxiv','openreview'))))")
+        elif type_key == "dataset":
+            where.append("kind='dataset'")
+        else:
+            where.append("lower(coalesce(json_extract(metadata,'$.type'),''))=?")
+            args.append(type_key)
     from .paper_organization import filters as organization_filters
     extra, organization_args = organization_filters(request, "resources.id", "resources.metadata", "resources.kind")
     where.extend(extra)
@@ -385,8 +408,11 @@ def list_resources(library, request):
         items.append(item)
     counts = library.db.execute(prefix + "SELECT kind,count(*) AS total,sum(archived_at IS NULL) AS active FROM resources GROUP BY kind").fetchall()
     values = {row["kind"]: {"total": row["total"], "active": row["active"], "archived": row["total"] - row["active"]} for row in counts}
-    return {**_page(items, total, offset, limit), "kind": kind, "archived": archived, "counts": values,
-            "active_count": sum(row["active"] for row in values.values()), "archived_count": sum(row["archived"] for row in values.values()), "sort": sort, "order": order, "search_mode": "fts5-trigram" if len(query) >= 3 else "literal-short-query"}
+    result = {**_page(items, total, offset, limit), "kind": kind, "archived": archived, "counts": values,
+              "active_count": sum(row["active"] for row in values.values()), "archived_count": sum(row["archived"] for row in values.values()), "sort": sort, "order": order, "search_mode": "fts5-trigram" if len(query) >= 3 else "literal-short-query"}
+    if type_key is not None:
+        result["type"] = type_key
+    return result
 
 
 def _evidence(value):
