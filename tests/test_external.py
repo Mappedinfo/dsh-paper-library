@@ -1,4 +1,5 @@
 """Synced corpora are indexed by symlink: no copies, no writes to the source tree."""
+import errno
 import json
 import os
 import shutil
@@ -7,6 +8,7 @@ from pathlib import Path
 import pymupdf as fitz
 import pytest
 
+from dsh_paper_library import external
 from dsh_paper_library.core import Library, dispatch
 
 
@@ -228,6 +230,27 @@ def test_symlink_permission_denied_falls_back_to_a_library_side_copy_and_still_p
     assert staged.is_file() and not staged.is_symlink()
     assert request(tmp_path, "get", id=paper["id"])["external_source"]["promoted_path"] == promoted["external_source"]["promoted_path"]
     assert target.read_bytes() == original
+
+
+def test_uninspectable_owned_staged_entry_is_replaced_on_rescan(tmp_path, monkeypatch):
+    sources, base = corpus(tmp_path, {"Platform - 2024 - Link needs repair.pdf": "Readable source"})
+    request(tmp_path, "external_scan", sources=sources)
+    paper = request(tmp_path, "list", limit=10)["items"][0]
+    target = base / "Platform - 2024 - Link needs repair.pdf"
+    staged = tmp_path / "library" / "external" / "synced-academic" / target.name
+    original = external._staged_info
+
+    def unreadable(path):
+        if Path(path) == staged:
+            raise OSError(errno.EINVAL, "Invalid argument")
+        return original(path)
+
+    monkeypatch.setattr(external, "_staged_info", unreadable)
+    report = request(tmp_path, "external_scan", sources=sources)["sources"][0]
+    assert report["failures"] == []
+    assert report["staged"] in ({"symlink": 1, "hardlink": 0, "copy": 0}, {"symlink": 0, "hardlink": 0, "copy": 1})
+    assert staged.is_file() and staged.read_bytes() == target.read_bytes()
+    assert request(tmp_path, "page", id=paper["id"], page=1, scale=1)["page_count"] == 1
 
 
 @pytest.mark.parametrize("kind", ["copy", "hardlink"])

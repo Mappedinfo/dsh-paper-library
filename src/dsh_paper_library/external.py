@@ -207,7 +207,10 @@ def _staged_info(path):
 
 def staged_mode(path, target=None):
     """Return how a readable staged entry reaches its PDF, or None when unusable."""
-    info = _staged_info(path)
+    try:
+        info = _staged_info(path)
+    except OSError:
+        return None
     if info is None:
         return None
     try:
@@ -236,6 +239,8 @@ def require_staged(path):
     except FileNotFoundError:
         raise ValueError(MISSING_PDF) from None
     except OSError as error:
+        if error.errno == errno.EINVAL:
+            raise ValueError(UNREADABLE_PDF) from error
         raise ValueError(f"Synced PDF cannot be inspected: {error.strerror or error}") from error
     if stat_module.S_ISLNK(info.st_mode):
         try:
@@ -294,7 +299,18 @@ def _write_link(library, source_id, relative, target, *, owned=False):
     """
     link = staged_path(library, source_id, relative)
     link.parent.mkdir(parents=True, exist_ok=True)
-    info = _staged_info(link)
+    try:
+        info = _staged_info(link)
+    except OSError as error:
+        if not owned:
+            raise ValueError(f"Cannot inspect staged path: {link.name}") from error
+        try:
+            os.unlink(link)
+        except FileNotFoundError:
+            pass
+        except OSError as unlink_error:
+            raise ValueError(f"Cannot replace uninspectable staged path: {link.name}") from unlink_error
+        info = None
     if info is not None:
         if stat_module.S_ISLNK(info.st_mode):
             try:
@@ -333,7 +349,15 @@ def _write_link(library, source_id, relative, target, *, owned=False):
 
 def _drop_link(library, source_id, relative):
     link = staged_path(library, source_id, relative)
-    info = _staged_info(link)
+    try:
+        info = _staged_info(link)
+    except OSError:
+        if _record(library, source_id, relative) is not None:
+            try:
+                os.unlink(link)
+            except FileNotFoundError:
+                pass
+        return link
     if info is None:
         return link
     owned = _record(library, source_id, relative) is not None
