@@ -492,7 +492,7 @@ PDF 预览支持全篇连续滚动，当前位置与相邻页按需渲染；高�
 
 「问 DSH」默认可只读检索当前 LaTeX 项目中的其他章节、参考文献和 PDF 文字。齿轮「设置 → 本次检索」可为下一次提问或提案填写公开学术检索词；只有这些词会用于 Crossref 和 arXiv 请求。回复的「检索来源」区分项目行／页码、公开题录和摘要。用法见 [LaTeX 自审](latex-self-review.md)。
 
-数据同步服务（例如 [Vault Sync](https://github.com/mappedinfo/dsh-vault-sync)）同步来的 PDF 目录可以按**符号链接**纳入同一个访问地址：在插件设置里填同步服务配置文件路径，再写上选中哪些目录（或 `[{"select":"all"}]`），书库下会出现 `external/<source>/…` 的虚拟文件夹，几千个 PDF 不复制、不移动、不删除，扫描按大小/修改时间增量进行。第一次给其中一篇写批注时才复制进 `pdfs/`，同步目录始终只读。配置、扫描预算、重命名与文件消失的处理见**[外部文献源](external-sources.md)**。不配置时插件与从前完全一致，两个插件都可以独立安装。
+数据同步服务（例如 [Vault Sync](https://github.com/mappedinfo/dsh-vault-sync)）同步来的 PDF 目录可以按**只读地址**纳入同一个访问地址：在插件设置里填同步服务配置文件路径，再写上选中哪些目录（或 `[{"select":"all"}]`），书库下会出现 `external/<source>/…` 的虚拟文件夹，扫描按大小/修改时间增量进行。支持符号链接时使用链接；Windows 不能建链时自动降级为库内只读副本。第一次给其中一篇写批注时才复制进 `pdfs/`，同步目录始终只读，不移动或删除原文件。配置、扫描预算、Windows 降级、重命名与文件消失的处理见**[外部文献源](external-sources.md)**。不配置时插件与从前完全一致，两个插件都可以独立安装。
 
 带 PDF 的文献默认**阅读全文并自动整理**。通过 DSH 导入或关联 PDF 后，文献进入主机队列；选中尚无整理记录的论文也会排队。读取范围留空表示全部，也可填写 `1-5,8`。使用资料库设置中的全局模型构建有出处的图谱并提出基础资料建议，不向主对话发送消息。
 
@@ -600,7 +600,7 @@ Node `^22.19 || >=24`、Python `>=3.11`、`uv` 和已构建的本地 DeepSeek Ha
 
 原生 Windows、macOS 和 Linux 均为基础文献管理、PDF 批注和本地状态存储的维护目标。Windows 基础路径不要求 WSL；仓库提供 [Windows／Linux 原生回归](https://github.com/Mappedinfo/dsh-paper-library/actions/workflows/windows-compatibility.yml)，覆盖实际 CLI、中文路径、跨进程写锁、PDF 保存与恢复。该检查不代表完整桌面 GUI、Pencil 或 Windows TeX 工具链均已验收；LaTeX 编译仍需自行安装 `latexmk` 与 TeX 引擎。
 
-文件写入在各平台保留文件同步和同目录原子替换。POSIX 另同步目录；Windows 跳过普通文件 API 不支持的目录同步，因此不承诺相同的断电持久性。`0700`／`0600` 权限仅适用于 POSIX；Windows 沿用所在目录的文件系统 ACL。符号链接功能可能需要 Windows 开发者模式或相应权限。Windows 用户应使用 0.2.5 或之后版本；0.2.4 及更早 npm 包不包含这次修复。源码安装请运行 `uv sync --locked` 补齐依赖。
+文件写入在各平台保留文件同步和同目录原子替换。POSIX 另同步目录；Windows 跳过普通文件 API 不支持的目录同步，因此不承诺相同的断电持久性。`0700`／`0600` 权限仅适用于 POSIX；Windows 沿用所在目录的文件系统 ACL。符号链接功能可能需要 Windows 开发者模式或相应权限；外部同步 PDF 无建链权限时会自动降级为库内只读副本。跨系统移动 LaTeX 项目前，先在源平台用 `latex_portability` 列出 Windows 非法文件名/路径，再用 `latex_portable_copy` 生成保留论文标题并同步改写文本引用的可移植副本；跨路径迁移既有项目登记时使用 `latex_project_update` 的 `migrate:true` 保留自审与源码历史。Windows 用户应使用 0.2.5 或之后版本；0.2.4 及更早 npm 包不包含这次修复。源码安装请运行 `uv sync --locked` 补齐依赖。
 
 ```sh
 git clone https://github.com/mappedinfo/dsh-paper-library.git

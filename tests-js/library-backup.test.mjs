@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { dispatch } from '../src/bridge.mjs';
 import { createLocalStateStore } from '../src/local-state.mjs';
 import { createAnnotationSnapshotStore } from '../src/harness/annotation-snapshots.mjs';
-import { backupLibrary, restoreLibrary } from '../src/library-backup.mjs';
+import { backupLibrary, restoreLibrary, windowsPathIssues } from '../src/library-backup.mjs';
 
 const run = promisify(execFile);
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -150,4 +150,46 @@ test('CLI backup and restore commands round-trip a synthetic library', async t =
   const help = await run(process.execPath, [...cli, 'restore', '--help'], options);
   assert.match(help.stdout, /整库恢复/);
   assert.match(help.stdout, /--to/);
+});
+
+test('backup portability checks identify Windows-incompatible relative paths', () => {
+  assert.deepEqual(windowsPathIssues('library/latex-versions/v/sources/Forecasting?.pdf'), ['invalid-character']);
+  assert.deepEqual(windowsPathIssues('library/notes/a:b*.json'), ['invalid-character']);
+  assert.deepEqual(windowsPathIssues('library/CON.txt'), ['reserved-name']);
+  assert.deepEqual(windowsPathIssues('library/COM1'), ['reserved-name']);
+  assert.deepEqual(windowsPathIssues('library/CLOCK$'), ['reserved-name']);
+  assert.deepEqual(windowsPathIssues('library/Report.'), ['trailing-character']);
+  assert.deepEqual(windowsPathIssues('library/' + 'x'.repeat(256) + '.txt'), ['component-too-long']);
+  assert.deepEqual(windowsPathIssues('library/notes/ordinary.pdf'), []);
+});
+
+test('backup manifest marks POSIX-only LaTeX snapshot names without renaming them', { skip: process.platform === 'win32' }, async t => {
+  const f = await fixture(t);
+  const sources = join(f.library, 'latex-versions', 'lv-' + 'a'.repeat(32), 'sources');
+  await mkdir(sources, { recursive: true });
+  await writeFile(join(sources, 'Forecasting?.pdf'), 'synthetic snapshot file');
+  const result = await backupLibrary({ library: f.library, home: f.home, output: f.backup });
+  assert.equal(result.portability.nonportable_count, 1);
+  assert.deepEqual(result.portability.nonportable[0], {
+    path: 'latex-versions/lv-' + 'a'.repeat(32) + '/sources/Forecasting?.pdf',
+    reasons: ['invalid-character'],
+  });
+  assert.ok(result.warnings.some(warning => /Windows 不可移植/.test(warning)));
+  const manifest = JSON.parse(await readFile(join(f.backup, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.portability.nonportable_count, 1);
+  assert.equal(manifest.portability.truncated, false);
+});
+
+test('Windows restore rejects a manifest that declares nonportable paths before copying', { skip: process.platform !== 'win32' }, async t => {
+  const f = await fixture(t);
+  await backupLibrary({ library: f.library, home: f.home, output: f.backup });
+  const manifestPath = join(f.backup, 'manifest.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  manifest.portability = {
+    target_platform: 'windows', nonportable_count: 1, truncated: false,
+    nonportable: [{ path: 'latex-versions/lv-' + 'a'.repeat(32) + '/sources/Forecasting?.pdf', reasons: ['invalid-character'] }],
+  };
+  await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+  await assert.rejects(restoreLibrary({ backup: f.backup, library: f.target, home: f.home }), /Windows 不可移植路径/);
+  await assert.rejects(stat(f.target), error => error.code === 'ENOENT');
 });

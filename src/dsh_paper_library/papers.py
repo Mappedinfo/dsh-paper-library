@@ -354,12 +354,11 @@ class Papers:
             raise ValueError("Paper has no attached PDF")
         stored = Path(os.path.normpath(str(self.root / row[0])))
         if stored.is_relative_to(self.root / "external"):
-            # A synced paper is staged as a symlink to a file this library does not own.
-            # Resolving it would leave the library root, so the link itself is checked and
-            # every write goes through a managed promotion instead (see pdf_write.py).
-            if stored.is_symlink() and stored.is_file():
-                return stored
-            raise ValueError("Synced PDF is missing; restore it in the source directory, then rescan")
+            # A synced paper is staged by a symlink, ordinary library-side copy or
+            # hardlink. Resolving a symlink would leave the library root, so the
+            # staged entry itself is checked; every write promotes a managed copy.
+            from .external import require_staged
+            return require_staged(stored)
         path = stored.resolve()
         if not path.is_relative_to(self.root / "pdfs") or not path.is_file():
             raise ValueError("Managed PDF is missing or outside library")

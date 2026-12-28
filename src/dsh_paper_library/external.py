@@ -1,25 +1,28 @@
-"""Index PDF corpora that another tool syncs, by staging symlinks instead of copies.
+"""Index PDF corpora that another tool syncs, staging read-only library addresses.
 
 A synced corpus (for example the folders a backup/sync service keeps in step across
 machines) already contains the files. This module gives the library one address for
-them: every indexed PDF appears as a symlink under `<library>/external/<source>/…`,
-so the reader, the analysis pipeline and a file manager all open the same tree, and
-nothing is copied until the user actually annotates a paper.
+them under `<library>/external/<source>/…`. Normally that address is a symlink; when
+Windows cannot create native symlinks, a library-side copy is used instead. Existing
+ordinary files and hardlinks from a restored snapshot are accepted as staged entries.
+The read path never writes through either kind; the first write promotes a managed copy.
 
 Boundaries that keep this honest and cheap:
 
-- The library never writes through a staged link. The first write to an external
+- The library never writes through a staged address. The first write to an external
   paper copies it into `pdfs/` first, and only then edits the managed copy, so a
-  synced source directory is never modified.
+  synced source directory is never modified. A fallback copy duplicates bytes inside
+  the library but is still read-only from the catalog's perspective.
 - A scan is explicit and bounded: it reads directory entries and file stats, never
   PDF contents and never a hash of every file. Unchanged files are skipped from a
   size/mtime record, so a second scan of a large corpus is a walk plus lookups.
 - Disappeared files are flagged, not deleted: the catalog record, its annotations
-  and its graph survive, and the link is restored when the file comes back.
+  and its graph survive, and the staged address is restored when the file comes back.
 """
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -42,16 +45,22 @@ SOURCE_ID = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 SKIP_DIRECTORIES = {".git", ".svn", ".hg", ".obsidian", ".trash", ".Trash", ".stversions", ".research-cache", "node_modules", "__pycache__", ".venv", "site-packages"}
 STAGED_DIRECTORY = "external"
 SYNC_TAG = "外部同步"
+MISSING_PDF = "Synced PDF is missing; restore it in the source directory, then rescan"
+UNREADABLE_PDF = "Synced PDF is not a readable file; the staged entry may be a directory or a platform-specific link. Rescan or promote a managed copy"
+STAGED_MODES = ("symlink", "hardlink", "copy")
 INSTRUCTIONS = """# 外部文献源（由插件维护）
 
-这个目录里的条目全部是**符号链接**，指向另一个数据同步服务维护的 PDF 目录。
-插件不会复制、移动或修改这些 PDF；删掉这里的一个链接只影响本插件的索引，
-不会影响源目录里的原文件。
+这个目录里的条目是插件维护的**只读访问地址**。通常是指向另一个数据同步服务维护
+PDF 的符号链接；Windows 无法创建符号链接时，也可能是库内普通文件或硬链接。普通文件
+只复制 PDF 字节，不修改同步服务里的原文件。
+插件不会修改这里的 PDF；第一次写入前会先把 PDF 复制到 `pdfs/`。删掉这里的一个地址
+只影响本插件的索引，不会影响源目录里的原文件。
 
 - 源目录保持只读：第一次给某篇论文写批注时，插件才把该 PDF 复制到 `../pdfs/`，
-  之后所有写入都落在复制件上。
-- 备份／同步服务应当跳过这个目录：其中的链接不是独立文件，跟随链接会重复上传
-  几千个 PDF。常见的同步工具默认不跟随符号链接，因此这里通常不需要额外配置。
+  之后所有写入都落在受管副本上。硬链接虽然与源文件共享内容，也只在读取时使用，
+  写操作不会直接打开它。
+- 备份／同步服务应当跳过这个目录：其中的链接和降级副本不是源文件的独立备份，
+  跟随链接或上传普通副本会重复上传几千个 PDF。
 - 这个目录可以整个删除；下一次「扫描外部文献源」会重建它。
 
 本文件由插件自动生成，手工修改会在下次扫描时被覆盖。
@@ -189,34 +198,183 @@ def _known(library, source_id):
     return {row["relative"]: row for row in library.db.execute("SELECT * FROM external_files WHERE source=?", (source_id,)).fetchall()}
 
 
-def _write_link(library, source_id, relative, target):
-    """Create or refresh one staged symlink; never replaces an unexpected regular file."""
+def _staged_info(path):
+    try:
+        return os.lstat(path)
+    except FileNotFoundError:
+        return None
+
+
+def staged_mode(path, target=None):
+    """Return how a readable staged entry reaches its PDF, or None when unusable."""
+    info = _staged_info(path)
+    if info is None:
+        return None
+    try:
+        if stat_module.S_ISLNK(info.st_mode):
+            if target is not None and os.readlink(path) != str(target):
+                return None
+            return "symlink" if path.is_file() else None
+        if not stat_module.S_ISREG(info.st_mode) or not path.is_file():
+            return None
+        if target is not None:
+            try:
+                if os.path.samefile(path, target):
+                    return "hardlink"
+            except OSError:
+                pass
+            return "copy"
+        return "hardlink" if info.st_nlink > 1 else "copy"
+    except OSError:
+        return None
+
+
+def require_staged(path):
+    """Return a readable staged PDF without following ownership to a source write."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        raise ValueError(MISSING_PDF) from None
+    except OSError as error:
+        raise ValueError(f"Synced PDF cannot be inspected: {error.strerror or error}") from error
+    if stat_module.S_ISLNK(info.st_mode):
+        try:
+            readable = path.is_file()
+        except OSError:
+            readable = False
+        if not readable:
+            raise ValueError("Synced PDF is missing or its staged link target is unreadable; restore it in the source directory, then rescan")
+        return path
+    if stat_module.S_ISREG(info.st_mode):
+        try:
+            readable = path.is_file()
+        except OSError:
+            readable = False
+        if readable:
+            return path
+    raise ValueError(UNREADABLE_PDF)
+
+
+def _can_fallback_to_copy(error):
+    return error.errno in {errno.EPERM, errno.EACCES, errno.ENOSYS, errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", errno.ENOTSUP)} or getattr(error, "winerror", None) == 1314
+
+
+def _copy_stage(link, target, symlink_error):
+    """Materialize one readable library-side copy when native symlinks are unavailable."""
+    temporary = link.parent / (".stage-" + os.urandom(6).hex())
+    try:
+        try:
+            with open(target, "rb") as source_handle, open(temporary, "xb") as target_handle:
+                shutil.copyfileobj(source_handle, target_handle, 1024 * 1024)
+                target_handle.flush()
+                os.fsync(target_handle.fileno())
+            os.chmod(temporary, 0o600)
+            source_info = os.stat(target)
+            try:
+                os.utime(temporary, ns=(source_info.st_atime_ns, source_info.st_mtime_ns))
+            except OSError:
+                pass
+            os.replace(temporary, link)
+        except OSError as error:
+            raise ValueError(
+                f"Cannot stage synced PDF: symlink failed ({symlink_error.strerror or symlink_error}); "
+                f"materialized copy failed ({error.strerror or error})"
+            ) from error
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+    return "copy"
+
+
+def _write_link(library, source_id, relative, target, *, owned=False):
+    """Stage one PDF by symlink, or by a library-side copy when symlink is unavailable.
+
+    An existing regular file is only replaced when an external_files row already
+    owns this staged path. An unexpected file is never overwritten.
+    """
     link = staged_path(library, source_id, relative)
     link.parent.mkdir(parents=True, exist_ok=True)
-    if link.is_symlink():
-        if os.readlink(link) == str(target):
-            return link
-        os.unlink(link)
-    elif link.exists():
-        raise ValueError(f"staged path already holds a regular file: {link.name}")
+    info = _staged_info(link)
+    if info is not None:
+        if stat_module.S_ISLNK(info.st_mode):
+            try:
+                matches = link.is_file() and os.readlink(link) == str(target)
+            except OSError:
+                matches = False
+            if matches:
+                return "symlink"
+            os.unlink(link)
+        elif stat_module.S_ISREG(info.st_mode):
+            if not owned:
+                raise ValueError(f"staged path already holds a regular file: {link.name}")
+            try:
+                if link.is_file() and os.path.samefile(link, target):
+                    return "hardlink"
+            except OSError:
+                pass
+        else:
+            if not owned:
+                raise ValueError(f"staged path already holds an unexpected entry: {link.name}")
+            os.unlink(link)
     temporary = link.parent / (".link-" + os.urandom(6).hex())
     try:
-        os.symlink(str(target), temporary)
-        os.replace(temporary, link)
+        try:
+            os.symlink(str(target), temporary)
+            os.replace(temporary, link)
+            return "symlink"
+        except OSError as error:
+            if not _can_fallback_to_copy(error):
+                raise
+            return _copy_stage(link, target, error)
     finally:
-        if temporary.is_symlink():
-            temporary.unlink(missing_ok=True)
-    return link
+        if temporary.exists() or temporary.is_symlink():
+            temporary.unlink()
 
 
 def _drop_link(library, source_id, relative):
     link = staged_path(library, source_id, relative)
-    if link.is_symlink():
+    info = _staged_info(link)
+    if info is None:
+        return link
+    owned = _record(library, source_id, relative) is not None
+    if stat_module.S_ISLNK(info.st_mode) or (owned and stat_module.S_ISREG(info.st_mode)):
         os.unlink(link)
     return link
 
 
-def _item(source, relative, details, fields):
+def _staged_unchanged(link, target, details):
+    mode = staged_mode(link, target)
+    if not mode:
+        return False
+    if mode == "symlink":
+        return True
+    try:
+        info = link.stat()
+    except OSError:
+        return False
+    return info.st_size == details.st_size and (mode == "hardlink" or info.st_mtime_ns == details.st_mtime_ns)
+
+
+def _record_staged_mode(library, paper_id, mode):
+    """Persist how a migrated or fallback entry is staged without touching bibliographic data."""
+    if not paper_id:
+        return
+    with library.lock():
+        row = library.db.execute("SELECT metadata FROM papers WHERE id=?", (paper_id,)).fetchone()
+        if not row:
+            return
+        try:
+            value = json.loads(row["metadata"])
+        except (TypeError, ValueError):
+            return
+        external = value.get("external_source")
+        if not isinstance(external, dict) or external.get("staged_mode") == mode:
+            return
+        external["staged_mode"] = mode
+        library.db.execute("UPDATE papers SET metadata=?,modified=? WHERE id=?", (json.dumps(value, ensure_ascii=False), _now(), paper_id))
+
+
+def _item(source, relative, details, fields, staged_kind="symlink"):
     author = fields.get("author") or []
     item = {"title": fields.get("title") or Path(relative).stem, "citekey": "ext-" + source["id"] + "-" + _digest(relative), "type": "article", "tags": [SYNC_TAG]}
     if author:
@@ -245,6 +403,7 @@ def _item(source, relative, details, fields):
         "size": details.st_size,
         "mtime_ns": details.st_mtime_ns,
         "synced": True,
+        "staged_mode": staged_kind,
     }
     item["provenance"] = {"source": "external-index", "imported": _now()}
     return item
@@ -254,8 +413,8 @@ def _digest(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
 
 
-def _insert(library, source, relative, details, fields):
-    item = _item(source, relative, details, fields)
+def _insert(library, source, relative, details, fields, staged_kind="symlink"):
+    item = _item(source, relative, details, fields, staged_kind)
     paper_id = uuid.uuid4().hex
     stamp = _now()
     with library.lock():
@@ -266,7 +425,7 @@ def _insert(library, source, relative, details, fields):
     return paper_id
 
 
-def _update(library, paper_id, source, relative, details, fields):
+def _update(library, paper_id, source, relative, details, fields, staged_kind="symlink"):
     """Refresh filename-derived metadata without demoting an already promoted copy."""
     with library.lock():
         row = library.db.execute("SELECT pdf_path,metadata FROM papers WHERE id=?", (paper_id,)).fetchone()
@@ -276,12 +435,15 @@ def _update(library, paper_id, source, relative, details, fields):
         for key in ("title", "author", "issued"):
             if fields.get(key):
                 value[key] = fields[key]
-        external = _item(source, relative, details, fields)["external_source"]
+        external = _item(source, relative, details, fields, staged_kind)["external_source"]
         if is_external_path(library, row["pdf_path"]):
             value["external_source"] = external
             pdf_path = external["staged"]
         else:
-            external["promoted"] = external.get("promoted") or "managed-copy-kept"
+            previous = value.get("external_source") if isinstance(value.get("external_source"), dict) else {}
+            external["promoted"] = previous.get("promoted") or "managed-copy-kept"
+            if previous.get("promoted_path"):
+                external["promoted_path"] = previous["promoted_path"]
             value["external_source"] = external
             pdf_path = row["pdf_path"]
         parse = dict(value.get("parse") or {})
@@ -403,7 +565,7 @@ def _disappeared(known, found):
 
 def _scan_source(library, source, limit):
     known = _known(library, source["id"])
-    report = {"id": source["id"], "root": str(source["root"]), "exists": source["root"].is_dir(), "indexed": 0, "refreshed": 0, "renamed": 0, "skipped": 0, "missing": 0, "walked": 0, "failures": [], "truncated": False, "pending": 0}
+    report = {"id": source["id"], "root": str(source["root"]), "exists": source["root"].is_dir(), "indexed": 0, "refreshed": 0, "renamed": 0, "skipped": 0, "missing": 0, "walked": 0, "failures": [], "truncated": False, "pending": 0, "staged": {mode: 0 for mode in STAGED_MODES}}
     if not report["exists"]:
         report["failures"].append("source directory is not readable")
         return report
@@ -422,8 +584,12 @@ def _scan_source(library, source, limit):
         full, details = found[relative]
         row = known.get(relative)
         link = staged_path(library, source["id"], relative)
-        if row and not row["missing"] and row["size"] == details.st_size and row["mtime_ns"] == details.st_mtime_ns and link.is_symlink() and os.readlink(link) == str(full):
+        if row and not row["missing"] and row["size"] == details.st_size and row["mtime_ns"] == details.st_mtime_ns and _staged_unchanged(link, full, details):
+            mode = staged_mode(link, full)
+            report["staged"][mode] += 1
             report["skipped"] += 1
+            if mode in {"hardlink", "copy"}:
+                _record_staged_mode(library, row["paper_id"], mode)
             continue
         if budget <= 0:
             report["pending"] += 1
@@ -463,25 +629,28 @@ def _take_rename(library, source, relative, details, places, gone):
 def _index_one(library, source, relative, full, details, row, places, gone, report):
     fields = parse_filename(Path(relative).stem)
     if row:
-        _write_link(library, source["id"], relative, full)
+        staged_kind = _write_link(library, source["id"], relative, full, owned=True)
         library.db.execute("UPDATE external_files SET size=?,mtime_ns=?,missing=0,updated=?,parent=?,name=? WHERE source=? AND relative=?", (details.st_size, details.st_mtime_ns, _now(), os.path.dirname(relative), os.path.basename(relative), source["id"], relative))
         if row["paper_id"]:
-            _update(library, row["paper_id"], source, relative, details, fields)
+            _update(library, row["paper_id"], source, relative, details, fields, staged_kind)
+        report["staged"][staged_kind] += 1
         report["refreshed"] += 1
         return
     moved = _take_rename(library, source, relative, details, places, gone)
     if moved:
         _drop_link(library, source["id"], moved["relative"])
-        _write_link(library, source["id"], relative, full)
+        staged_kind = _write_link(library, source["id"], relative, full)
         _forget(library, source["id"], moved["relative"])
         _remember(library, source["id"], relative, moved["paper_id"], details)
         if moved["paper_id"]:
-            _update(library, moved["paper_id"], source, relative, details, fields)
+            _update(library, moved["paper_id"], source, relative, details, fields, staged_kind)
+        report["staged"][staged_kind] += 1
         report["renamed"] += 1
         return
-    _write_link(library, source["id"], relative, full)
-    paper_id = _insert(library, source, relative, details, fields)
+    staged_kind = _write_link(library, source["id"], relative, full)
+    paper_id = _insert(library, source, relative, details, fields, staged_kind)
     _remember(library, source["id"], relative, paper_id, details)
+    report["staged"][staged_kind] += 1
     report["indexed"] += 1
 
 
@@ -535,8 +704,7 @@ def promote(library, paper_id):
     if not row["pdf_path"] or not is_external_path(library, row["pdf_path"]):
         return library.pdf_path(paper_id)
     link = library.root / row["pdf_path"]
-    if not link.is_symlink() or not link.is_file():
-        raise ValueError("Synced PDF is missing; restore it in the source directory, then rescan")
+    require_staged(link)
     value = json.loads(row["metadata"])
     from .core import managed_filename
     destination = library.root / "pdfs" / managed_filename(value, paper_id)
@@ -564,10 +732,10 @@ def promote(library, paper_id):
     external = value.get("external_source")
     if isinstance(external, dict):
         external["promoted"] = _now()
-        external["promoted_path"] = str(destination.relative_to(library.root))
+        external["promoted_path"] = destination.relative_to(library.root).as_posix()
     if isinstance(external, dict) and _record(library, external["id"], external["relative"]) is not None:
         _drop_link(library, external["id"], external["relative"])
-    library.db.execute("UPDATE papers SET pdf_path=?,metadata=?,modified=? WHERE id=?", (str(destination.relative_to(library.root)), json.dumps(value, ensure_ascii=False), _now(), paper_id))
+    library.db.execute("UPDATE papers SET pdf_path=?,metadata=?,modified=? WHERE id=?", (destination.relative_to(library.root).as_posix(), json.dumps(value, ensure_ascii=False), _now(), paper_id))
     library.db.commit()
     return destination
 

@@ -62,3 +62,11 @@ test('lint is a read-only operation with per-call manuscript scope', () => {
   assert.deepEqual(requestFromTool(spec('library_latex'), { operation: 'lint', input_json: JSON.stringify(input) }, exec), { ...input, action: 'latex_lint' })
   assert.throws(() => requestFromTool(spec('library_latex_edit'), { operation: 'lint', input_json: '{}' }, exec), /library_latex for reads/)
 })
+
+test('portability check and portable copy map to their read and edit worker actions', () => {
+  const check = { id: 'lt-0123456789ab', target_root: 'D:\\work\\project' }
+  const copy = { id: 'lt-0123456789ab', target_root: '/Volumes/transfer/project' }
+  assert.deepEqual(requestFromTool(spec('library_latex'), { operation: 'portability', input_json: JSON.stringify(check) }, exec), { ...check, action: 'latex_portability' })
+  assert.deepEqual(requestFromTool(spec('library_latex_edit'), { operation: 'portable_copy', input_json: JSON.stringify(copy) }, exec), { ...copy, action: 'latex_portable_copy' })
+  assert.throws(() => requestFromTool(spec('library_latex_edit'), { operation: 'portability', input_json: '{}' }, exec), /library_latex for reads/)
+})

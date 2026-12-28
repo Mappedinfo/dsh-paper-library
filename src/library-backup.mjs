@@ -19,6 +19,8 @@ import { annotationSnapshotLibraryHash, rekeyAnnotationSnapshots } from './harne
 const SCHEMA = 'paper-library-backup', VERSION = 1;
 const HASH = /^[a-f0-9]{64}$/;
 const MAX_MANIFEST_BYTES = 64 * 1024 * 1024, MAX_FILES = 200000;
+const WINDOWS_INVALID = /[\x00-\x1f<>:"\\|?*]/;
+const WINDOWS_RESERVED = /^(?:CON|PRN|AUX|NUL|CLOCK\$|COM[1-9]|LPT[1-9])(?:\.|$)/i;
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const pathExists = path => lstat(path).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
@@ -27,6 +29,18 @@ const inside = (parent, child) => {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };
 const sorted = (a, b) => a.localeCompare(b);
+
+/** Reasons a relative path cannot be stored as-is by default Windows filesystem rules. */
+export function windowsPathIssues(relativePath) {
+  const reasons = new Set();
+  for (const segment of String(relativePath).split('/')) {
+    if (WINDOWS_INVALID.test(segment)) reasons.add('invalid-character');
+    if (/[ .]$/.test(segment)) reasons.add('trailing-character');
+    if (WINDOWS_RESERVED.test(segment.split('.')[0].replace(/ +$/, ''))) reasons.add('reserved-name');
+    if (segment.length > 255) reasons.add('component-too-long');
+  }
+  return [...reasons];
+}
 
 async function packageVersion() {
   return JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -70,7 +84,11 @@ async function collectLibraryFiles(source) {
     }
   }
   await visit(source, '');
-  return { files, symlinks, examples };
+  const nonportable = files.map(path => {
+    const reasons = windowsPathIssues(path);
+    return reasons.length ? { path, reasons } : null;
+  }).filter(Boolean);
+  return { files, symlinks, examples, nonportable };
 }
 
 async function collectStateFiles(source) {
@@ -111,6 +129,19 @@ function validateManifest(manifest) {
   }
   if (!manifest.counts || manifest.counts.files !== manifest.files.length) throw new Error('备份清单的文件计数不一致。');
   if (manifest.counts.bytes !== manifest.files.reduce((total, entry) => total + entry.bytes, 0)) throw new Error('备份清单的字节计数不一致。');
+  if (manifest.portability !== undefined) {
+    const portability = manifest.portability;
+    if (!portability || typeof portability !== 'object' || portability.target_platform !== 'windows'
+        || !Number.isSafeInteger(portability.nonportable_count) || portability.nonportable_count < 0
+        || !Array.isArray(portability.nonportable) || portability.nonportable.length > 200
+        || typeof portability.truncated !== 'boolean'
+        || portability.nonportable_count < portability.nonportable.length
+        || portability.truncated !== (portability.nonportable_count > portability.nonportable.length)
+        || portability.nonportable.some(item => !item || typeof item !== 'object' || typeof item.path !== 'string'
+          || !Array.isArray(item.reasons) || !item.reasons.length || item.reasons.some(reason => typeof reason !== 'string'))) {
+      throw new Error('备份清单的 Windows 路径可移植性记录无效。');
+    }
+  }
   return expected;
 }
 
@@ -167,7 +198,7 @@ export async function backupLibrary({ library, home, output, python, signal } = 
     await mkdir(libraryStaging, { mode: 0o700 });
     await mkdir(stateStaging, { mode: 0o700 });
     const files = [];
-    const { files: libraryFiles, symlinks, examples } = await collectLibraryFiles(sourceReal);
+    const { files: libraryFiles, symlinks, examples, nonportable } = await collectLibraryFiles(sourceReal);
     for (const rel of libraryFiles) {
       const destination = join(libraryStaging, ...rel.split('/'));
       await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
@@ -189,6 +220,7 @@ export async function backupLibrary({ library, home, output, python, signal } = 
     files.sort((a, b) => sorted(a.path, b.path));
     const warnings = [
       ...(symlinks.length ? [`已跳过 ${symlinks.length} 个符号链接（例如 ${examples.join('、')}）。外部同步源目录不属于整库备份，恢复后请重新扫描外部源。`] : []),
+      ...(nonportable.length ? [`清单中有 ${nonportable.length} 个 Windows 不可移植的相对路径（例如 ${nonportable.slice(0, 5).map(item => item.path).join('、')}）。整库备份不会自动改名；跨系统 LaTeX 项目请先在源平台运行 latex_portability / latex_portable_copy。`] : []),
       'SQLite 使用在线备份 API 取得一致快照；其余文件按顺序复制。为保证整库同一时点一致，备份和恢复前请停止 DSH 及其分析、导入与后台任务。',
       '备份只包含当前资料库目录及其关联的 Paper Library state。DSH 原生会话、DSH 设置和外部源目录不在备份内；换路径后论文 DSH 会话 ID 会重新计算，旧会话文件仍留在原 DSH 存储中。',
     ];
@@ -207,6 +239,10 @@ export async function backupLibrary({ library, home, output, python, signal } = 
         snapshots: files.filter(entry => /^library\/\.paper-library\/snapshots\/[a-f0-9]{64}\.json$/.test(entry.path)).length,
         requests: files.filter(entry => /^library\/\.paper-library\/requests\/[a-f0-9]{64}\.json$/.test(entry.path)).length,
       },
+      portability: {
+        target_platform: 'windows', nonportable_count: nonportable.length,
+        nonportable: nonportable.slice(0, 200), truncated: nonportable.length > 200,
+      },
       files, warnings,
     };
     const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
@@ -214,7 +250,7 @@ export async function backupLibrary({ library, home, output, python, signal } = 
     await writeFile(join(staging, 'manifest.json'), manifestText, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     await chmod(staging, 0o700);
     await rename(staging, target);
-    return { backup: target, source_library: manifest.source.library, created_at: manifest.created_at, plugin: manifest.plugin, counts: manifest.counts, warnings };
+    return { backup: target, source_library: manifest.source.library, created_at: manifest.created_at, plugin: manifest.plugin, counts: manifest.counts, portability: manifest.portability, warnings };
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
     throw error;
@@ -232,6 +268,10 @@ export async function restoreLibrary({ backup, library, home, signal } = {}) {
   let manifest;
   try { manifest = JSON.parse(manifestText); } catch { throw new Error('备份 manifest.json 不是有效 JSON。'); }
   const expected = validateManifest(manifest);
+  if (process.platform === 'win32' && manifest.portability?.nonportable_count > 0) {
+    const examples = (manifest.portability.nonportable || []).slice(0, 5).map(item => item.path).join('、');
+    throw new Error(`备份清单包含 ${manifest.portability.nonportable_count} 个 Windows 不可移植路径（例如 ${examples}）；请先在源平台运行 latex_portability / latex_portable_copy，再重新生成备份。`);
+  }
   if (inside(bundle, target) || inside(target, bundle)) throw new Error('目标资料库路径不能位于备份目录内，也不能包含备份目录。');
   await verifyBackup(bundle, manifest, expected);
 

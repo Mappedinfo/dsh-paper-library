@@ -49,7 +49,7 @@ Replace the example paths with your built Harness checkout and target DSH config
 
 Core library operations, PDF annotations and local state are maintained on **native Windows, macOS and Linux**. Windows does not require WSL for these paths. On Windows, use `0.2.5` or later; after a source installation run `uv sync --locked` to install the locking dependency.
 
-File writes keep file sync and same-directory atomic replacement on every platform. POSIX also syncs directories; Windows skips directory sync because ordinary file APIs do not support it, so it does not promise the same directory-entry durability after power loss. `0700`/`0600` modes apply to POSIX only; Windows inherits filesystem ACLs. Symlinks may require Windows Developer Mode or suitable privileges.
+File writes keep file sync and same-directory atomic replacement on every platform. POSIX also syncs directories; Windows skips directory sync because ordinary file APIs do not support it, so it does not promise the same directory-entry durability after power loss. `0700`/`0600` modes apply to POSIX only; Windows inherits filesystem ACLs. Symlinks may require Windows Developer Mode or suitable privileges; external synced PDFs automatically fall back to a library-side read-only copy when links are unavailable.
 
 The [Windows/Linux native regression](https://github.com/Mappedinfo/dsh-paper-library/actions/workflows/windows-compatibility.yml) covers the real CLI, Unicode paths, cross-process write locks, state persistence, PDF save/recovery, bibliography export and knowledge notes. It does not establish full desktop GUI, Pencil or Windows TeX toolchain acceptance. See the [full guide · Installation](guide-en.md#installation) for the complete platform boundaries.
 

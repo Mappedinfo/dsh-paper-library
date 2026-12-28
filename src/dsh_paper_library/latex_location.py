@@ -22,7 +22,7 @@ def _project_path(old_root, new_root, relative):
     return absolute.relative_to(new_root).as_posix() if absolute.is_relative_to(new_root) else None
 
 
-def relocate(library, row, new_root, new_main, same_main):
+def relocate(library, row, new_root, new_main, same_main, migrate=False):
     """Rebind catalog data without modifying original sources or existing review PDFs.
 
     Caller holds the project lock. Namespace registration and revision changes are
@@ -33,9 +33,19 @@ def relocate(library, row, new_root, new_main, same_main):
     old_root = Path(row["root"])
     old = directory(library, row)
     library.db.execute("INSERT OR IGNORE INTO latex_review_locations VALUES(?,?,?)", (row["id"], row["root"], ""))
+    old_mapping = library.db.execute("SELECT namespace FROM latex_review_locations WHERE project_id=? AND root=?", (row["id"], row["root"])).fetchone()
+    old_namespace = old_mapping[0] if old_mapping else ""
     existing = library.db.execute("SELECT namespace FROM latex_review_locations WHERE project_id=? AND root=?", (row["id"], str(new_root))).fetchone()
-    new_namespace = existing[0] if existing else uuid.uuid4().hex + uuid.uuid4().hex
-    library.db.execute("INSERT OR IGNORE INTO latex_review_locations VALUES(?,?,?)", (row["id"], str(new_root), new_namespace))
+    if migrate and not same_main:
+        # Explicit migration moves the same relative project to a new absolute
+        # root. Keep the existing review namespace so its notes stay visible.
+        if existing and existing[0] != old_namespace:
+            raise ValueError("新的根目录已关联另一份自审命名空间，无法自动合并；请先核对并解除旧绑定")
+        new_namespace = old_namespace
+        library.db.execute("INSERT OR IGNORE INTO latex_review_locations VALUES(?,?,?)", (row["id"], str(new_root), new_namespace))
+    else:
+        new_namespace = existing[0] if existing else uuid.uuid4().hex + uuid.uuid4().hex
+        library.db.execute("INSERT OR IGNORE INTO latex_review_locations VALUES(?,?,?)", (row["id"], str(new_root), new_namespace))
     projected = dict(row)
     projected.update(root=str(new_root), main_path=new_main)
     target = directory(library, projected)
@@ -71,9 +81,9 @@ def relocate(library, row, new_root, new_main, same_main):
     restored = [revision for revision in revisions if revision["path"].startswith(previous_prefix)]
     for revision in restored:
         library.db.execute("UPDATE latex_revisions SET path=? WHERE id=?", (revision["path"][len(previous_prefix):], revision["id"]))
-    if same_main and not restored:
+    if (same_main or (migrate and not same_main)) and not restored:
         for revision in active:
-            mapped = _project_path(old_root, new_root, revision["path"])
+            mapped = _project_path(old_root, new_root, revision["path"]) if same_main else revision["path"]
             if mapped:
                 library.db.execute("INSERT INTO latex_revisions(id,project_id,path,sha256,body,origin,created) VALUES(?,?,?,?,?,?,?)",
                                    ("lr-" + uuid.uuid4().hex[:12], row["id"], mapped, revision["sha256"], revision["body"], revision["origin"], revision["created"]))

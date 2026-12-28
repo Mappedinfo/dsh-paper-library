@@ -1,6 +1,7 @@
 """LaTeX projects: a real folder with sources, its PDF, revisions and a local build."""
 import os
 import shutil
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -325,6 +326,86 @@ def test_project_rebind_supports_nested_absolute_main_and_isolates_histories(tmp
     assert request(tmp_path, "latex_review_list", id=identity)["annotations"][0]["comment"] == "old review"
     assert request(tmp_path, "latex_history", id=identity, path="main.tex")["revisions"]
     assert main.read_text(encoding="utf-8") == "Changed source.\n"
+
+
+def test_explicit_migration_preserves_default_review_namespace_and_source_history(tmp_path):
+    old_location = tmp_path / "old-location"
+    folder = make_project(old_location, "project", extra={"note.tex": "Synthetic note text.\n"})
+    project = request(tmp_path, "latex_project_create", root=str(folder))["project"]
+    identity = project["id"]
+    first = request(tmp_path, "latex_read", id=identity, path="main.tex")
+    request(tmp_path, "latex_write", id=identity, path="main.tex", content="First migrated edit.\n", expected_revision=first["revision"])
+    second = request(tmp_path, "latex_read", id=identity, path="main.tex")
+    request(tmp_path, "latex_write", id=identity, path="main.tex", content="Second migrated edit.\n", expected_revision=second["revision"])
+    note_source = request(tmp_path, "latex_read", id=identity, path="note.tex")
+    anchor = {"kind": "source", "path": "note.tex", "revision": note_source["revision"], "start": 0, "end": 10, "text": "Synthetic "}
+    request(tmp_path, "latex_review_put", id=identity, anchor=anchor, comment="Review follows the migrated project")
+    before_history = request(tmp_path, "latex_history", id=identity, path="main.tex")["revisions"]
+    assert len(before_history) >= 2
+    assert request(tmp_path, "latex_review_list", id=identity)["annotations"][0]["stale"] is False
+
+    new_location = tmp_path / "new-location"
+    new_location.mkdir()
+    migrated_root = new_location / "project"
+    shutil.move(str(folder), str(migrated_root))
+    migrated = request(tmp_path, "latex_project_update", id=identity, root=str(migrated_root), main_path="main.tex", migrate=True)["project"]
+    assert migrated["id"] == identity and migrated["root"] == str(migrated_root)
+    after_history = request(tmp_path, "latex_history", id=identity, path="main.tex")["revisions"]
+    signature = lambda rows: sorted((row["sha256"], row["origin"], row["created"]) for row in rows)
+    assert signature(after_history) == signature(before_history)
+    notes = request(tmp_path, "latex_review_list", id=identity)["annotations"]
+    assert len(notes) == 1 and notes[0]["comment"] == "Review follows the migrated project"
+    assert notes[0]["anchor"]["path"] == "note.tex" and notes[0]["stale"] is False
+
+
+def test_explicit_migration_preserves_a_custom_review_namespace(tmp_path):
+    folder = make_project(tmp_path / "old-location", "project", extra={"note.tex": "Custom namespace note.\n"})
+    project = request(tmp_path, "latex_project_create", root=str(folder))["project"]
+    identity = project["id"]
+    namespace = "c" * 64
+    with sqlite3.connect(tmp_path / "library" / "catalog.sqlite3") as database:
+        database.execute("INSERT INTO latex_review_locations(project_id,root,namespace) VALUES(?,?,?)", (identity, project["root"], namespace))
+    first = request(tmp_path, "latex_read", id=identity, path="main.tex")
+    request(tmp_path, "latex_write", id=identity, path="main.tex", content="Custom namespace history.\n", expected_revision=first["revision"])
+    note_source = request(tmp_path, "latex_read", id=identity, path="note.tex")
+    anchor = {"kind": "source", "path": "note.tex", "revision": note_source["revision"], "start": 0, "end": 6, "text": "Custom"}
+    request(tmp_path, "latex_review_put", id=identity, anchor=anchor, comment="Custom namespace review")
+    before_history = request(tmp_path, "latex_history", id=identity, path="main.tex")["revisions"]
+
+    migrated_root = tmp_path / "new-location" / "project"
+    migrated_root.parent.mkdir()
+    shutil.move(str(folder), str(migrated_root))
+    request(tmp_path, "latex_project_update", id=identity, root=str(migrated_root), main_path="main.tex", migrate=True)
+    with sqlite3.connect(tmp_path / "library" / "catalog.sqlite3") as database:
+        mappings = dict(database.execute("SELECT root,namespace FROM latex_review_locations WHERE project_id=?", (identity,)).fetchall())
+    assert mappings[str(migrated_root)] == namespace
+    note = request(tmp_path, "latex_review_list", id=identity)["annotations"][0]
+    assert note["comment"] == "Custom namespace review" and note["stale"] is False
+    after_history = request(tmp_path, "latex_history", id=identity, path="main.tex")["revisions"]
+    assert sorted((row["sha256"], row["origin"], row["created"]) for row in after_history) == sorted((row["sha256"], row["origin"], row["created"]) for row in before_history)
+
+
+def test_explicit_migration_rejects_ambiguous_layout_and_unrelated_mapping(tmp_path):
+    old_root = tmp_path / "old-project"
+    (old_root / "paper").mkdir(parents=True)
+    (old_root / "paper" / "main.tex").write_text("Old nested main.\n", encoding="utf-8")
+    identity = request(tmp_path, "latex_project_create", root=str(old_root), main_path="paper/main.tex")["project"]["id"]
+    ambiguous_root = tmp_path / "ambiguous-project"
+    ambiguous_root.mkdir()
+    (ambiguous_root / "main.tex").write_text("Different relative main.\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="相对路径"):
+        request(tmp_path, "latex_project_update", id=identity, root=str(ambiguous_root), main_path="main.tex", migrate=True)
+    assert request(tmp_path, "latex_project_get", id=identity)["project"]["root"] == str(old_root)
+    with pytest.raises(ValueError, match="根目录"):
+        request(tmp_path, "latex_project_update", id=identity, title="Renamed", migrate=True)
+    conflicting_root = tmp_path / "conflicting-project"
+    (conflicting_root / "paper").mkdir(parents=True)
+    (conflicting_root / "paper" / "main.tex").write_text("Same relative layout with another identity.\n", encoding="utf-8")
+    with sqlite3.connect(tmp_path / "library" / "catalog.sqlite3") as database:
+        database.execute("INSERT INTO latex_review_locations(project_id,root,namespace) VALUES(?,?,?)", (identity, str(conflicting_root), "d" * 64))
+    with pytest.raises(ValueError, match="命名空间"):
+        request(tmp_path, "latex_project_update", id=identity, root=str(conflicting_root), main_path="paper/main.tex", migrate=True)
+    assert request(tmp_path, "latex_project_get", id=identity)["project"]["root"] == str(old_root)
 
 
 def test_project_rebind_rejects_invalid_main_and_duplicate_root(tmp_path):

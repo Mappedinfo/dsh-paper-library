@@ -1,6 +1,7 @@
 """Synced corpora are indexed by symlink: no copies, no writes to the source tree."""
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pymupdf as fitz
@@ -65,14 +66,22 @@ def test_scan_stages_symlinks_and_reads_evidence_from_filenames(tmp_path):
         assert paper["external_source"]["size"] > 0
 
     staged = tmp_path / "library" / "external"
-    links = sorted(path for path in staged.rglob("*") if path.is_symlink())
-    assert len(links) == 4
-    for link in links:
-        assert Path(os.readlink(link)).is_file()
-        assert Path(os.readlink(link)).is_relative_to(base)
+    entries = sorted(path for path in staged.rglob("*") if path.is_file() and path.suffix.lower() == ".pdf")
+    assert len(entries) == 4
+    for entry in entries:
+        relative = entry.relative_to(staged)
+        source_file = base / Path(*relative.parts[1:])
+        if entry.is_symlink():
+            assert Path(os.readlink(entry)).is_file()
+            assert Path(os.readlink(entry)).is_relative_to(base)
+        else:
+            assert entry.read_bytes() == source_file.read_bytes()
+    assert set(source["staged"]) == {"symlink", "hardlink", "copy"}
+    assert sum(source["staged"].values()) == 4
     instructions = staged / "README.md"
     assert instructions.is_file() and "符号链接" in instructions.read_text(encoding="utf-8")
-    assert (instructions.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (instructions.stat().st_mode & 0o777) == 0o600
 
     # Nothing was copied, and the synced tree was not touched.
     assert not any((tmp_path / "library" / "pdfs").iterdir()) if (tmp_path / "library" / "pdfs").is_dir() else True
@@ -145,7 +154,7 @@ def test_first_write_promotes_a_managed_copy_and_leaves_the_source_alone(tmp_pat
     request(tmp_path, "annotate", id=paper["id"], page=1, type="highlight", rects=[[50, 70, 200, 90]], text="Original body")
     promoted = request(tmp_path, "get", id=paper["id"])
     assert promoted["pdf_filename"].startswith("Chen-2022-Cities-and-models--")
-    assert promoted["external_source"]["promoted_path"].startswith("pdfs/")
+    assert Path(promoted["external_source"]["promoted_path"]).parts[0] == "pdfs"
     assert promoted["external_source"]["synced"] is True
     managed = tmp_path / "library" / promoted["external_source"]["promoted_path"]
     assert managed.is_file() and managed.read_bytes()[:5] == b"%PDF-"
@@ -163,8 +172,8 @@ def test_first_write_promotes_a_managed_copy_and_leaves_the_source_alone(tmp_pat
     copied = request(tmp_path, "external_promote", id=untouched["id"])
     assert Path(copied["path"]).read_bytes() == body
     assert elsewhere.read_bytes() == body
-    assert request(tmp_path, "get", id=untouched["id"])["external_source"]["promoted_path"] == copied["path"].split("library/")[1]
-    assert staged_link.is_symlink()  # a rescan keeps the one address complete
+    assert request(tmp_path, "get", id=untouched["id"])["external_source"]["promoted_path"] == Path(copied["path"]).relative_to(tmp_path / "library").as_posix()
+    assert staged_link.is_file()  # a rescan keeps the one address complete
     assert [row["type"] for row in request(tmp_path, "annotations", id=paper["id"])["annotations"]] == ["highlight"]
 
     # A later write edits the managed copy, and a rescan does not demote it.
@@ -176,6 +185,88 @@ def test_first_write_promotes_a_managed_copy_and_leaves_the_source_alone(tmp_pat
 
     promoted_twice = request(tmp_path, "external_promote", id=paper["id"])
     assert Path(promoted_twice["path"]).name == promoted["pdf_filename"]
+
+
+def test_symlink_permission_denied_falls_back_to_a_library_side_copy_and_still_promotes(tmp_path, monkeypatch):
+    sources, base = corpus(tmp_path, {"Chen - 2022 - Cities and models.pdf": "Original body"})
+
+    def deny_symlink(*args, **kwargs):
+        raise PermissionError(13, "Administrator privilege required")
+
+    monkeypatch.setattr(os, "symlink", deny_symlink)
+    scanned = request(tmp_path, "external_scan", sources=sources)["sources"][0]
+    assert (scanned["indexed"], scanned["failures"]) == (1, [])
+    assert scanned["staged"] == {"symlink": 0, "hardlink": 0, "copy": 1}
+    paper = request(tmp_path, "list", limit=10)["items"][0]
+    target = base / "Chen - 2022 - Cities and models.pdf"
+    staged = tmp_path / "library" / "external" / "synced-academic" / target.name
+    assert staged.is_file() and not staged.is_symlink()
+    assert staged.read_bytes() == target.read_bytes()
+    assert paper["external_source"]["staged_mode"] == "copy"
+    assert request(tmp_path, "page", id=paper["id"], page=1, scale=1)["page_count"] == 1
+
+    again = request(tmp_path, "external_scan", sources=sources)["sources"][0]
+    assert (again["indexed"], again["refreshed"], again["skipped"]) == (0, 0, 1)
+    assert again["staged"] == {"symlink": 0, "hardlink": 0, "copy": 1}
+
+    make_pdf(target, "Changed body that must refresh the library-side copy.", pages=2)
+    changed = request(tmp_path, "external_scan", sources=sources)["sources"][0]
+    assert (changed["indexed"], changed["refreshed"], changed["skipped"]) == (0, 1, 0)
+    assert staged.read_bytes() == target.read_bytes()
+    assert request(tmp_path, "page", id=paper["id"], page=2, scale=1)["page_count"] == 2
+
+    original = target.read_bytes()
+    request(tmp_path, "annotate", id=paper["id"], page=1, type="highlight", rects=[[50, 70, 200, 90]], text="Changed body")
+    promoted = request(tmp_path, "get", id=paper["id"])
+    assert promoted["pdf_filename"].startswith("Chen-2022-Cities-and-models--")
+    assert Path(promoted["external_source"]["promoted_path"]).parts[0] == "pdfs"
+    assert not staged.exists()
+    assert target.read_bytes() == original
+
+    restored = request(tmp_path, "external_scan", sources=sources)["sources"][0]
+    assert restored["staged"] == {"symlink": 0, "hardlink": 0, "copy": 1}
+    assert staged.is_file() and not staged.is_symlink()
+    assert request(tmp_path, "get", id=paper["id"])["external_source"]["promoted_path"] == promoted["external_source"]["promoted_path"]
+    assert target.read_bytes() == original
+
+
+@pytest.mark.parametrize("kind", ["copy", "hardlink"])
+def test_migrated_regular_file_or_hardlink_is_readable_and_adopted_by_rescan(tmp_path, kind):
+    sources, base = corpus(tmp_path, {"Migrated - 2020 - Existing PDF.pdf": "Migrated body"})
+    request(tmp_path, "external_scan", sources=sources)
+    paper = request(tmp_path, "list", limit=10)["items"][0]
+    target = base / "Migrated - 2020 - Existing PDF.pdf"
+    staged = tmp_path / "library" / "external" / "synced-academic" / target.name
+    staged.unlink()
+    if kind == "copy":
+        shutil.copy2(target, staged)
+    else:
+        os.link(target, staged)
+    assert staged.is_file() and not staged.is_symlink()
+
+    page = request(tmp_path, "page", id=paper["id"], page=1, scale=1)
+    assert page["page_count"] == 1
+    rescanned = request(tmp_path, "external_scan", sources=sources)["sources"][0]
+    assert (rescanned["indexed"], rescanned["refreshed"], rescanned["skipped"]) == (0, 0, 1)
+    assert rescanned["staged"] == {"symlink": 0, "hardlink": int(kind == "hardlink"), "copy": int(kind == "copy")}
+    assert request(tmp_path, "get", id=paper["id"])["external_source"]["staged_mode"] == kind
+
+    original = target.read_bytes()
+    promoted = request(tmp_path, "external_promote", id=paper["id"])
+    assert Path(promoted["path"]).read_bytes() == original
+    assert target.read_bytes() == original
+    assert not staged.exists()
+
+
+def test_staged_directory_is_reported_as_unreadable_not_missing(tmp_path):
+    sources, base = corpus(tmp_path, {"Directory - 2021 - Staged path.pdf": "Body"})
+    request(tmp_path, "external_scan", sources=sources)
+    paper = request(tmp_path, "list", limit=10)["items"][0]
+    staged = tmp_path / "library" / "external" / "synced-academic" / "Directory - 2021 - Staged path.pdf"
+    staged.unlink()
+    staged.mkdir()
+    with pytest.raises(ValueError, match="not a readable file"):
+        request(tmp_path, "page", id=paper["id"], page=1, scale=1)
 
 
 def test_rename_is_followed_without_duplicating_the_record(tmp_path):
@@ -190,7 +281,7 @@ def test_rename_is_followed_without_duplicating_the_record(tmp_path):
     assert [item["id"] for item in papers] == [paper["id"]]
     assert papers[0]["title"] == "A study"
     staged = tmp_path / "library" / "external" / "synced-academic"
-    assert (staged / "New Name - 2017 - A study.pdf").is_symlink()
+    assert (staged / "New Name - 2017 - A study.pdf").is_file()
     assert not (staged / "Old Name - 2017 - A study.pdf").exists()
 
 

@@ -311,11 +311,17 @@ def get(library, id=None, include_archived=False):
     return {"project": value}
 
 
-def update(library, id=None, title=None, main_path=None, root=None, include_archived=False):
+def update(library, id=None, title=None, main_path=None, root=None, include_archived=False, migrate=False):
     row = _project(library, id, include_archived)
+    if not isinstance(migrate, bool):
+        raise ValueError("migrate 必须是布尔值")
+    if migrate and root is None:
+        raise ValueError("migrate 只能在更改项目根目录时使用")
     changes, values = [], []
     new_root = _guard_root(library, _resolve_root(root)) if root is not None else Path(row["root"])
     root_changed = str(new_root) != row["root"]
+    if migrate and not root_changed:
+        raise ValueError("migrate 只能在更改项目根目录时使用")
     if root_changed:
         if main_path is None:
             raise ValueError("修改项目目录时请指定新的主文件")
@@ -334,8 +340,10 @@ def update(library, id=None, title=None, main_path=None, root=None, include_arch
     if root_changed:
         old_main, _ = _inside(Path(row["root"]), row["main_path"], "主文件")
         same_main = old_main == absolute
+        if migrate and not same_main and row["main_path"] != relative:
+            raise ValueError("迁移到新根目录时需保持主文件的相对路径；只有同一主文件换到其上级目录时才可自动重映射")
         from .latex_location import relocate
-        relocate(library, row, new_root, relative, same_main)
+        relocate(library, row, new_root, relative, same_main, migrate=migrate)
         changes.append("root=?")
         values.append(str(new_root))
     if root_changed or (main_path is not None and relative != row["main_path"]):
@@ -1054,7 +1062,7 @@ def clean(library, id=None, include_archived=False):
     return {"id": row["id"], "removed": sorted(removed)[:500], "removed_count": len(removed), "kept": sorted(kept)[:200], "limits": {"listed": 500}}
 
 
-from . import latex_versions, latex_assets, latex_retrieval, latex_pdf_search, latex_git, latex_citation, latex_review
+from . import latex_versions, latex_assets, latex_retrieval, latex_pdf_search, latex_git, latex_citation, latex_review, latex_portability
 from .latex_formulas import latex_formula_check
 
 ACTIONS = {
@@ -1067,7 +1075,9 @@ ACTIONS = {
     "latex_project_create": (create, ("root", "title", "main_path", "create_missing")),
     "latex_project_list": (listing, ("query", "include_archived", "limit", "offset")),
     "latex_project_get": (get, ("id", "include_archived")),
-    "latex_project_update": (update, ("id", "title", "main_path", "root", "include_archived")),
+    "latex_project_update": (update, ("id", "title", "main_path", "root", "include_archived", "migrate")),
+    "latex_portability": (latex_portability.check, ("id", "target_root")),
+    "latex_portable_copy": (latex_portability.portable_copy, ("id", "target_root")),
     "latex_project_archive": (archive, ("id",)),
     "latex_project_restore": (restore, ("id",)),
     "latex_project_link_reading": (latex_versions.link, ("id", "reading_project_id")),
