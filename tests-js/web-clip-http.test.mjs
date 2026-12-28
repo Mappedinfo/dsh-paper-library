@@ -177,6 +177,11 @@ test('clipping an arXiv page automatically fetches its PDF once and merges it in
   const api = payload => handler(new Request(`${origin}/api`, {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   }));
+  const catalogBefore = await (await api({ action: 'catalog_resource_list', kind: 'all', limit: 1, offset: 0, sort: 'modified', order: 'desc' })).json();
+  assert.equal(catalogBefore.ok, true, JSON.stringify(catalogBefore));
+  assert.equal(typeof catalogBefore.result.catalog_activity, 'string');
+  const activityBefore = (await (await api({ action: 'import_queue_list', limit: 1 })).json()).result.catalog_activity;
+  assert.equal(typeof activityBefore, 'string');
   const clip = {
     url: 'https://arxiv.org/abs/1601.06733', canonical_url: 'https://arxiv.org/abs/1601.06733', title,
     authors: [{ literal: 'Ada Reader' }], published: '2016-01-25', excerpt: 'Synthetic arXiv abstract.',
@@ -195,6 +200,9 @@ test('clipping an arXiv page automatically fetches its PDF once and merges it in
   assert.equal(clipped.result.pdf_followup?.queued, true);
   assert.equal(clipped.result.pdf_followup.job.kind, 'url');
   assert.match(clipped.result.pdf_followup.job.id, /^iq-[a-f0-9]{24}$/);
+  assert.equal(clipped.result.pdf_followup.job.target_item_id, item.id);
+  const activityAfterClip = (await (await api({ action: 'import_queue_list', limit: 1 })).json()).result.catalog_activity;
+  assert.notEqual(activityAfterClip, activityBefore);
 
   let job;
   const deadline = Date.now() + 60000;

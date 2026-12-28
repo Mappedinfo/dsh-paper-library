@@ -49,6 +49,7 @@ function validJob(job, id) {
     if (typeof job.arxiv !== 'string' || !ARXIV_ID.test(job.arxiv)) return false;
     if (typeof job.url !== 'string' || job.url !== `https://arxiv.org/abs/${job.arxiv}`) return false;
     if (job.bytes !== 0) return false;
+    if (job.target_item_id !== undefined && (typeof job.target_item_id !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(job.target_item_id))) return false;
   }
   return true;
 }
@@ -111,7 +112,7 @@ function publicJob(job) {
   return {
     id: job.id, kind: job.kind, status: job.status, title: job.title, filename: job.filename,
     bytes: job.bytes, created_at: job.created_at, updated_at: job.updated_at, attempts: job.attempts,
-    ...(job.kind === 'url' ? { url: job.url, arxiv: job.arxiv } : {}),
+    ...(job.kind === 'url' ? { url: job.url, arxiv: job.arxiv, ...(job.target_item_id ? { target_item_id: job.target_item_id } : {}) } : {}),
     ...(job.error?.message ? { error: job.error.message } : {}),
     ...(job.outcome ? {
       imported: job.outcome.imported, duplicates: job.outcome.duplicates,
@@ -415,6 +416,7 @@ export function createImportQueue({ library, process: processJob, autoStart = fa
     if (typeof arxiv !== 'string' || !ARXIV_ID.test(arxiv.trim())) fail('arXiv 标识无效。');
     const requested = arxiv.trim();
     const base = requested.replace(/v\d+$/, '');
+    const targetItemId = typeof itemId === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(itemId) ? itemId : undefined;
     await ensureRoot();
     const { entries } = await scan();
     const matches = entries.filter(({ job }) => job.kind === 'url' && job.arxiv.replace(/v\d+$/, '') === base);
@@ -425,7 +427,10 @@ export function createImportQueue({ library, process: processJob, autoStart = fa
     if (succeeded) return { queued: false, already: true, job: publicJob(succeeded.job) };
     const failed = matches.find(({ job }) => job.status === 'failed');
     if (failed) {
-      const updated = { ...failed.job, status: 'queued', updated_at: now() };
+      const updated = {
+        ...failed.job, status: 'queued', updated_at: now(),
+        ...(targetItemId ? { target_item_id: targetItemId } : {}),
+      };
       delete updated.error;
       await writeJob(failed.directory, updated);
       kick();
@@ -447,6 +452,7 @@ export function createImportQueue({ library, process: processJob, autoStart = fa
     const job = {
       schema: SCHEMA, id, kind: 'url', status: 'queued', title: cleanTitle,
       arxiv: requested, url: `https://arxiv.org/abs/${requested}`, bytes: 0,
+      ...(targetItemId ? { target_item_id: targetItemId } : {}),
       created_at: stamp, updated_at: stamp, attempts: 0,
     };
     try {

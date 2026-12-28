@@ -148,9 +148,10 @@ test('an arXiv follow-up stores only its public target and deduplicates while ac
     return { imported: 0, duplicates: 1, items: [{ id: 'paper-arxiv', title: 'Attention Is All You Need', pdf: true }], warnings: [] };
   } });
   t.after(() => queue.dispose());
-  const first = await queue.enqueueArxiv({ arxiv: '1601.06733', title: 'Attention Is All You Need' });
+  const first = await queue.enqueueArxiv({ arxiv: '1601.06733', title: 'Attention Is All You Need', itemId: 'paper-arxiv' });
   assert.equal(first.queued, true);
   assert.equal(first.job.kind, 'url');
+  assert.equal(first.job.target_item_id, 'paper-arxiv');
   assert.equal(first.job.url, 'https://arxiv.org/abs/1601.06733');
   await withTimeout(startedPromise);
   assert.equal(seen[0].kind, 'url');

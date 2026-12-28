@@ -12,7 +12,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { core, defaultLibrary, dispatch, projectRoot, LATEX_RETRIEVAL_ACTIONS } from './bridge.mjs';
 import { createLocalStateStore, LocalStateError } from './local-state.mjs';
 import { createLanguageLearning } from './harness/language-learning.mjs';
@@ -164,6 +164,24 @@ function clipWithArxivMetadata(clip, arxiv) {
       ...(metadata.archive_location ? {} : { archive_location: arxiv }),
     },
   };
+}
+
+/** Cheap cross-process catalog change signal for open library surfaces. */
+async function catalogActivity(library) {
+  try {
+    const root = resolve(library);
+    const parts = [];
+    for (const name of ['catalog.sqlite3', 'catalog.sqlite3-wal']) {
+      try {
+        const info = await stat(join(root, name));
+        parts.push(`${name}:${Math.trunc(info.mtimeMs)}:${info.size}`);
+      } catch (error) {
+        if (error.code !== 'ENOENT') return null;
+        parts.push(`${name}:0:0`);
+      }
+    }
+    return parts.join('|');
+  } catch { return null; }
 }
 
 export function createFetchHandler(options = {}) {
@@ -343,12 +361,17 @@ export function createFetchHandler(options = {}) {
             : input?.action === 'settings_get' ? await settings.get()
             : input?.action === 'settings_update' ? await settings.update(input.patch, input.expected_revision)
             : input?.action === 'settings_reset' ? await settings.reset(input.expected_revision)
-            : input?.action === 'import_queue_list' ? await importQueue.list(input)
+            : input?.action === 'import_queue_list' ? {
+              ...await importQueue.list(input), catalog_activity: await catalogActivity(options.library || defaultLibrary),
+            }
             : input?.action === 'import_queue_retry' ? await importQueue.retry(input)
             : input?.action === 'import_queue_discard' ? await importQueue.discard(input)
             : input?.action === 'catalog_citation_counts' ? await catalogCitations.refresh(input, { signal: request.signal })
             : input?.action === 'recent_papers' ? await recentPapers(request.signal)
-            : input?.action === 'catalog_resource_list' ? await catalogList(input, request.signal)
+            : input?.action === 'catalog_resource_list' ? {
+              catalog_activity: await catalogActivity(options.library || defaultLibrary),
+              ...await catalogList(input, request.signal),
+            }
             : input?.action === 'metadata_lookup' ? await enrichMetadata(input, request.signal)
             : stateAction ? await stateRequest(localState, input)
             : typeof input?.action === 'string' && input.action.startsWith('slides_') ? await slidesRequest(input)

@@ -4,7 +4,7 @@
 const $ = (id) => document.getElementById(id);
 const catalogPageSizes = new Set([20, 40, 60, 100, 200]);
 const state = {
-  items: [], total: 0, libraryCount: 0, offset: 0, limit: 40, query: '', sort: 'modified', order: 'desc', archived: false, kind: 'all', favorite: false, tag: '', active: null, tab: 'reader',
+  items: [], total: 0, libraryCount: 0, offset: 0, limit: 40, query: '', sort: 'modified', order: 'desc', archived: false, kind: 'all', favorite: false, tag: '', pendingImports: [], importQueue: false, active: null, tab: 'reader',
   page: 1, pageCount: 0, pageData: null, selection: null, annotations: [], noteOffset: 0, annotationOrder: 'position',
   models: [], harnessContext: null, modelTicket: 0, library: '', project: '', listTicket: 0, itemTicket: 0, pageTicket: 0, metadataDraft: null, openedId: null,
   pageWanted: null, pageRunning: false, pagePromise: null, annotationDraft: null, aiBusy: false,
@@ -113,7 +113,7 @@ async function loadStatus() {
     if(persistence){await persistence.migrateLegacy(()=>state.library);preferences=await persistence.get('preferences')||{};const backups=await api('state_list',{prefix:'migration:',offset:0,limit:1});if($('legacy-draft-export'))$('legacy-draft-export').hidden=!backups.records?.length;}
     $('library-status').textContent = '本地文献库'; $('library-status').title = state.library;
     $('item-count').textContent = result.count ?? '0';
-    state.libraryCount = result.count || 0; renderWelcome();
+    state.libraryCount = result.count || 0; state.importQueue = result.import_queue === true; renderWelcome();
     state.paperDatasetSearch = result.paper_dataset_search === true;
     $('auto-feedback').checked = readPreference(preferenceKey()) === 'true';
     paperChatUI?.setAvailable(result.paper_conversations);
@@ -133,6 +133,7 @@ async function loadStatus() {
   } catch (error) { $('library-status').textContent = '连接未完成'; errorAt('library-error', error); }
 }
 let catalogLoaded = false, catalogInitialization;
+const importWatch = { timer: null, busy: false, activity: null, signature: '', jobs: new Map() };
 async function loadList() {
   catalogSearchUI?.syncProject();
   const ticket = ++state.listTicket;
@@ -147,6 +148,7 @@ async function loadList() {
     state.items = result.items || []; state.total = result.total || 0;
     catalogLoaded = true;
     if (result.active_count !== undefined) { state.libraryCount = result.active_count; $('item-count').textContent = result.active_count; }
+    if (typeof result.catalog_activity === 'string') importWatch.activity = result.catalog_activity;
     renderList();
   } catch (error) {
     if (ticket !== state.listTicket) return;
@@ -154,12 +156,103 @@ async function loadList() {
     if (!state.items.length) $('paper-list').replaceChildren(emptyState('暂时无法读取文献', '检索条件已保留。使用右上方刷新按钮重试。'));
   }
 }
+function pendingImportsVisible() {
+  return state.offset === 0 && !state.query && !state.archived && !state.project && !state.favorite && !state.tag && state.kind === 'all';
+}
+function pendingImportLabel(job) {
+  if (job.status === 'completing') return '正在更新文献列表…';
+  if (job.kind === 'url') return job.status === 'processing' ? '正在获取 arXiv PDF，完成后自动更新…' : '等待获取 arXiv PDF…';
+  return job.status === 'processing' ? '正在解析 PDF，完成后自动更新…' : '已保存，等待后台解析…';
+}
+function pendingImportCard(job) {
+  const card = el('div', 'paper-card pending-import');
+  card.setAttribute('aria-busy', 'true');
+  card.setAttribute('role', 'status');
+  card.title = `${job.title || job.filename || 'PDF'}\n后台导入中，完成后自动更新`;
+  card.append(el('h3', '', job.title || job.filename || (job.kind === 'url' ? 'arXiv PDF' : '正在导入的 PDF')));
+  card.append(el('div', 'pending-import-status', pendingImportLabel(job)));
+  for (const className of ['pending-import-skeleton pending-author', 'pending-import-skeleton pending-meta']) {
+    const bar = el('div', className);
+    bar.setAttribute('aria-hidden', 'true');
+    card.append(bar);
+  }
+  return card;
+}
+function stopImportWatch() {
+  if (importWatch.timer) clearTimeout(importWatch.timer);
+  importWatch.timer = null;
+}
+function scheduleImportWatch(delay) {
+  stopImportWatch();
+  if (!state.importQueue || ENTRY_VIEW !== 'library' || document.visibilityState === 'hidden') return;
+  importWatch.timer = setTimeout(() => { importWatch.timer = null; void pollImportWatch(); }, delay);
+}
+function ensureImportWatch() {
+  if (!state.importQueue || ENTRY_VIEW !== 'library' || importWatch.busy || importWatch.timer) return;
+  scheduleImportWatch(0);
+}
+async function pollImportWatch() {
+  if (importWatch.busy) return;
+  if (!state.importQueue || ENTRY_VIEW !== 'library' || document.visibilityState === 'hidden') { importWatch.timer = null; return; }
+  importWatch.busy = true;
+  try {
+    const result = await api('import_queue_list', { limit: 50 });
+    const jobs = Array.isArray(result?.jobs) ? result.jobs : [];
+    const previous = importWatch.jobs;
+    const current = new Map(jobs.map(job => [job.id, job]));
+    const active = jobs.filter(job => job.status === 'queued' || job.status === 'processing');
+    const completing = [];
+    for (const job of jobs) {
+      const before = previous.get(job.id);
+      if (before?.status !== 'queued' && before?.status !== 'processing') continue;
+      if (job.status === 'succeeded') completing.push(job);
+      if (job.status === 'failed') toast(`${job.title || job.filename || 'PDF'} 后台导入失败${job.error ? `：${job.error}` : ''}`, true);
+    }
+    importWatch.jobs = current;
+    const activity = typeof result?.catalog_activity === 'string' ? result.catalog_activity : null;
+    const activityChanged = activity !== null && importWatch.activity !== null && activity !== importWatch.activity;
+    if (activity !== null) importWatch.activity = activity;
+    const signature = active.map(job => `${job.id}:${job.status}:${job.kind}:${job.title || ''}:${job.target_item_id || ''}`).join('|');
+    const activeChanged = signature !== importWatch.signature;
+    importWatch.signature = signature;
+    if (completing.length) {
+      state.pendingImports = [...active, ...completing.map(job => ({ ...job, status: 'completing' }))];
+      renderList();
+      await loadList();
+      state.pendingImports = active;
+      renderList();
+    } else {
+      if (activeChanged) {
+        state.pendingImports = active;
+        renderList();
+      }
+      if (activityChanged) await loadList();
+    }
+  } catch { /* The catalog remains usable; retry on the next interval. */ }
+  finally {
+    importWatch.busy = false;
+    scheduleImportWatch(state.pendingImports.length ? 1000 : 2000);
+  }
+}
 function renderList() {
   const fragment = document.createDocumentFragment();
+  const pendingPdfItems = new Set();
+  const pendingCards = [];
+  if (pendingImportsVisible()) {
+    const itemIds = new Set(state.items.map(item => item.id));
+    for (const job of state.pendingImports) {
+      if (job.kind === 'url' && job.target_item_id && itemIds.has(job.target_item_id)) pendingPdfItems.add(job.target_item_id);
+      else if (!job.item_id || !itemIds.has(job.item_id)) pendingCards.push(job);
+    }
+  }
+  const pendingCardNodes = pendingCards.map(pendingImportCard);
+  for (const node of pendingCardNodes) fragment.append(node);
   for (const item of state.items) {
     const selected=state.active?.id === item.id || state.catalogSlideId === item.id;
+    const pendingPdf = pendingPdfItems.has(item.id) && item.pdf !== true;
     const card = el('button', `paper-card${selected ? ' selected' : ''}`);
     card.title=item.resource_kind==='slides' ? `${title(item)}\n演示文稿 · ${item.slide_count} 页` : [title(item),[authors(item),year(item)].filter(Boolean).join(' · '),item['container-title'],item.citekey].filter(Boolean).join('\n');
+    if (pendingPdf) card.title += '\nPDF 后台导入中，完成后自动更新';
     card.type = 'button'; card.dataset.id = item.id; card.dataset.resourceKind = item.resource_kind || 'paper'; card.setAttribute('aria-pressed', String(selected));
     // Papers can be dragged straight onto the whiteboard; datasets are not board material.
     if ((item.resource_kind || 'paper') === 'paper') {
@@ -176,7 +269,8 @@ function renderList() {
     const footer = el('div', 'card-footer');
     if (item.resource_kind === 'dataset') footer.append(el('span', 'chip', '数据集'));
     if (item.resource_kind === 'slides') footer.append(el('span', 'chip', '演示文稿'));
-    if (item.pdf) footer.append(el('span', 'pdf-chip', 'PDF'));
+    if (pendingPdf) footer.append(el('span', 'pdf-chip pending-import-chip', 'PDF 导入中…'));
+    else if (item.pdf) footer.append(el('span', 'pdf-chip', 'PDF'));
     if (item.journal_rankings?.length) footer.append(el('span', 'chip', window.PaperWorkbench?.ranking(item)));
     if (item.citekey) footer.append(el('span', 'card-key', item.citekey));
     if(item.resource_kind==='dataset')for (const tag of tags(item).slice(0, 3)) footer.append(el('span', 'chip', tag));
@@ -184,7 +278,7 @@ function renderList() {
     card.append(footer);
     if(organizationUI && (!item.resource_kind || item.resource_kind==='paper')){const entry=el('article',`paper-entry${selected?' selected':''}`);entry.append(card,organizationUI.actions(item,{compact:true}));fragment.append(entry);}else fragment.append(card);
   }
-  if (!state.items.length) fragment.append(emptyState('没有匹配的条目', state.project && state.kind==='slides' ? '演示文稿不属于阅读项目；切回全部条目查看。' : state.query ? '试试更短的检索词。' : '导入文献或数据集，或新建演示文稿。'));
+  if (!state.items.length && !pendingCardNodes.length) fragment.append(emptyState('没有匹配的条目', state.project && state.kind==='slides' ? '演示文稿不属于阅读项目；切回全部条目查看。' : state.query ? '试试更短的检索词。' : '导入文献或数据集，或新建演示文稿。'));
   $('paper-list').replaceChildren(fragment);
   $('search-summary').textContent = state.query || state.favorite || state.tag ? `筛选结果 · ${state.total}` : '全部条目';
   if (!state.query && !state.archived && !state.project && !state.favorite && !state.tag && state.kind === 'all') { $('item-count').textContent = state.total; state.libraryCount = state.total; }
@@ -1565,7 +1659,7 @@ $('list-page-size').addEventListener('change', event => {
   void persistence?.patch('catalog:view', { pageSize: limit }).catch(() => {});
   void loadList();
 });
-$('refresh').addEventListener('click', () => { organizationUI?.invalidateDistribution();loadStatus(); loadList(); if (state.active && state.tab === 'annotations') loadModels(); });
+$('refresh').addEventListener('click', () => { organizationUI?.invalidateDistribution();void loadStatus().then(() => { if (state.importQueue) ensureImportWatch(); else stopImportWatch(); }); loadList(); if (state.active && state.tab === 'annotations') loadModels(); });
 $('export-library').addEventListener('click', exportLibrary);
 $('build-bibliography').addEventListener('click', buildBibliography);
 $('back-library').addEventListener('click', () => { document.querySelector('.workspace').classList.remove('show-detail'); paperChatUI?.visible(false); });
@@ -1890,6 +1984,7 @@ async function initialize() {
   }catch{}
   publishPaperTabLabel();
   await ensureCatalogLoaded();
+  if (state.importQueue) ensureImportWatch();
   let savedWorkspace;try{savedWorkspace=readerRestore?.workspace||await persistence?.get(await workspaceStateKey());}catch{}
   if(ENTRY_PAPER){
     const saved=await persistence?.get(readerEntryKey).catch(()=>null);
@@ -2961,7 +3056,11 @@ if(persistence){
   const pending=new Map();persistence.subscribe(event=>{if(event.status==='saved')pending.delete(event.key);else if(event.error||!pending.get(event.key)?.error)pending.set(event.key,event);const errors=[...pending.values()].filter(value=>value.error);saveStatus.hidden=!errors.length;label.textContent=errors.some(value=>value.status==='conflict')?'另一浏览器已有修改，本窗口草稿尚未落盘。请导出并核对。':`本地保存未完成${errors.length?`（${errors.length} 项）：${errors[0].error?.message||'请重试'}`:''}，草稿仍保留。`;});
 }
 window.addEventListener('pagehide', () => { publishReaderState(); floatingWindows?.dispose(); organizationUI?.dispose();boardUI?.dispose(); companionUI?.dispose();settingsUI?.dispose();paperChatUI?.dispose(); languageUI?.dispose(); resourceUI?.dispose();knowledgeUI?.dispose();analysisUI?.dispose(); void persistence?.flush({keepalive:true}).catch(()=>{});pdfReader?.dispose(); outlineUI?.dispose();documentElementsUI?.dispose();readerSearchUI?.dispose();readingPanels?.dispose(); readingShell?.dispose(); });
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){publishReaderState();void persistence?.flush({keepalive:true}).catch(()=>{});}});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden'){stopImportWatch();publishReaderState();void persistence?.flush({keepalive:true}).catch(()=>{});}
+  else ensureImportWatch();
+});
+window.addEventListener('focus',()=>{ if(state.importQueue){ stopImportWatch(); ensureImportWatch(); } });
 window.addEventListener('message', event => {
   receiveHarnessContext(event);
   const value = event.data;

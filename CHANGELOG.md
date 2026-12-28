@@ -4,6 +4,12 @@
 
 ## 未发布
 
+## v0.7.1 — 2026-12-28
+
+- 文献库列表支持乐观显示与自动更新：Chrome 上传的 PDF 在后台解析期间先显示带动画的占位条目；arXiv 自动附带 PDF 时在已有网页剪藏条目上显示「PDF 导入中」状态，不重复插入占位行。
+- 服务端为 `catalog_resource_list` 与 `import_queue_list` 增加基于目录数据库/WAL 元数据的轻量 `catalog_activity` 信号；客户端在页面可见时轮询队列与活动，网页剪藏、PDF 入库或 arXiv PDF 附带完成后自动刷新列表，后台任务切换为正式条目，失败时给出提示。
+- 新增 `tests-js/import-queue-ui.test.mjs` 覆盖占位卡片、队列完成替换、无任务的目录变化刷新和 arXiv 已有条目的内联状态；补充 HTTP 活动信号回归。
+
 ## v0.7.0 — 2026-12-28
 
 - 剪藏 arXiv 页面（以及声明 `citation_arxiv_id` / `citation_pdf_url` 的论文页面）时自动附带对应 PDF：网页剪藏先保存并立即返回，随后由现有后台队列按 `library_import`/paper-fetch 的公开获取流程解析 PDF。
