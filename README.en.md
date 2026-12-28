@@ -67,6 +67,7 @@ For the full reference — import details, annotations, language tools, graphs, 
 | Analysis, evidence graphs and field radar | [Evidence graphs](https://mappedinfo.github.io/dsh-paper-library/docs/en/guide-en.html#evidence-graphs-and-real-citation-relationships) · [Field radar](https://mappedinfo.github.io/dsh-paper-library/docs/field-radar.html) |
 | LaTeX writing and Slides | [LaTeX workbench](https://mappedinfo.github.io/dsh-paper-library/docs/en/guide-en.html#latex-workbench) · [Slides workbench](https://mappedinfo.github.io/dsh-paper-library/docs/slides-workbench.html) |
 | Datasets, knowledge records and headless analysis | [Datasets and knowledge records](https://mappedinfo.github.io/dsh-paper-library/docs/en/guide-en.html#datasets-and-knowledge-records) · [Headless analysis](https://mappedinfo.github.io/dsh-paper-library/docs/headless-analysis.html) |
+| Whole-library backup, restore and migration | [Back up, restore, and migrate a library](https://mappedinfo.github.io/dsh-paper-library/docs/en/library-backup-en.html) |
 
 ## Open directly
 

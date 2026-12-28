@@ -149,18 +149,94 @@ async function writeDurable(path, text) {
   } finally { await handle?.close(); await rm(temporary, { force: true }); }
 }
 
+function stateRecordFromEnvelope(envelope, key, libraryId) {
+  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope) || Object.keys(envelope).sort().join(',') !== 'key,library,nonce,revision,schema,updated_at,value' || envelope.schema !== 1 || envelope.library !== libraryId || envelope.key !== key || !REVISION.test(envelope.revision) || typeof envelope.nonce !== 'string' || typeof envelope.updated_at !== 'string' || !Number.isFinite(Date.parse(envelope.updated_at))) throw new LocalStateError('状态记录身份或结构损坏，已保留文件。', 'STATE_CORRUPT');
+  const { revision, ...content } = envelope;
+  if (sha256(JSON.stringify(content)) !== revision) throw new LocalStateError('状态内容校验失败，已保留文件。', 'STATE_CORRUPT');
+  validateJSON(envelope.value);
+  return { key, value: envelope.value, revision, updated_at: envelope.updated_at };
+}
+
+function replaceStateStrings(value, replacements) {
+  if (!replacements.size) return value;
+  if (typeof value === 'string') return replacements.get(value) ?? value;
+  if (Array.isArray(value)) return value.map(entry => replaceStateStrings(entry, replacements));
+  if (value && typeof value === 'object') {
+    let changed = false;
+    const next = {};
+    for (const [key, entry] of Object.entries(value)) {
+      const replaced = replaceStateStrings(entry, replacements);
+      next[key] = replaced;
+      if (replaced !== entry) changed = true;
+    }
+    return changed ? next : value;
+  }
+  return value;
+}
+
+/** Resolve the private state location for one canonical library.
+ * `create:false` leaves the filesystem untouched, which lets an offline
+ * restore check a target before writing any state directories. */
+export async function localStateLocation({ library, home, create = true } = {}) {
+  if (typeof library !== 'string' || !isAbsolute(library)) throw new LocalStateError('状态存储需要部署方指定绝对文献库路径。');
+  const configuredHome = resolveLocalStateHome(home);
+  const canonicalLibrary = await canonicalPath(library), libraryId = sha256(canonicalLibrary);
+  let actualHome;
+  if (create) {
+    await mkdir(configuredHome, { recursive: true, mode: 0o700 });
+    actualHome = await realpath(configuredHome);
+  } else {
+    try { actualHome = await realpath(configuredHome); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; actualHome = resolve(configuredHome); }
+  }
+  const parent = join(actualHome, 'paper-library'), owner = join(parent, libraryId), state = join(owner, 'state');
+  if (create) for (const path of [parent, owner, state]) await privateDirectory(path);
+  return { home: actualHome, parent, owner, state, libraryId, library: canonicalLibrary };
+}
+
+/** Rewrite a private state directory to a new library identity. This offline
+ * migration validates every record before replacing it, recalculates the
+ * revision, and can replace snapshot IDs inside values. Transient lock/tmp
+ * files are ignored; every other unexpected file is an error. */
+export async function rewriteLocalState({ state, fromLibraryId, toLibraryId, valueReplacements = new Map() } = {}) {
+  if (typeof state !== 'string' || !isAbsolute(state)) throw new LocalStateError('需要绝对状态目录路径。');
+  if (!REVISION.test(fromLibraryId || '') || !REVISION.test(toLibraryId || '')) throw new LocalStateError('状态迁移需要两个有效的文献库标识。');
+  if (!(valueReplacements instanceof Map)) throw new LocalStateError('状态引用替换表无效。');
+  await inspectDirectory(state);
+  let records = 0, rewritten = 0, rewrittenValues = 0;
+  const directory = await opendir(state);
+  for await (const entry of directory) {
+    if (entry.name.endsWith('.lock') || entry.name.endsWith('.tmp')) continue;
+    if (!entry.name.endsWith('.json') || !entry.isFile() || entry.isSymbolicLink()) throw new LocalStateError('状态目录包含无法识别的记录文件，已保留文件。', 'STATE_CORRUPT');
+    const key = entry.name.slice(0, -5).replaceAll('~', ':');
+    keyValue(key);
+    const path = join(state, entry.name);
+    const envelope = await readEnvelope(path);
+    if (envelope === null) throw new LocalStateError('状态记录在迁移期间丢失，已停止。', 'STATE_CORRUPT');
+    if (envelope.library !== fromLibraryId && envelope.library !== toLibraryId) throw new LocalStateError('状态记录属于另一个文献库，已保留文件。', 'STATE_CORRUPT');
+    const record = stateRecordFromEnvelope(envelope, key, envelope.library);
+    const value = replaceStateStrings(record.value, valueReplacements);
+    validateJSON(value);
+    const changedValue = JSON.stringify(value) !== JSON.stringify(record.value);
+    const content = { schema: 1, library: toLibraryId, key, nonce: envelope.nonce, updated_at: envelope.updated_at, value };
+    const revision = sha256(JSON.stringify(content)), text = JSON.stringify({ ...content, revision });
+    if (Buffer.byteLength(text, 'utf8') > MAX_RECORD_BYTES) throw new LocalStateError('单条状态超过 256 KiB 上限，已保留文件。', 'STATE_TOO_LARGE', 413);
+    if (envelope.library !== toLibraryId || revision !== envelope.revision || changedValue) {
+      await writeDurable(path, text);
+      rewritten++;
+    }
+    if (changedValue) rewrittenValues++;
+    records++;
+  }
+  return { state, libraryId: toLibraryId, records, rewritten, rewritten_values: rewrittenValues };
+}
+
 export function createLocalStateStore({ library, home } = {}) {
   if (typeof library !== 'string' || !isAbsolute(library)) throw new LocalStateError('状态存储需要部署方指定绝对文献库路径。');
-  const configuredHome = resolveLocalStateHome(home); let location;
+  let location;
   async function ready() {
     if (!location) {
-      location = (async () => {
-        const canonicalLibrary = await canonicalPath(library), libraryId = sha256(canonicalLibrary);
-        await mkdir(configuredHome, { recursive: true, mode: 0o700 }); const actualHome = await realpath(configuredHome);
-        const parent = join(actualHome, 'paper-library'), owner = join(parent, libraryId), state = join(owner, 'state');
-        for (const path of [parent, owner, state]) await privateDirectory(path);
-        return { home: actualHome, parent, owner, state, libraryId };
-      })().catch(error => { location = null; throw error; });
+      location = localStateLocation({ library, home }).catch(error => { location = null; throw error; });
     }
     const result = await location;
     for (const path of [result.home, result.parent, result.owner, result.state]) await inspectDirectory(path);
@@ -169,11 +245,7 @@ export function createLocalStateStore({ library, home } = {}) {
   async function readRecord(key, resolved) {
     const envelope = await readEnvelope(join(resolved.state, `${filenameKey(key)}.json`));
     if (envelope === null) return { key, value: null, revision: 0, updated_at: null };
-    if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope) || Object.keys(envelope).sort().join(',') !== 'key,library,nonce,revision,schema,updated_at,value' || envelope.schema !== 1 || envelope.library !== resolved.libraryId || envelope.key !== key || !REVISION.test(envelope.revision) || typeof envelope.nonce !== 'string' || typeof envelope.updated_at !== 'string' || !Number.isFinite(Date.parse(envelope.updated_at))) throw new LocalStateError('状态记录身份或结构损坏，已保留文件。', 'STATE_CORRUPT');
-    const { revision, ...content } = envelope;
-    if (sha256(JSON.stringify(content)) !== revision) throw new LocalStateError('状态内容校验失败，已保留文件。', 'STATE_CORRUPT');
-    validateJSON(envelope.value);
-    return { key, value: envelope.value, revision, updated_at: envelope.updated_at };
+    return stateRecordFromEnvelope(envelope, key, resolved.libraryId);
   }
   async function get(key) { return readRecord(keyValue(key), await ready()); }
   async function put(key, value, expectedRevision) {

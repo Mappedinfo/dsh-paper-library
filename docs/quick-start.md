@@ -13,6 +13,7 @@
 - 导入的 PDF 会复制到资料库，原件不修改。
 - 没有 DOI 的 PDF 也能直接导入；缺作者、日期或 DOI 时会保留待核对状态，不猜测缺失信息。
 - Chrome 中的网页、选区和 PDF 可通过[剪藏扩展](../chrome-extension/README.md)直接写入同一个资料库；arXiv 网页会自动附带对应 PDF。
+- 大量本地 PDF 可按目录分页导入，每页最多 100 个；步骤和审批说明见[批量导入本地 PDF](guide.md#批量导入本地-pdf)。
 
 ## 3. 阅读与批注
 
@@ -36,4 +37,5 @@
 
 - [完整使用指南](guide.md)：导入细节、批注、语言、图谱、画板、LaTeX、Slides 和数据集等完整功能。
 - [快速安装](quick-install.md)：DSH 安装、Chrome 扩展和源码安装。
+- [整库备份、恢复与迁移](library-backup.md)：换机器或改路径时保留项目、引用快照和阅读状态。
 - [文档首页](https://mappedinfo.github.io/dsh-paper-library/docs/)：按主题浏览或搜索全部文档。

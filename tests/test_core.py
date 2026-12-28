@@ -569,6 +569,7 @@ def test_verified_pdf_import_names_real_file_and_preserves_embedded_edits(tmp_pa
     managed = request(tmp_path, "export_pdf", id=item["id"])
     inspected = request(tmp_path, "inspect_pdf", path=managed["path"])
     assert inspected["parse"]["portable_metadata"]
+    assert any("embedded-csl" in warning and "整库备份" in warning for warning in inspected["parse"]["warnings"])
     assert inspected["metadata"]["title"] == "Reader Corrected Title"
     copied = tmp_path / "transport.pdf"
     shutil.copy2(managed["path"], copied)

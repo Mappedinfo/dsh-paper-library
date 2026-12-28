@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { chmod, link, lstat, mkdir, open, realpath, unlink } from 'node:fs/promises'
+import { chmod, link, lstat, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export const ANNOTATION_SNAPSHOT_MAX_BYTES = 1024 * 1024
@@ -123,6 +123,88 @@ async function boundedJSONFile(path, maximum) {
     await handle.chmod(0o600)
     try { return JSON.parse(buffer.subarray(0, length).toString('utf8')) } catch { throw new Error('引用记录 JSON 损坏，请重新选择批注。') }
   } finally { await handle.close() }
+}
+
+/** Current library identity used by immutable annotation snapshots. */
+export async function annotationSnapshotLibraryHash(library) {
+  if (typeof library !== 'string' || !library) throw new Error('引用快照需要已配置的文献库。')
+  return createHash('sha256').update(await realpath(library)).digest('hex')
+}
+
+async function directoryEntries(directory) {
+  try { return await readdir(directory, { withFileTypes: true }) }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error }
+}
+
+async function publishExact(directory, destination, encoded, maximum) {
+  const exists = await lstat(destination).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error })
+  if (exists) {
+    const current = await boundedJSONFile(destination, maximum)
+    if (encode(current) !== encoded) throw new Error('引用记录目标已存在且内容不同，已保留文件；请检查是否重复迁移。')
+    return
+  }
+  await publishFile(directory, destination, encoded)
+  if (encode(await boundedJSONFile(destination, maximum)) !== encoded) throw new Error('引用记录写入后校验失败。')
+}
+
+/** Rewrite snapshot and request identities after a library path change.
+ * Validates hashes before replacing each file, accepts already-rekeyed records
+ * for retry safety, and returns the old→new snapshot ID map for state values. */
+export async function rekeyAnnotationSnapshots({ library, fromLibraryHash, toLibraryHash } = {}) {
+  if (typeof library !== 'string' || !library) throw new Error('引用快照需要已配置的文献库。')
+  if (!HASH.test(fromLibraryHash || '') || !HASH.test(toLibraryHash || '')) throw new Error('引用快照迁移需要两个有效的文献库哈希。')
+  const root = await realpath(library), parent = join(root, '.paper-library')
+  const snapshotsDirectory = join(parent, 'snapshots'), requestsDirectory = join(parent, 'requests')
+  const snapshotMap = new Map()
+  let snapshots = 0, requests = 0, snapshotsRenamed = 0, requestsRenamed = 0
+
+  for (const entry of await directoryEntries(snapshotsDirectory)) {
+    if (entry.name.startsWith('.pending-')) continue
+    const match = /^([a-f0-9]{64})\.json$/.exec(entry.name)
+    if (!match || !entry.isFile() || entry.isSymbolicLink()) throw new Error('引用快照目录包含无法识别的文件，已保留文件。')
+    const path = join(snapshotsDirectory, entry.name), record = await boundedJSONFile(path, ANNOTATION_SNAPSHOT_MAX_BYTES)
+    if (!record || typeof record !== 'object' || record.schema !== 1 || !HASH.test(record.libraryHash || '')) throw new Error('引用快照记录格式无效，已保留文件。')
+    if (record.libraryHash !== fromLibraryHash && record.libraryHash !== toLibraryHash) throw new Error('引用快照属于另一个文献库，已保留文件。')
+    const snapshot = validateSnapshot(record.snapshot)
+    const oldId = createHash('sha256').update(encode({ schema: 1, libraryHash: fromLibraryHash, snapshot })).digest('hex')
+    const newId = createHash('sha256').update(encode({ schema: 1, libraryHash: toLibraryHash, snapshot })).digest('hex')
+    if (match[1] !== (record.libraryHash === fromLibraryHash ? oldId : newId)) throw new Error('引用快照标识与内容不一致，已保留文件。')
+    snapshotMap.set(oldId, newId)
+    snapshots++
+    if (oldId === newId) continue
+    const destination = join(snapshotsDirectory, `${newId}.json`)
+    await publishExact(snapshotsDirectory, destination, encode({ schema: 1, libraryHash: toLibraryHash, snapshot }), ANNOTATION_SNAPSHOT_MAX_BYTES)
+    if (destination !== path) { await unlink(path); snapshotsRenamed++ }
+  }
+
+  const reverse = new Map([...snapshotMap].map(([oldId, newId]) => [newId, oldId]))
+  for (const entry of await directoryEntries(requestsDirectory)) {
+    if (entry.name.startsWith('.pending-')) continue
+    const match = /^([a-f0-9]{64})\.json$/.exec(entry.name)
+    if (!match || !entry.isFile() || entry.isSymbolicLink()) throw new Error('引用请求目录包含无法识别的文件，已保留文件。')
+    const path = join(requestsDirectory, entry.name), record = await boundedJSONFile(path, 4096)
+    if (!record || typeof record !== 'object' || record.schema !== 1 || !HASH.test(record.libraryHash || '') || !HASH.test(record.snapshotId || '')) throw new Error('引用请求记录格式无效，已保留文件。')
+    if (record.libraryHash !== fromLibraryHash && record.libraryHash !== toLibraryHash) throw new Error('引用请求属于另一个文献库，已保留文件。')
+    for (const field of ['paperId', 'sessionId', 'requestId']) if (typeof record[field] !== 'string' || !record[field]) throw new Error('引用请求记录格式无效，已保留文件。')
+    const identity = { libraryHash: record.libraryHash, paperId: record.paperId, sessionId: record.sessionId, requestId: record.requestId }
+    const expectedKey = createHash('sha256').update(encode(identity)).digest('hex')
+    if (match[1] !== expectedKey) throw new Error('引用请求标识与内容不一致，已保留文件。')
+    const alreadyRekeyed = record.libraryHash === toLibraryHash
+    const oldSnapshotId = alreadyRekeyed ? reverse.get(record.snapshotId) : record.snapshotId
+    const newSnapshotId = alreadyRekeyed ? record.snapshotId : snapshotMap.get(record.snapshotId)
+    if (!oldSnapshotId || !newSnapshotId) throw new Error('引用请求指向缺失的引用快照，已保留文件。')
+    const oldIdentity = { libraryHash: fromLibraryHash, paperId: record.paperId, sessionId: record.sessionId, requestId: record.requestId }
+    const newIdentity = { libraryHash: toLibraryHash, paperId: record.paperId, sessionId: record.sessionId, requestId: record.requestId }
+    const oldKey = createHash('sha256').update(encode(oldIdentity)).digest('hex')
+    const newKey = createHash('sha256').update(encode(newIdentity)).digest('hex')
+    requests++
+    if (oldKey === newKey) continue
+    const next = { ...record, libraryHash: toLibraryHash, snapshotId: newSnapshotId }
+    const destination = join(requestsDirectory, `${newKey}.json`)
+    await publishExact(requestsDirectory, destination, encode(next), 4096)
+    if (destination !== path) { await unlink(path); requestsRenamed++ }
+  }
+  return { snapshots, snapshot_renames: snapshotsRenamed, requests, request_renames: requestsRenamed, previousLibraryHash: fromLibraryHash, libraryHash: toLibraryHash, snapshotMap }
 }
 
 /** Immutable, private source snapshots. PDF annotations remain authoritative.

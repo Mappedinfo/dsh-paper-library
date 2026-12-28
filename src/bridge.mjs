@@ -109,6 +109,13 @@ export async function core(request, options = {}) {
   );
 }
 
+/** Internal helper for the offline whole-library backup command. The action is
+ * deliberately absent from the browser/tool allowlist. */
+export async function snapshotLibraryDatabase(output, options = {}) {
+  if (typeof output !== 'string' || !output.trim()) throw new Error('需要备份数据库的目标路径。');
+  return core({ action: 'library_snapshot', output }, options);
+}
+
 function scanKey(request, options) {
   const stable = value => Array.isArray(value) ? value.map(stable)
     : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])])) : value;

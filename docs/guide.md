@@ -267,7 +267,7 @@ PDF 工具栏的「文内搜索」可点击展开或收起，⌘/Ctrl + F 直接
 
 内容导航分为 **文献 / 画板 / LaTeX 写作 / 阅读项目**，搜索与分类共用一行，库计数和表格操作在其下；文献的阅读项目筛选与类型、范围、排序合并。阅读项目按学习或研究主题组织文献，与 LaTeX 写作项目分开；项目目录支持检索、分页与新建，打开后直接浏览成员文献及已关联的画板和写作项目。选择条目后，「路径」和「关联」按钮按需展开当前路径与关联内容，不再常驻占行；通过阅读项目建立的联系会注明来源，不按名称推断关联或移动文件。检索栏限制宽度。选定 LaTeX 写作项目后，同排「编译版本」按钮打开版本面板；成功手动编译保存源码、PDF 和自审快照。四个入口共用导航与列表样式，切换前保护未保存改动，详见[内容导航](workspace-navigation.md)。
 
-草稿、引用选择、阅读位置、旧版偏好、语言记录与难词本存入 `$DSH_HOME/paper-library/<文献库哈希>/state`；未设置 `DSH_HOME` 时使用 `~/.dsh`。不同浏览器连接同一个 DSH 服务时共享这些文件。文献与 PDF 继续放在配置的文献库目录，主对话继续使用 DSH 原生会话文件。浏览器只保留当前操作所需的内存数据，不把内容写入 localStorage 或浏览器缓存。旧版浏览器草稿会在首次打开时迁移并核对；冲突版本另存为本机备份，可从「导出旧草稿」取回。同时编辑发生冲突时，界面保留当前未保存文字并提供导出，不会覆盖另一窗口的版本。
+草稿、引用选择、阅读位置、旧版偏好、语言记录与难词本存入 `$DSH_HOME/paper-library/<文献库哈希>/state`；未设置 `DSH_HOME` 时使用 `~/.dsh`。不同浏览器连接同一个 DSH 服务时共享这些文件。文献与 PDF 继续放在配置的文献库目录，主对话继续使用 DSH 原生会话文件。浏览器只保留当前操作所需的内存数据，不把内容写入 localStorage 或浏览器缓存。旧版浏览器草稿会在首次打开时迁移并核对；冲突版本另存为本机备份，可从「导出旧草稿」取回。同时编辑发生冲突时，界面保留当前未保存文字并提供导出，不会覆盖另一窗口的版本。迁移整个资料库请使用[整库备份、恢复与迁移](library-backup.md)，不要只复制 `pdfs/` 或手工改状态信封。
 
 资料库默认在 `~/.local/share/dsh-paper-library`。PDF 导入时复制到该目录；原件不修改。关闭 Zotero 后可以继续使用全部本地功能。模型功能需要连接经过身份验证的 DSH 服务；同一服务可从不同浏览器访问。独立预览服务可以管理和阅读资料，但没有单独连接 DSH 模型的代理。
 
@@ -276,6 +276,24 @@ PDF 工具栏的「文内搜索」可点击展开或收起，⌘/Ctrl + F 直接
 插件内的资料详情、论文对话、百科与语言词条、后台整理、研究难点及对话窗口共用标题拖拽：拖动标题空白处或移动图标；聚焦移动图标后可用方向键移动，Shift 加速。窗口可前置、调整大小并恢复位置，缩小桌面窗口后保持可触达。资料窗口的左右切换会重新停靠。论文关联数据集是非阻断窗口，始终显示它绑定的原条目；切换论文后仍按该条目保存关系，删除继续要求明确确认。
 
 在 DSH 中，文献库、画板、LaTeX 和 Slides 的工具栏提供「返回 DSH」，全屏时也保留。返回前先检查写入和草稿；保存失败或存在冲突时留在当前页面。嵌入式标签使用宿主返回动作，DSH 挂载路径下独立打开的页面返回同源首页；独立预览服务不显示此入口。
+
+### 批量导入本地 PDF
+
+- 少量文件可直接拖入或逐个选择；大量本地 PDF 使用 `library_import`（或 CLI `import`）的目录分页：`{"path":"/path/to/pdfs","limit":100,"offset":0}`。目录必须在资料库之外，会递归枚举其中的 PDF；每页最多 100 个，单个目录最多 20000 个候选。
+- 返回 `total_files`、`offset`、`limit`、`next_offset`、`done`。只要 `next_offset` 不为空，就把它作为下一次的 `offset` 继续并保持相同的 `limit`，直到 `done:true`。不要每次都从 0 开始，已导入文件会作为 duplicates 跳过。
+- `library_import` 是写工具，默认 `requireToolApproval:true` 仍通过 DSH 的审批流程。如果宿主在 never-ask／自动拒绝模式下没有完成审批，代理会收到拒绝，不能把这次调用当作成功。可改用 `paper-library --library <资料库> < request.json`（源码检出版本为 `node src/cli.mjs --library <资料库> < request.json`），请求体与工具参数相同，包含 `{"action":"import","path":"...","limit":100,"offset":0}`；或在确认信任该工作流后由部署方调整 `requireToolApproval`。
+- 返回字段与目录限制见 [操作接口 · import](api.md)，技能说明见 [paper-library-fetch](../skills/paper-library-fetch/SKILL.md)。
+
+## 整库备份、恢复与迁移
+
+只复制 `pdfs/` 会保留 PDF 与单篇内嵌题录，但会丢失目录数据库、引用快照／请求绑定和 Paper Library state。完整备份、恢复命令、manifest 校验、自动重绑定以及 DSH 原生会话的限制见 [整库备份、恢复与跨路径迁移](library-backup.md)。常用命令：
+
+```sh
+paper-library backup --output /path/to/new-backup [--library /path/to/library] [--state-home /path/to/DSH-home]
+paper-library restore --backup /path/to/new-backup --to /path/to/new-library [--state-home /path/to/DSH-home]
+```
+
+备份和恢复前停止 DSH 及分析、导入任务；恢复目标资料库及其 state 必须不存在或为空。恢复会自动重写 state 信封与修订号、引用快照／请求以及 state 中的快照 ID，但不迁移 DSH 原生会话文件；换路径后论文会话 ID 会重新计算。导入带 `paper-library.csl.json` 的 PDF 时会提示单篇元数据可迁移、其余状态需要整库备份。
 
 ## 图片细节矩形框与自由笔画
 
@@ -431,7 +449,7 @@ AI 按连续阅读方式回应释义、复述、追问、批判或联想，区�
 
 数据集、版本、关联、固定来源和结构化草稿位于资料库 SQLite；笔记正文在 `knowledge/notes/*.md`，草稿和生成请求记录使用 DSH-home 文件存储。支持 CAS 冲突提示、显式核对和中断后的笔记恢复。浏览器缓存不承担持久化。
 
-导出范围有明确区别：APA／BibLaTeX／CSL JSON 是**引用元数据**；CSL JSON 还保留数据集与版本的身份映射。「导出知识记录」包含当前范围的已审核图、笔记及它们引用的来源。「RKOS」是带映射和损失报告的兼容子集；原版不支持的数据集原生来源仍保留在知识 JSON 中。以上均不等同于包含原始文件、全部草稿与会话的整库备份。详见[实施与存储约定](library-datasets-knowledge-design.md)和[验证记录](validation.md)。
+导出范围有明确区别：APA／BibLaTeX／CSL JSON 是**引用元数据**；CSL JSON 还保留数据集与版本的身份映射。「导出知识记录」包含当前范围的已审核图、笔记及它们引用的来源。「RKOS」是带映射和损失报告的兼容子集；原版不支持的数据集原生来源仍保留在知识 JSON 中。以上均不等同于包含原始文件、全部草稿与会话的整库备份；完整备份使用[整库备份、恢复与跨路径迁移](library-backup.md)。详见[实施与存储约定](library-datasets-knowledge-design.md)和[验证记录](validation.md)。
 
 ## 文献工作台
 

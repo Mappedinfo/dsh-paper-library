@@ -67,6 +67,7 @@ dsh plugin --profile web add @mappedinfo/dsh-paper-library
 | 全文分析、证据图谱与领域雷达 | [全文分析与图谱](https://mappedinfo.github.io/dsh-paper-library/docs/guide.html#全文分析与图谱浏览) · [领域与学者雷达](https://mappedinfo.github.io/dsh-paper-library/docs/field-radar.html) |
 | LaTeX 写作与 Slides | [文献工作台](https://mappedinfo.github.io/dsh-paper-library/docs/guide.html#文献工作台) · [Slides 工作台](https://mappedinfo.github.io/dsh-paper-library/docs/slides-workbench.html) |
 | 数据集、知识记录与无界面分析 | [数据集与知识工作流](https://mappedinfo.github.io/dsh-paper-library/docs/guide.html#数据集与知识工作流) · [无界面分析](https://mappedinfo.github.io/dsh-paper-library/docs/headless-analysis.html) |
+| 整库备份、恢复与迁移 | [整库备份、恢复与跨路径迁移](https://mappedinfo.github.io/dsh-paper-library/docs/library-backup.html) |
 
 ## 直接打开
 

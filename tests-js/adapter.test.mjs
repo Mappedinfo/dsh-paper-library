@@ -18,6 +18,14 @@ test('tool requests remove deployment overrides and resolve imports from calling
   assert.deepEqual(requestFromTool(spec, { path: 'paper.pdf', library: '/wrong', python: '/wrong', action: 'save_feedback', content_base64: 'abc' }, { agent: { session: { header: { cwd: '/tmp/workspace' } } } }), { action: 'import', path: '/tmp/workspace/paper.pdf' })
 })
 
+test('library_import tool exposes directory paging parameters', () => {
+  const spec = TOOL_SPECS.find(spec => spec.name === 'library_import')
+  assert.match(spec.parameters.path.description, /directory of PDFs/)
+  assert.equal(spec.parameters.offset.type, 'integer')
+  assert.equal(spec.parameters.limit.type, 'integer')
+  assert.deepEqual(requestFromTool(spec, { offset: 100, limit: 100, library: '/wrong' }, {}), { action: 'import', offset: 100, limit: 100 })
+})
+
 async function* complete(text = 'Grounded response') {
   yield { type: 'block-end', block: { type: 'text', text } }
   yield { type: 'finish', reason: { kind: 'stop' } }

@@ -34,6 +34,8 @@ const TOPIC_OF = {
   'docs/library-datasets-knowledge-design.md': 'library',
   'docs/bulk-import-design.md': 'library',
   'docs/external-sources.md': 'library',
+  'docs/library-backup.md': 'library',
+  'docs/library-backup.en.md': 'library',
   'docs/pdf-metadata-audit.md': 'library',
   'docs/auto-parse-flow.md': 'library',
   'docs/headless-analysis.md': 'analysis',

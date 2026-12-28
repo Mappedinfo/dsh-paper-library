@@ -37,6 +37,13 @@ The repository ships a Manifest V3 extension in `chrome-extension/` ([installati
 
 The standalone interface supports local library work. The integrated paper conversation requires DSH. Most detailed guides linked below are currently in Chinese; this page provides the English overview and setup instructions.
 
+### Batch import a local PDF directory
+
+- For a large local folder, call `library_import` with `{"path":"/path/to/pdfs","limit":100,"offset":0}`. The directory must be outside the managed library; it is enumerated recursively, up to 100 PDFs per page and 20,000 candidates per directory.
+- The result returns `total_files`, `offset`, `limit`, `next_offset` and `done`. While `next_offset` is not null, pass it as the next `offset` and keep the same `limit` until `done:true`. Starting again at 0 only produces duplicates.
+- `library_import` is a write tool. With the default `requireToolApproval:true`, the host approval flow still applies; if the host automatically rejects approval (for example in a never-ask mode), the call fails and must not be reported as imported. An alternative is `paper-library --library <library> < request.json` (or `node src/cli.mjs --library <library> < request.json` from a checkout), using the same request body with `{"action":"import","path":"...","limit":100,"offset":0}`, or an explicit deployment decision to change `requireToolApproval`.
+- See the [import operation](api.md) and [paper-library-fetch](../skills/paper-library-fetch/SKILL.md).
+
 ## Collect, organize, and cite
 
 - Import PDFs, public paper URLs, DOI and arXiv links, or metadata in JSON, RIS, and BibTeX. Zotero exports can be imported without turning the plugin into a Zotero extension.
@@ -155,6 +162,17 @@ Background work yields to reading and saving. Structure scans wait for idle read
 Custom settings also control disk index budgets and free-space reserves. These are workload and cache targets, **not a hard memory cap on all of DSH or the browser**. Budget or disk-space pauses display a reason and retain completed work so you can adjust settings and continue. Deleting a derived index does not delete the PDF or its annotations.
 
 Managed PDFs, credentials, local settings, and private catalogs are not part of this public repository. See [API and configuration](api.md) and [validation scope](validation.md) for implementation details and measurement boundaries.
+
+## Back up, restore, and migrate a library
+
+Copying only `pdfs/` keeps PDFs and single-paper embedded metadata, but loses the catalog database, reference snapshots/request bindings and Paper Library state. Stop DSH and analysis/import jobs before a backup or restore. The official commands are:
+
+```sh
+paper-library backup --output /path/to/new-backup [--library /path/to/library] [--state-home /path/to/DSH-home]
+paper-library restore --backup /path/to/new-backup --to /path/to/new-library [--state-home /path/to/DSH-home]
+```
+
+Backups contain a consistent SQLite snapshot, `pdfs/`, `.paper-library/` and Paper Library state with a checksum manifest. Restore verifies every file, requires an absent or empty target library and state directory, and automatically rebinds state envelopes/revisions, reference snapshots, request keys and snapshot IDs referenced in state. DSH-native conversation files and settings are not included; a different path produces new paper session IDs. Importing a PDF with `paper-library.csl.json` warns that single-paper metadata can move with the PDF, while projects, knowledge, analysis and reading state require a whole-library backup. Details: [Back up, restore, and migrate a library](library-backup.en.md).
 
 ## Try the demos
 

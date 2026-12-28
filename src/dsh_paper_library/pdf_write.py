@@ -177,6 +177,8 @@ class PdfWrites:
                     identifiers.append(value)
                     seen.add(identity)
             warnings = []
+            if embedded:
+                warnings.append("检测到内嵌题录（embedded-csl）：单篇元数据可随 PDF 迁移；项目/知识/分析/阅读状态需要整库备份")
             if not any(text.strip() for text in text_parts):
                 warnings.append("No extractable text in the inspected pages; OCR was not run")
             if field_sources.get("title") in {"first-page-layout-heuristic", "filename-fallback"}:

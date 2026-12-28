@@ -24,7 +24,7 @@ test('bundled paper-library-fetch skill is discoverable and loadable through the
     assert.equal(loaded.path,skillPath);
     assert.deepEqual(loaded.resourceBase,{kind:'directory',path:skillDirectory});
     assert.equal(loaded.content,bundledFetchSkill().content);
-    assert.match(loaded.content,/library_import/);assert.match(loaded.content,/metadata_only/);
+    assert.match(loaded.content,/library_import/);assert.match(loaded.content,/metadata_only/);assert.match(loaded.content,/next_offset/);
     for(const expected of bundledLibrarySkills().slice(1)) {
       const actual=await ctx.skills.get(expected.name,{});
       assert.equal(actual.path,expected.path);

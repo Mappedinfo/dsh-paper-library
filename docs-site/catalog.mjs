@@ -41,6 +41,8 @@ export const labels = {
   'library-datasets-knowledge-design': ['文献、数据集与知识记录', 'Papers, datasets and knowledge records', 'zh'],
   'bulk-import-design': ['批量导入', 'Bulk imports', 'zh'],
   'external-sources': ['外部文献源', 'External paper sources', 'zh'],
+  'library-backup': ['整库备份与迁移（中文）', 'Backup and migration (Chinese)', 'zh'],
+  'library-backup-en': ['整库备份与迁移（英文）', 'Backup and migration (English)', 'en'],
   'pdf-metadata-audit': ['PDF 元数据检查', 'Audit PDF metadata', 'zh'],
   'auto-parse-flow': ['入库后的自动解析', 'Automatic parsing after import', 'zh'],
   'headless-analysis': ['无界面全文分析', 'Headless paper analysis', 'zh'],
@@ -83,6 +85,8 @@ export const counterparts = {
   'quick-start-en.html': 'quick-start.html',
   'guide.html': 'guide-en.html',
   'guide-en.html': 'guide.html',
+  'library-backup.html': 'library-backup-en.html',
+  'library-backup-en.html': 'library-backup.html',
   'community/showcase.html': 'community/showcase-en.html',
   'community/showcase-en.html': 'community/showcase.html',
 };

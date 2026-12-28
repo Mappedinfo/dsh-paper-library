@@ -10,8 +10,10 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import sqlite3
 import unicodedata
 import uuid
 from urllib.parse import urlsplit
@@ -811,6 +813,33 @@ def dispatch(request):
                 raise ValueError("Library export exceeds 10000 records; export a subset")
             rows = library.db.execute("SELECT id FROM papers WHERE id NOT IN (SELECT paper_id FROM paper_archive) ORDER BY citekey,id").fetchall()
             return {"items": [library.get(row[0]) for row in rows], "total": count}
+        if action == "library_snapshot":
+            output = request.get("output")
+            if not isinstance(output, str) or not output.strip() or not Path(output).expanduser().is_absolute():
+                raise ValueError("Snapshot output must be an absolute file path")
+            destination = Path(output).expanduser().resolve()
+            if destination.is_relative_to(library.root):
+                raise ValueError("Snapshot output must be outside the managed library")
+            if destination.exists():
+                raise ValueError("Snapshot output already exists")
+            if not destination.parent.is_dir():
+                raise ValueError("Snapshot parent directory does not exist")
+            target = sqlite3.connect(destination)
+            try:
+                library.db.backup(target)
+                target.execute("PRAGMA journal_mode=DELETE")
+                integrity = target.execute("PRAGMA integrity_check").fetchone()[0]
+                target.commit()
+                if integrity != "ok":
+                    raise ValueError("SQLite snapshot integrity check failed")
+            except Exception:
+                target.close()
+                destination.unlink(missing_ok=True)
+                raise
+            else:
+                target.close()
+            os.chmod(destination, 0o600)
+            return {"path": str(destination), "bytes": destination.stat().st_size, "integrity": integrity, "schema": 3}
         if action == "status":
             counts = library.db.execute("SELECT count(*) AS total,count(paper_archive.paper_id) AS archived FROM papers LEFT JOIN paper_archive ON paper_archive.paper_id=papers.id").fetchone()
             synced = library.db.execute("SELECT sum(missing=0) AS indexed,sum(missing=1) AS missing FROM external_files").fetchone()

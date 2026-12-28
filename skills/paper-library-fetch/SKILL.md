@@ -11,9 +11,12 @@ description: "将已确定论文的 DOI、arXiv 或公开链接下载到 Paper L
 
 - 对 DOI、arXiv ID、PDF 直链或论文页面调用 `library_import`：`{"url":"论文链接或 arXiv ID"}`，DOI 也可用 `{"doi":"10.…/…"}`。
 - 对已存在的 PDF 调用 `library_import`：`{"path":"本地 PDF 的路径"}`。相对路径以当前 DSH 会话工作区为基准。
+- 本地目录批量导入：`{"path":"本地 PDF 目录的路径","offset":0,"limit":100}`。目录需在资料库之外，每页最多 100 个 PDF；相对路径同样以当前会话工作区为基准。返回 `total_files`、`offset`、`limit`、`next_offset`、`done`；`next_offset` 非空时把它作为下一次的 `offset`（保持相同 `limit`）继续，直到 `done:true`。不要每页都从 0 重新开始，否则已导入的文件只会成为 duplicates。单篇 PDF、CSL/Zotero JSON、RIS、BibTeX 仍用 `path`，在线获取用 `doi` 或 `url`。
 - Chrome 扩展剪藏 arXiv 页面（或声明 arXiv 标识的论文页面）时，会在网页剪藏成功后自动使用同一套公开获取流程追加对应 PDF，并按 arXiv 标识复用已有文献条目；无需另行调用 `library_import`。
 - 只有标题时，先用当前可用的检索工具结合作者、年份定位 DOI 或官方页面；多义标题不要随意取第一个结果。本技能不承诺未安装的 MCP 或浏览器 provider 可用。
-- 用户已经指定下载或导入的论文就直接处理；批量按顺序执行，逐篇报告结果。已有管理副本会去重或复用。
+- 用户已经指定下载或导入的论文就直接处理；多个已下载的本地 PDF 优先用目录分页批量导入，不要逐篇调用；在线获取按顺序执行并逐篇报告结果。已有管理副本会去重或复用。
+
+默认部署的 `requireToolApproval` 会让写工具按宿主审批流程请求确认。若用户无法完成批量导入审批，可请用户改用 `paper-library` CLI（源码检出版本为 `node src/cli.mjs --library <资料库> < request.json`，请求体如上），或由部署方明确调整审批配置；不要把被拒绝的导入误报为成功。
 
 导入工具负责公开链接解析、流式下载、PDF 可读性校验、最多前三页的本地资料提取、经题名匹配的 DOI 资料补全，以及管理副本命名。格式是 `作者-年份-标题--稳定标识.pdf`；缺失作者或年份保留明确占位，原件不改动。题名匹配失败、扫描件或识别不完整时使用 `parse.needs_review` 和 warnings 表示待核验，不能编造缺失信息。
 
