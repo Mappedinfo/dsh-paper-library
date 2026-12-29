@@ -3242,6 +3242,68 @@ window.PaperLatexWorkspace = (() => {
     optionDraft.addEventListener('change', () => { draftMode = optionDraft.checked; updateStopModeChip(); });
     optionAuto.addEventListener('change', () => { if (optionAuto.checked && autoCircuitOpen) resumeAutoCompile(); else void setAutoCompile(optionAuto.checked); });
     optionClean.addEventListener('click', () => { compileOptions.open = false; void compileOnce('manual', { cleanBuild: true }); });
+
+    // Toolbar has overflow-x:auto (clips overflow-y). Portal the options menu to body while open.
+    let optionsMenuFloating = false, optionsViewVisibilityObserver = null;
+    const optionsMenuDoc = compileOptions.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    const optionsMenuWin = optionsMenuDoc?.defaultView || (typeof window !== 'undefined' ? window : null);
+    const positionCompileOptionsMenu = () => {
+      if (!optionsMenuFloating || !compileOptionsSummary.getBoundingClientRect) return;
+      const rect = compileOptionsSummary.getBoundingClientRect();
+      const width = Math.max(236, compileOptionsMenu.offsetWidth || 236);
+      const height = compileOptionsMenu.offsetHeight || 180;
+      const vw = optionsMenuWin?.innerWidth || 1024, vh = optionsMenuWin?.innerHeight || 768;
+      const left = Math.max(8, Math.min(vw - width - 8, rect.left));
+      let top = rect.bottom + 6;
+      if (top + height > vh - 8 && rect.top - height - 6 >= 8) top = rect.top - height - 6;
+      compileOptionsMenu.style.left = `${Math.round(left)}px`;
+      compileOptionsMenu.style.top = `${Math.round(Math.max(8, top))}px`;
+    };
+    const closeCompileOptionsMenu = () => { if (compileOptions.open) compileOptions.open = false; };
+    const onOptionsOutsidePointer = event => {
+      const target = event.target;
+      if (!target || compileOptions.contains?.(target) || compileOptionsMenu.contains?.(target)) return;
+      closeCompileOptionsMenu();
+    };
+    const onOptionsKeydown = event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeCompileOptionsMenu();
+      compileOptionsSummary.focus?.();
+    };
+    const onToolbarScrollForOptions = () => { if (optionsMenuFloating) positionCompileOptionsMenu(); };
+    const unfloatCompileOptionsMenu = () => {
+      if (!optionsMenuFloating) return;
+      optionsMenuFloating = false;
+      optionsMenuDoc.removeEventListener('pointerdown', onOptionsOutsidePointer, true);
+      optionsMenuDoc.removeEventListener('keydown', onOptionsKeydown, true);
+      optionsMenuWin?.removeEventListener('resize', closeCompileOptionsMenu);
+      toolbar.removeEventListener('scroll', onToolbarScrollForOptions);
+      optionsViewVisibilityObserver?.disconnect();
+      optionsViewVisibilityObserver = null;
+      compileOptionsMenu.classList.remove('latex-compile-options-floating');
+      compileOptionsMenu.style.removeProperty('left');
+      compileOptionsMenu.style.removeProperty('top');
+      compileOptions.appendChild(compileOptionsMenu);
+    };
+    compileOptions.addEventListener('toggle', () => {
+      if (!optionsMenuDoc?.body || !optionsMenuWin || typeof compileOptionsSummary.getBoundingClientRect !== 'function') return;
+      if (compileOptions.open && !optionsMenuFloating) {
+        optionsMenuFloating = true;
+        optionsMenuDoc.body.appendChild(compileOptionsMenu);
+        compileOptionsMenu.classList.add('latex-compile-options-floating');
+        positionCompileOptionsMenu();
+        optionsMenuDoc.addEventListener('pointerdown', onOptionsOutsidePointer, true);
+        optionsMenuDoc.addEventListener('keydown', onOptionsKeydown, true);
+        optionsMenuWin.addEventListener('resize', closeCompileOptionsMenu);
+        toolbar.addEventListener('scroll', onToolbarScrollForOptions, { passive: true });
+        if (typeof optionsMenuWin.MutationObserver === 'function') {
+          optionsViewVisibilityObserver = new optionsMenuWin.MutationObserver(() => { if (view.hidden || view.classList?.contains('latex-hidden')) closeCompileOptionsMenu(); });
+          optionsViewVisibilityObserver.observe(view, { attributes: true, attributeFilter: ['hidden', 'class'] });
+        }
+      } else if (!compileOptions.open && optionsMenuFloating) unfloatCompileOptionsMenu();
+    });
     autoResume.addEventListener('click', () => resumeAutoCompile());
 
     // ---- versions -----------------------------------------------------------------
@@ -3807,7 +3869,7 @@ window.PaperLatexWorkspace = (() => {
           ai: { available: ai.available, proposal: ai.proposal?.id || null },
         }),
       },
-    dispose() { void rememberProject();clearTimeout(memoryTimer);disposed = true; view.removeEventListener('keydown', onWorkspaceShortcut); document.removeEventListener('keydown', onWorkspaceShortcut); if (termDialog.open) termDialog.close(); resetCitationDialog(); cancelAiRun({ quiet: true }); clearPublicRetrieval(); cancelTranslation(); reviewer?.dispose(); writingTools?.dispose(); formulas?.destroy(); sourceEditor?.destroy(); cancelReads(); clearRendered(); if (mediaUrl) URL.revokeObjectURL(mediaUrl); resizeObserver?.disconnect(); window.removeEventListener('resize', requestResize); window.removeEventListener('beforeunload', protectDraft);document.removeEventListener('visibilitychange',saveHiddenPosition);window.removeEventListener('pagehide',saveLeavingPosition); document.removeEventListener('selectionchange', pdfSelectionChanged); clearTimeout(timer); clearTimeout(compileTimer); clearTimeout(spellTimer); view.hidden = true; document.body.classList.remove('latex-focused'); },
+    dispose() { unfloatCompileOptionsMenu();void rememberProject();clearTimeout(memoryTimer);disposed = true; view.removeEventListener('keydown', onWorkspaceShortcut); document.removeEventListener('keydown', onWorkspaceShortcut); if (termDialog.open) termDialog.close(); resetCitationDialog(); cancelAiRun({ quiet: true }); clearPublicRetrieval(); cancelTranslation(); reviewer?.dispose(); writingTools?.dispose(); formulas?.destroy(); sourceEditor?.destroy(); cancelReads(); clearRendered(); if (mediaUrl) URL.revokeObjectURL(mediaUrl); resizeObserver?.disconnect(); window.removeEventListener('resize', requestResize); window.removeEventListener('beforeunload', protectDraft);document.removeEventListener('visibilitychange',saveHiddenPosition);window.removeEventListener('pagehide',saveLeavingPosition); document.removeEventListener('selectionchange', pdfSelectionChanged); clearTimeout(timer); clearTimeout(compileTimer); clearTimeout(spellTimer); view.hidden = true; document.body.classList.remove('latex-focused'); },
     };
   }
   return { create, extractBoldHeadingLines };

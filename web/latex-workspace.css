@@ -437,18 +437,24 @@ body > #latex-view { height: 100dvh; }
 .latex-preview-empty-actions { display: flex; gap: 8px; justify-content: center; }
 #latex-pane-pdf { position: relative; overflow: hidden; }
 .latex-compile-options { position: relative; flex: 0 0 auto; }
-.latex-compile-options > summary { list-style: none; cursor: pointer; user-select: none; display: inline-flex; align-items: center; height: 30px; box-sizing: border-box; }
+.latex-compile-options > summary { list-style: none; cursor: pointer; user-select: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; box-sizing: border-box; padding: 4px 9px; border: 1px solid var(--dsw-alias-border-l4, var(--line)); border-radius: var(--dsw-radius-xs, 4px); background: var(--dsw-specific-input-major, var(--paper)); color: var(--ink); font-size: 12px; }
 .latex-compile-options > summary::-webkit-details-marker { display: none; }
-.latex-compile-options[open] > summary { background: var(--latex-active-bg); }
+.latex-compile-options > summary::after { content: ""; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 4px solid currentColor; opacity: .65; transition: transform .12s ease; }
+.latex-compile-options[open] > summary { background: var(--pl-hover, var(--latex-active-bg)); border-color: var(--pl-selected-border, var(--latex-active-border)); }
+.latex-compile-options[open] > summary::after { transform: rotate(180deg); opacity: .95; }
 .latex-compile-options-menu {
   position: absolute; top: calc(100% + 4px); left: 0; z-index: 40;
-  display: flex; flex-direction: column; align-items: stretch; gap: 8px;
-  min-width: 236px; max-width: calc(100vw - 24px); padding: 10px 12px;
-  border: 1px solid var(--line); border-radius: var(--dsw-radius-md, 8px);
-  background: var(--paper); color: var(--ink); box-shadow: var(--shadow);
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  min-width: 252px; max-width: calc(100vw - 24px); padding: 8px;
+  border: 1px solid var(--dsw-alias-border-l4, var(--line)); border-radius: 8px;
+  background: var(--paper); color: var(--ink);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, .14), 0 2px 6px rgba(15, 23, 42, .08);
 }
-.latex-compile-options:not([open]) > .latex-compile-options-menu { display: none; }
-.latex-compile-options-menu .latex-check { cursor: pointer; font-size: 12px; white-space: normal; }
+.latex-compile-options-menu.latex-compile-options-floating { position: fixed; top: auto; left: auto; right: auto; bottom: auto; z-index: 1200; margin: 0; }
+.latex-compile-options-menu .latex-check { cursor: pointer; font-size: 12px; white-space: normal; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px; border-radius: 5px; margin: 0; color: var(--ink); }
+.latex-compile-options-menu .latex-check:hover { background: var(--pl-hover, var(--dsw-alias-interactive-bg-hover)); }
+.latex-compile-options-menu .latex-check input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: #098842; flex: none; }
+.latex-compile-options-menu #latex-opt-clean-build { justify-content: center; border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; padding-top: 8px; margin-top: 2px; color: var(--ink); }
 .latex-stop-mode-chip { font-size: 11px !important; color: var(--dsw-alias-state-warning-primary, #b86e00); }
 .latex-auto-resume { font-size: 11px !important; }
 

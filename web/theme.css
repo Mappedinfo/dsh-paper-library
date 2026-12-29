@@ -1566,3 +1566,204 @@ body.latex-focused .reading-sidebar-tabs .reading-panel-button {
 .latex-outline-fallback-note { font-size: 12px; line-height: 1.5; margin: 4px 8px 6px; color: var(--dsw-alias-label-secondary); }
 
 .latex-outline .latex-file-open { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+
+/* Surface hierarchy: Overleaf cool-slate chrome & floating PDF + Office ribbon chrome/tab-card grouping.
+ * Independent of --dsw-alias-bg-layer-* (all #fff in host light mode); --paper and body bg stay host base. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --pl-chrome-bg: #f4f5f6;
+  --pl-chrome-subtle: #f8f9fa;
+  --pl-recessed-bg: #e7e9ee;
+  --pl-canvas-bg: #e7e9ee;
+  --pl-hover-bg: #e7e9ee;
+  --pl-control-bg: #ffffff;
+  --pl-control-border: #d0d5dd;
+  --pl-selected-bg: color-mix(in srgb, var(--dsw-alias-link) 9%, #ffffff);
+  --pl-selected-border: color-mix(in srgb, var(--dsw-alias-link) 42%, transparent);
+  --pl-card-shadow: 0 1px 2px rgba(30, 37, 48, .07);
+  --pl-pdf-shadow: 0 2px 4px rgba(30, 37, 48, .12), 0 8px 20px rgba(30, 37, 48, .10);
+  --pl-accent-fill: #098842;
+  --pl-accent-hover: #1e6b41;
+  --pl-accent-ink: #ffffff;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --pl-chrome-bg: #1f2530;
+  --pl-chrome-subtle: #1b222c;
+  --pl-recessed-bg: #2b3546;
+  --pl-canvas-bg: #242e3c;
+  --pl-hover-bg: #313c4f;
+  --pl-control-bg: #252f3d;
+  --pl-control-border: #495365;
+  --pl-selected-bg: color-mix(in srgb, var(--dsw-alias-link) 20%, #1b222c);
+  --pl-selected-border: color-mix(in srgb, var(--dsw-alias-link) 45%, transparent);
+  --pl-card-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+  --pl-pdf-shadow: 0 8px 20px rgba(0, 0, 0, .35);
+  --pl-accent-fill: #26b072;
+  --pl-accent-hover: #38cc89;
+  --pl-accent-ink: #062414;
+}
+:root[data-theme] .topbar {
+  background: var(--pl-chrome-bg);
+  border-bottom-color: var(--pl-control-border);
+}
+:root[data-theme] .topbar .topbar-actions .button:hover:not(:disabled),
+:root[data-theme] .topbar .reader-ribbon .button:hover:not(:disabled),
+:root[data-theme] .topbar .reader-ribbon .tab:hover:not(:disabled),
+:root[data-theme] .topbar .reader-ribbon > details > summary:hover {
+  background: var(--pl-hover-bg);
+  color: var(--ink);
+}
+
+/* Office active tab = raised white card connected to content; panel toggle = soft accent chip (distinct). */
+:root[data-theme] .topbar .reader-ribbon .view-tab[aria-pressed="true"],
+:root[data-theme] .topbar .reader-ribbon .view-tab.active,
+:root[data-theme] .topbar .reader-ribbon .view-tab[aria-pressed="true"]:hover:not(:disabled),
+:root[data-theme] .topbar .reader-ribbon .view-tab.active:hover:not(:disabled) {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--pl-control-border);
+  border-bottom: 2px solid var(--dsw-alias-link);
+  border-radius: 6px;
+  box-shadow: none;
+  font-weight: 600;
+}
+:root[data-theme] .topbar .reader-ribbon .panel-toggle[aria-pressed="true"],
+:root[data-theme] .topbar .reader-ribbon .panel-toggle.active,
+:root[data-theme] .topbar .reader-ribbon .panel-toggle[aria-pressed="true"]:hover:not(:disabled),
+:root[data-theme] .topbar .reader-ribbon .panel-toggle.active:hover:not(:disabled) {
+  background: var(--pl-selected-bg);
+  color: var(--ink);
+  border-color: var(--pl-selected-border);
+  font-weight: 600;
+}
+
+/* Library cards on a cool-slate shelf, with unmistakable selected state. */
+:root[data-theme] .library-pane { background: var(--pl-chrome-subtle); }
+:root[data-theme] .paper-card {
+  background: var(--paper);
+  border: 1px solid var(--pl-recessed-bg);
+  border-radius: 6px;
+  margin-bottom: 4px;
+  box-shadow: var(--pl-card-shadow);
+}
+:root[data-theme] .paper-card:hover,
+:root[data-theme] .catalog-expanded .paper-card:hover {
+  background: var(--paper);
+  border-color: var(--pl-control-border);
+}
+:root[data-theme] .paper-card.selected,
+:root[data-theme] .catalog-expanded .paper-card.selected,
+:root[data-theme] .catalog-expanded .paper-entry.selected > .paper-card {
+  background: var(--pl-selected-bg);
+  border-color: var(--pl-selected-border);
+  box-shadow: inset 3px 0 0 var(--dsw-alias-link);
+}
+:root[data-theme] .catalog-table th { background: var(--pl-chrome-bg); color: var(--ink); border-bottom-color: var(--pl-control-border); }
+:root[data-theme] .catalog-table tbody tr:hover td { background: var(--pl-chrome-bg); }
+:root[data-theme] .catalog-table tr.selected td { background: var(--pl-selected-bg); }
+
+/* Chips & segmented groups read as real surfaces instead of 6% alpha ghosts. */
+:root[data-theme] .chip { background: var(--pl-recessed-bg); color: var(--ink); }
+:root[data-theme] .chip:hover { background: var(--pl-control-border); }
+
+/* Inspector section group bands (Office / Zotero property inspector). */
+:root[data-theme] .inspector-section > summary {
+  background: var(--pl-chrome-bg);
+  color: var(--ink);
+  font-weight: 600;
+  padding: 7px 10px;
+  border-radius: 5px;
+  margin: 3px 0 2px;
+}
+:root[data-theme] .inspector-section > summary:hover { background: var(--pl-recessed-bg); }
+
+/* Reading PDF canvas: recessed slate backdrop so white pages float. */
+:root[data-theme] #continuous-reader { background: var(--pl-canvas-bg); }
+:root[data-theme] #continuous-reader.pdr-dark-pdf { background: #151b24; }
+:root[data-theme] .pdr-page-slot { box-shadow: var(--pl-pdf-shadow); border-radius: 2px; }
+:root[data-theme] #continuous-reader.pdr-dark-pdf .pdr-page-slot { box-shadow: 0 2px 8px rgba(0, 0, 0, .45); }
+
+/* LaTeX workbench chrome vs white editor vs slate PDF canvas (Overleaf layering). */
+:root[data-theme] .latex-toolbar { background: var(--pl-chrome-bg); border-bottom-color: var(--pl-control-border); }
+:root[data-theme] .latex-toolbar select {
+  background-color: var(--pl-control-bg);
+  border: 1px solid var(--pl-control-border);
+  border-radius: 5px;
+  color: var(--ink);
+}
+:root[data-theme] .latex-toolbar select:hover:not(:disabled) { border-color: var(--dsw-alias-link); }
+:root[data-theme] #latex-compile,
+:root[data-theme] #latex-compile.button.primary {
+  background: var(--pl-accent-fill);
+  color: var(--pl-accent-ink);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(9, 136, 66, .2);
+}
+:root[data-theme] #latex-compile:hover:not(:disabled) {
+  background: var(--pl-accent-hover);
+  color: var(--pl-accent-ink);
+}
+:root[data-theme] #latex-compile:disabled { opacity: .55; box-shadow: none; }
+:root[data-theme] .latex-toolbar-divider { background: var(--pl-control-border); height: 20px; }
+:root[data-theme] .latex-layout-controls { background: var(--pl-control-bg); border-color: var(--pl-control-border); }
+:root[data-theme] .latex-layout-button[aria-pressed="true"] { background: var(--pl-recessed-bg); color: var(--ink); font-weight: 600; }
+
+/* LaTeX left navigator: cool chrome rail + raised white active tab. */
+:root[data-theme] .latex-navigator { background: var(--pl-chrome-bg); border-right-color: var(--pl-control-border); }
+:root[data-theme] .latex-nav-tabs { background: var(--pl-chrome-bg); border-bottom-color: var(--pl-control-border); }
+:root[data-theme] .latex-nav-tab { border: 1px solid transparent; border-radius: 6px; color: var(--ink); }
+:root[data-theme] .latex-nav-tab:hover { background: var(--pl-hover-bg); }
+:root[data-theme] .latex-nav-tab[aria-selected="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--pl-control-border);
+  box-shadow: var(--pl-card-shadow);
+  font-weight: 600;
+}
+:root[data-theme] .latex-outline button:hover,
+:root[data-theme] .latex-navigator .latex-file-row:hover { background: var(--pl-hover-bg); }
+
+/* Editor breadcrumb & PDF preview header share one chrome tone; active preview tab is a raised card. */
+:root[data-theme] .latex-breadcrumb { background: var(--pl-chrome-bg); border-bottom-color: var(--pl-control-border); color: var(--ink); }
+:root[data-theme] .latex-preview-toolbar,
+:root[data-theme] .latex-preview-head { background: var(--pl-chrome-bg); border-bottom-color: var(--pl-control-border); }
+:root[data-theme] .latex-preview-toolbar .latex-pdf-tools,
+:root[data-theme] .latex-preview-head .latex-pdf-tools { background: transparent; }
+:root[data-theme] .latex-tabs { background: transparent; }
+:root[data-theme] .latex-tab { border-radius: 6px; border: 1px solid transparent; color: var(--ink); }
+:root[data-theme] .latex-tab:hover { background: var(--pl-hover-bg); }
+:root[data-theme] .latex-tab.active {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--pl-control-border);
+  box-shadow: var(--pl-card-shadow);
+  font-weight: 600;
+}
+:root[data-theme] .latex-pdf-tools [aria-pressed="true"] {
+  background: var(--paper);
+  border-color: var(--pl-control-border);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--pl-card-shadow);
+}
+:root[data-theme] .latex-preview { background: var(--pl-canvas-bg); }
+:root[data-theme] .latex-preview.latex-dark-pdf { background: #151b24; }
+:root[data-theme] .latex-page { box-shadow: var(--pl-pdf-shadow); border-radius: 2px; }
+:root[data-theme] .latex-footer { background: var(--pl-chrome-bg); border-top-color: var(--pl-control-border); }
+:root[data-theme] .latex-status { color: var(--muted); }
+
+/* LaTeX view owns an independent editor theme (data-latex-theme with its own color-scheme and --paper/--ink).
+ * Derive chrome/canvas elevation from those local tokens so dark editor inside light app (or reverse) never mismatches. */
+#latex-view {
+  --pl-chrome-bg: color-mix(in srgb, var(--ink) 6%, var(--paper));
+  --pl-chrome-subtle: color-mix(in srgb, var(--ink) 3%, var(--paper));
+  --pl-recessed-bg: color-mix(in srgb, var(--ink) 12%, var(--paper));
+  --pl-canvas-bg: color-mix(in srgb, var(--ink) 12%, var(--paper));
+  --pl-hover-bg: color-mix(in srgb, var(--ink) 10%, var(--paper));
+  --pl-control-bg: var(--panel);
+  --pl-control-border: color-mix(in srgb, var(--ink) 20%, var(--paper));
+  --pl-card-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 12%, transparent);
+}

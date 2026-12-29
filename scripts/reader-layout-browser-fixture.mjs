@@ -138,6 +138,34 @@ try {
   await page.getByRole('button', { name: '新建', exact: true }).click(); await page.locator('.app-shell .toolbar').waitFor();
   assert.equal(await page.getByRole('button', { name: '返回文献库', exact: true }).locator('svg').count(), 1);
   record('Slides chooser and editor share an arrow return button and create a local project');
+
+  const latexDir = join(run, 'synthetic-latex-project');
+  await mkdir(latexDir, { recursive: true });
+  await writeFile(join(latexDir, 'main.tex'), '\\documentclass{article}\n\\begin{document}\n\\section{Synthetic}\nHello.\n\\end{document}\n');
+  await dispatch({ action: 'latex_project_create', root: latexDir }, { library, python });
+  await page.goto(origin + '/?view=latex');
+  await page.locator('#latex-compile-options > summary').waitFor({ state: 'visible' });
+  const projectValue = await page.evaluate(() => document.getElementById('latex-project')?.value || '');
+  if (!projectValue) {
+    await page.evaluate(() => {
+      const sel = document.getElementById('latex-project');
+      const opt = Array.from(sel.options).find(o => o.value);
+      if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    });
+  }
+  await page.locator('#latex-compile-options > summary').click();
+  await page.waitForFunction(() => {
+    const menu = document.body.querySelector(':scope > .latex-compile-options-menu');
+    if (!menu) return false;
+    const r = menu.getBoundingClientRect();
+    return r.width > 100 && r.height > 60 && r.top >= 0 && r.bottom <= window.innerHeight;
+  });
+  await page.locator('#latex-opt-draft-mode').click();
+  assert.equal(await page.evaluate(() => document.getElementById('latex-compile-options').open), true);
+  await page.locator('#latex-opt-draft-mode').click();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('latex-compile-options').open && Boolean(document.querySelector('#latex-compile-options > .latex-compile-options-menu')));
+  record('LaTeX compile options dropdown escapes toolbar overflow clipping and closes cleanly on Esc');
   assert.deepEqual(errors, []); assert.equal(aiCalls, 0);
   record('no browser errors, external requests or model calls');
 } finally {
