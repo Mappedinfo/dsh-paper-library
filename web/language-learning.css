@@ -58,16 +58,19 @@ body.language-focused > .wiki-dialog.wiki-standalone[open] {
   max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0;
   box-shadow: none; background: var(--paper, var(--surface));
 }
-.wiki-workspace-tabs { display: flex; align-items: center; gap: 4px; flex: none; }
-.wiki-workspace-tabs .button { border-color: transparent; background: transparent; color: var(--muted); font-size: 15px; font-weight: 600; padding: 6px 11px; }
-.wiki-workspace-tabs .button[aria-pressed="true"] { color: var(--dsw-alias-link); background: var(--dsw-alias-interactive-bg-active); box-shadow: inset 0 -2px currentColor; }
+.wiki-workspace-tabs { display: flex; align-items: center; gap: 4px; flex: none; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.wiki-workspace-tabs .button { border: 1px solid transparent; border-radius: 6px; background: transparent; box-shadow: none; outline: none; font-size: 14px; font-weight: 500; padding: 6px 10px; color: var(--dsw-alias-label-secondary); }
+.wiki-workspace-tabs .button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); border-color: transparent; color: var(--dsw-alias-label-primary); box-shadow: none; }
+.wiki-workspace-tabs .button[aria-pressed="true"] { color: var(--dsw-alias-label-primary); background: transparent; border-color: transparent; border-radius: 0; box-shadow: inset 0 -2px var(--dsw-alias-label-primary); font-weight: 500; outline: none; }
+.wiki-workspace-tabs .button[aria-pressed="true"]:hover:not(:disabled) { background: transparent; color: var(--dsw-alias-label-primary); box-shadow: inset 0 -2px var(--dsw-alias-label-primary); }
+.wiki-workspace-tabs .button:focus-visible { outline: 2px solid var(--dsw-alias-link); outline-offset: 2px; }
 .wiki-standalone > .wiki-header { flex: none; flex-wrap: wrap; gap: 8px; padding: 11px 18px; }
 .wiki-standalone .wiki-header-main { flex-wrap: wrap; gap: 8px 14px; }
 .wiki-standalone .wiki-status { flex: 1 1 180px; text-align: right; }
 .wiki-standalone > .wiki-search { flex: none; flex-wrap: wrap; gap: 8px; padding: 11px 18px; }
-.wiki-standalone .wiki-layout { grid-template-columns: 240px minmax(0, 1fr); }
+.wiki-standalone .wiki-layout { grid-template-columns: 200px minmax(0, 1fr); }
 .wiki-standalone .wiki-index-sort, .wiki-standalone .wiki-index-list { padding-inline: 14px; }
-.wiki-standalone .wiki-article { padding: 22px 30px; }
+.wiki-standalone .wiki-article { padding: 16px 18px; }
 .wiki-standalone .paper-floating-grip { display: none; }
 .wiki-standalone .language-context-row { margin-bottom: 14px; }
 .wiki-standalone .wiki-word-heading, .wiki-standalone .wiki-pronunciation { margin-top: 0; }
@@ -93,9 +96,24 @@ body.language-focused > .wiki-dialog.wiki-standalone[open] {
   .wiki-standalone .wiki-status { flex-basis: 100%; text-align: left; }
   .wiki-standalone > .wiki-search { padding: 9px 10px; gap: 6px; }
   .wiki-standalone > .wiki-search input { min-width: 120px; }
-  .wiki-standalone .wiki-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(112px, 27vh) minmax(0, 1fr); }
-  .wiki-standalone .wiki-index { border-right: 0; border-bottom: 1px solid var(--line); }
+  .wiki-standalone .wiki-layout { grid-template-columns: 180px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .wiki-standalone .wiki-index { border-right: 1px solid var(--line); border-bottom: 0; }
   .wiki-standalone .wiki-index-sort, .wiki-standalone .wiki-index-list { padding: 7px 10px; }
-  .wiki-standalone .wiki-article { padding: 16px; }
+  .wiki-standalone .wiki-article { padding: 16px 14px; }
   .wiki-standalone > .language-panel-embedded { padding: 16px; }
+}
+
+@media (max-width: 560px) {
+  .wiki-standalone .wiki-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(104px, 20vh, 160px) minmax(0, 1fr); }
+  .wiki-standalone .wiki-index { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+.wiki-article :is(.wiki-source-actions, .wiki-speech-row, .wiki-pronunciation) > .button:not(.primary):not(.wiki-prose .button),
+.wiki-article > .button:not(.primary) {
+  box-sizing: border-box; min-height: 26px; height: auto; padding: 2px 9px; font-size: 12px; font-weight: 500; line-height: 1.35;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-1, var(--surface));
+  color: var(--dsw-alias-label-primary); box-shadow: none; text-decoration: none;
+}
+.wiki-article :is(.wiki-source-actions, .wiki-speech-row, .wiki-pronunciation) > .button:not(.primary):hover:not(:disabled),
+.wiki-article > .button:not(.primary):hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover); border-color: var(--dsw-alias-border-l4); color: var(--dsw-alias-label-primary); text-decoration: none;
 }

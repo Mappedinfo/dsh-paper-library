@@ -71,6 +71,7 @@ async function fixture(override = () => undefined, { review = false, versions = 
   vm.runInNewContext(searchSource, globals)
   vm.runInNewContext(source, globals)
   const ui = window.PaperLatexWorkspace.create({ api, onContext, rail, onSettingsClose })
+  ids.get('latex-view').clientWidth = 1200
   await ui.open(); return { ui, ids, calls, revoked, urls, window, document, timers }
 }
 
@@ -220,6 +221,8 @@ test('the annotation rail keeps drafts without a separate writing panel', async 
   assert.deepEqual(Array.from(registered[0].aliases), ['latex-review'])
   const panel = registered[0].element
   const navigator = f.ids.get('latex-navigator'), navToggle = f.ids.get('latex-nav-toggle')
+  assert.equal(panel.hidden, true, 'Rail starts closed until the user opens it')
+  await f.ids.get('latex-ai-open').dispatch('click')
   assert.equal(panel.hidden, false)
   assert.equal(navigator.hidden, false)
   await navToggle.dispatch('click')

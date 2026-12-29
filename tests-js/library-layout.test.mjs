@@ -43,6 +43,7 @@ test('settings moves the original export control and retains its click handler',
     set id(value) { this._id = value; ids.set(value, this) } get id() { return this._id }
     append(...nodes) { for (const n of nodes) { if (n.parentElement) n.parentElement.children = n.parentElement.children.filter(x => x !== n); n.parentElement = this; this.children.push(n) } }
     setAttribute(name, value) { this[name] = value }
+    removeAttribute(name) { delete this[name] }
     addEventListener(name, fn) { this.events[name] = fn }
     removeEventListener() {}
     showModal() { this.open = true } close() { this.open = false }

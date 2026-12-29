@@ -11,7 +11,7 @@
 
   try { theme.setPalette(localStorage.getItem(key)); } catch { /* 使用工作台的默认配色。 */ }
   window.addEventListener('storage', event => {
-    if (event.key === key || event.key === null) theme.setPalette(event.newValue || 'jade');
+    if (event.key === key || event.key === null) theme.setPalette(event.newValue || 'system');
   });
   window.PaperLibraryAppearance = { apply };
 })();

@@ -11,7 +11,7 @@ const writing = { section: 'latex', current: { kind: 'latex', id: 'synthetic-wri
 const tick = () => new Promise(resolve => setImmediate(resolve))
 function fixture(search, records = new Map(), snapshot = null, historyState = null) {
   const params = new URLSearchParams(search), paper = params.get('paper'), view = params.get('view') || 'library'
-  const calls = [], reads = [], state = { active: null, page: 1 }
+  const calls = [], reads = [], libraryCalls = [], state = { active: null, page: 1 }
   const context = {
     URLSearchParams, TextEncoder, Uint8Array, crypto: webcrypto, location: { search },
     history: { state: historyState, replaceState(value) { this.state = value } },
@@ -24,27 +24,32 @@ function fixture(search, records = new Map(), snapshot = null, historyState = nu
     announceReady() {}, loadStatus: async () => {}, ensureCatalogLoaded: async () => {}, publishPaperTabLabel() {}, loadModels() {},
     applyEntryView: async () => calls.push(['entry', view]),
     openPaper: async id => { state.active = { id }; state.page = records.get('reader:' + id)?.page || 1; calls.push(['paper', id]); return 1 },
+    workbenchUI: { setTable: value => libraryCalls.push(['table', value]) }, readingPanels: { showLibrary: () => libraryCalls.push(['showLibrary']) },
     restoreReaderState: async () => { const saved = context.readerRestore; if (saved) { state.active = { id: saved.paperId }; state.page = saved.page; } },
     paperChatUI: { available: () => true }, toast: message => { throw Error(message) },
   }
   context.window.parent = context.window
   vm.createContext(context); vm.runInContext(storage + '\n' + initialize, context)
-  return { context, state, calls, reads, records }
+  return { context, state, calls, reads, records, libraryCalls }
 }
 
-test('a reading tab ignores another tab’s last writer while that writer resumes its own workspace', async () => {
+test('a fresh library tab lands on catalog home without restoring the global last paper, while a session snapshot restores its paper', async () => {
   const records = new Map([['workspace:last:main', writing], ['reader', { paperId: 'paper-a' }], ['reader:paper-a', { paperId: 'paper-a', page: 4 }]])
   const writer = fixture('?workspace=writer-tab', records), reader = fixture('?workspace=reader-tab', records)
   writer.context.publishWorkspaceState(writing); await writer.context.workspaceStateKey(); await tick()
   const writerKey = await writer.context.workspaceStateKey(), readerKey = await reader.context.workspaceStateKey()
   assert.notEqual(writerKey, readerKey)
   await reader.context.initialize()
-  assert.equal(reader.state.active.id, 'paper-a'); assert.equal(reader.state.page, 4)
-  assert.deepEqual(reader.calls, []); assert.equal(reader.reads.includes('workspace:last:main'), false)
+  assert.equal(reader.state.active, null)
+  assert.deepEqual(reader.libraryCalls, [['table', true], ['showLibrary']])
+  assert.deepEqual(reader.calls, []); assert.equal(reader.reads.includes('reader'), false); assert.equal(reader.reads.includes('workspace:last:main'), false)
   const reopened = fixture('?workspace=writer-tab', records); await reopened.context.initialize()
   assert.deepEqual(reopened.calls, [['navigate', 'latex', 'synthetic-writer']])
   reader.context.publishWorkspaceState({ section: 'paper', current: { kind: 'paper', id: 'paper-a' }, table: false }); await tick()
   assert.equal(records.get(writerKey).section, 'latex')
+  const session = fixture('?workspace=reader-tab', records, { paperId: 'paper-a', page: 4, tab: 'reader' })
+  await session.context.initialize()
+  assert.equal(session.state.active.id, 'paper-a'); assert.equal(session.state.page, 4); assert.deepEqual(session.libraryCalls, [])
 })
 
 test('explicit paper entry takes precedence over saved and late host workspace restoration', async () => {

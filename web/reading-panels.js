@@ -3,6 +3,7 @@
 // native-conversation state stay owned by the original reader components.
 window.PaperReadingPanels = (() => {
   const names = new Set(['annotations','metadata','chat']);
+  const SHORT_TAB_LABELS = { 'pdf-search': '搜索' };
   function create({root,annotationsRoot,conversationRoot,metadataRoot,libraryRoot,sidebarToggle,onAnnotationsRequest,onChatVisibility,onPanelChange,toast,persistence}) {
     if (!root || !annotationsRoot || !conversationRoot || !metadataRoot) throw new Error('Reading panels require the workspace and three existing content roots');
     let sidebar = null, side = 'left', sideRevision=0, chatOpen = false, collapsed = false, paper = null, disposed = false, lastChatVisible = false, readingActive=true, sharedOpen=false, railWidth=null;
@@ -35,7 +36,7 @@ window.PaperReadingPanels = (() => {
       const tablist=make('div','reading-sidebar-tabs');tablist.setAttribute('role','tablist');tablist.setAttribute('aria-label','阅读侧栏内容');
       libraryTab=button('资料库',showLibrary);libraryTab.id='reading-sidebar-library';
       annotationsTab=button('批注',()=>{if(onAnnotationsRequest)onAnnotationsRequest();else show('annotations');});annotationsTab.id='reading-sidebar-annotations';
-      for(const [tab,panel] of [[libraryTab,libraryContent.id],[annotationsTab,annotationsRoot.id]]){tab.setAttribute('role','tab');tab.setAttribute('aria-controls',panel);}
+      for(const [tab,panel,full] of [[libraryTab,libraryContent.id,'资料库'],[annotationsTab,annotationsRoot.id,'批注']]){tab.setAttribute('role','tab');tab.setAttribute('aria-controls',panel);tab.setAttribute('aria-label',full);tab.title=full;}
       const selectTab=tab=>{tab.focus();tab.click();};
       listen(tablist,'keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const tabs=[libraryTab,annotationsTab,...[...extraPanels.values()].map(panel=>panel.tab)].filter(tab=>!tab.hidden&&!tab.disabled);const index=tabs.indexOf(event.target);const next=event.key==='Home'?tabs[0]:event.key==='End'?tabs.at(-1):tabs[(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];if(next)selectTab(next);});
       tablist.append(libraryTab,annotationsTab);
@@ -66,7 +67,7 @@ window.PaperReadingPanels = (() => {
     const resizer=workspace?make('div','reading-rail-resizer'):null;
     if(resizer){
       resizer.id='reading-rail-resizer';resizer.setAttribute('role','separator');resizer.setAttribute('aria-orientation','vertical');resizer.setAttribute('aria-label','拖动调整阅读与批注栏宽度');resizer.tabIndex=0;resizer.hidden=true;
-      const clampWidth=value=>Math.max(160,Math.min(720,Math.round(value)));
+      const clampWidth=value=>{const w=workspace?.getBoundingClientRect?.().width||0, maxByWorkspace=w>0?Math.max(160,Math.min(360,Math.floor(w*0.36))):320;return Math.max(160,Math.min(Math.min(720,maxByWorkspace),Math.round(value)));};
       function applyWidth(value){railWidth=clampWidth(value);workspace.style.setProperty('--rail-width',`${railWidth}px`);}
       function removeWidth(){railWidth=null;workspace.style.removeProperty('--rail-width');}
       const measureWidth=()=>libraryRoot.getBoundingClientRect().width;
@@ -91,6 +92,7 @@ window.PaperReadingPanels = (() => {
         drag=null;resizer.classList.remove('is-active');
       };
       listen(resizer,'pointerup',finish);listen(resizer,'pointercancel',finish);listen(resizer,'lostpointercapture',finish);
+      listen(window,'resize',()=>{if(!disposed&&railWidth!==null)applyWidth(railWidth);});
       listen(resizer,'keydown',event=>{
         if(drag||!['ArrowLeft','ArrowRight'].includes(event.key))return;
         event.preventDefault();
@@ -207,8 +209,8 @@ window.PaperReadingPanels = (() => {
       if(disposed)throw new Error('Reading panels are disposed');
       if(extraPanels.has(id))return extraPanels.get(id);
       if(panelAliases.has(id)||!Array.isArray(aliases)||new Set(aliases).size!==aliases.length||aliases.some(alias=>typeof alias!=='string'||!alias.trim()||alias===id||names.has(alias)||extraPanels.has(alias)||panelAliases.has(alias)))throw new Error('Panel aliases must be unique unused names');
-      const tab=button(label,()=>{if(sidebar===id&&!reading)close(id);else show(id);});
-      tab.id=`reading-sidebar-${id}`;tab.setAttribute('role','tab');tab.setAttribute('aria-controls',element.id||id);
+      const tab=button(SHORT_TAB_LABELS[id]||label,()=>{if(sidebar===id&&!reading)close(id);else show(id);});
+      tab.id=`reading-sidebar-${id}`;tab.setAttribute('role','tab');tab.setAttribute('aria-controls',element.id||id);tab.setAttribute('aria-label',label);tab.title=label;
       if(!element.id)element.id=id;
       element.setAttribute('role','tabpanel');element.setAttribute('aria-labelledby',tab.id);element.hidden=true;
       const tablist=sharedHeader?sharedHeader.querySelector('.reading-sidebar-tabs'):null;

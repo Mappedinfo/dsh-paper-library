@@ -10,7 +10,7 @@
   --latex-syntax-command: light-dark(#195b91, #8ecaff);
   --latex-syntax-atom: light-dark(#75511c, #e5bf7a);
   --latex-syntax-string: light-dark(#88520f, #f7ad31);
-  --latex-path-font: 'PaperPixel', 'Andale Mono', Monaco, ui-monospace, monospace;
+  --latex-path-font: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   --latex-pane-head-height: 38px;
   --latex-nav-width: clamp(168px, 16vw, 214px);
   --latex-accent-color: var(--ink);
@@ -34,7 +34,8 @@
 #latex-view[hidden] { display: none; }
 #latex-view.latex-nav-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'editor'; }
 .latex-editor-surface { grid-area: editor; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-#latex-view[data-latex-path-font=mono] { --latex-path-font: ui-monospace, SFMono-Regular, Menlo, monospace; }
+#latex-view[data-latex-path-font=mono] { --latex-path-font: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); }
+#latex-view[data-latex-path-font=pixel] { --latex-path-font: 'PaperPixel', 'Andale Mono', Monaco, ui-monospace, monospace; }
 #latex-view[data-latex-path-font=system] { --latex-path-font: var(--sans); }
 #latex-view[data-latex-theme=parchment] {
   color-scheme: light;
@@ -358,6 +359,7 @@ body > #latex-view { height: 100dvh; }
   --latex-editor-gutter:color-mix(in srgb,var(--latex-editor-ink) 3%,var(--latex-editor-background,var(--panel)));
   --latex-editor-active:color-mix(in srgb,var(--latex-editor-ink) 6%,transparent);
 }
+.latex-editor-wrap:focus-within { box-shadow: inset 0 0 0 2px var(--dsw-alias-link, #4176e6); }
 /* 自选背景自动选用黑／白前景；保守的单色语法避免中间亮度背景上彩字不可读。 */
 #latex-view[data-latex-editor-tone=light] .latex-editor-wrap {color-scheme:light;--latex-editor-active:transparent;--latex-editor-ink:#000;--latex-editor-muted:#000;--latex-syntax-command:#000;--latex-syntax-atom:#000;--latex-syntax-string:#000;}
 #latex-view[data-latex-editor-tone=dark] .latex-editor-wrap {color-scheme:dark;--latex-editor-active:transparent;--latex-editor-ink:#fff;--latex-editor-muted:#fff;--latex-syntax-command:#fff;--latex-syntax-atom:#fff;--latex-syntax-string:#fff;}

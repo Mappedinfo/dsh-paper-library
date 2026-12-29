@@ -12,6 +12,7 @@ export const THEME_TOKENS = Object.freeze([
   '--dsw-alias-state-error-primary', '--dsw-alias-state-success-primary', '--dsw-alias-state-warn-primary',
   '--dsw-alias-state-warn-label', '--dsw-alias-state-warn-tertiary',
   '--dsw-alias-scrollbar-bg-l1', '--dsw-alias-scrollbar-hover-l1', '--dsw-font-family', '--dsh-content-font-size',
+  '--dsw-radius-xs', '--dsw-radius-sm', '--dsw-radius-md', '--dsw-radius-lg', '--dsw-radius-xl', '--dsw-radius-panel', '--dsw-corner-shape', '--ds-font-family-code',
 ])
 
 const TYPE = 'paper-library:theme'

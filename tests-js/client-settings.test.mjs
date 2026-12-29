@@ -1,16 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
 // Exercise the shipped browser module without adding React as a plugin runtime dependency.
-const compiled = await build({ entryPoints: [new URL('../src/client/settings.mjs', import.meta.url).pathname], bundle: true, write: false, platform: 'browser', format: 'cjs', external: ['react'] })
+const compiled = await build({ entryPoints: [fileURLToPath(new URL('../src/client/settings.mjs', import.meta.url))], bundle: true, write: false, platform: 'browser', format: 'cjs', external: ['react'] })
 const module = { exports: {} }
 const effects = []
 const react = {
   createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
   useState: initial => [initial, () => {}],
+  useRef: initial => ({ current: initial }),
   useEffect: callback => effects.push(callback),
 }
+new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(name => { assert.equal(name, 'react'); return react }, module, module.exports)
+const { SETTINGS_DEFAULTS, SETTINGS_NAMESPACE, valid, createSettingsCardModel, createHttpSettingsScope, createLanguageSettingsModel, PaperLibrarySettingsCard, PaperLibraryLanguageSettings, bindSettingsInvalidation, registerPaperLibrarySettings } = module.exports
 
 test('native annotation size control persists numeric values and rejects out of range sizes',async()=>{
   const fixture=scopeFixture(),model=createSettingsCardModel(fixture.scope);
@@ -21,8 +25,6 @@ test('native annotation size control persists numeric values and rejects out of 
   for(const value of [11,25,13.5,'20'])assert.equal(await model.set('annotation_font_size',value),false);
   model.dispose();
 });
-new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(name => { assert.equal(name, 'react'); return react }, module, module.exports)
-const { SETTINGS_DEFAULTS, SETTINGS_NAMESPACE, createSettingsCardModel, createHttpSettingsScope, createLanguageSettingsModel, PaperLibrarySettingsCard, PaperLibraryLanguageSettings, bindSettingsInvalidation, registerPaperLibrarySettings } = module.exports
 
 function scopeFixture(overrides = {}) {
   let snapshot = { status: 'ready', value: { ...SETTINGS_DEFAULTS }, base: { ...SETTINGS_DEFAULTS }, user: {}, revision: 1, writable: true, mode: 'host', ...overrides }
@@ -121,22 +123,36 @@ test('card subscribes to cross-surface accepted snapshots and releases subscript
 })
 
 function walk(node) { return [node, ...(node?.children ?? []).flatMap(child => child && typeof child === 'object' ? walk(child) : [])] }
-test('native card exposes all labelled controls, quota descriptions and honest persistence states', () => {
+test('native card exposes flat grouped labelled controls, no fieldset cards, and honest persistence states', () => {
   const fixture = scopeFixture({ status: 'loading' })
   const model = createSettingsCardModel(fixture.scope)
   const rendered = PaperLibrarySettingsCard({ model, t: key => key })
+  assert.equal(rendered.props.style.padding, 0)
+  assert.equal(rendered.props.style.border, undefined)
+  assert.equal(rendered.props.style.borderRadius, undefined)
+  assert.equal(rendered.props.style.background, undefined)
   const nodes = walk(rendered)
-  const controls = nodes.filter(node => ['input', 'select'].includes(node.type))
-  assert.equal(controls.length, 11)
+  assert.equal(nodes.filter(node => node.type === 'fieldset').length, 0, 'reading distribution is no longer a boxed fieldset')
+  const isControl = node => (['input', 'select'].includes(node.type) || node.type?.name === 'DraftInput') && String(node.props?.id || '').startsWith('paper-library-setting-')
+  const controls = nodes.filter(isControl)
+  assert.equal(controls.length, 21)
   for (const control of controls) {
     assert.equal(control.props.disabled, true)
-    assert.ok(nodes.some(node => node.type === 'label' && node.props.htmlFor === control.props.id))
-    assert.ok(nodes.some(node => node.props.id === control.props['aria-describedby']))
+    assert.ok(nodes.some(node => node.type === 'label' && node.props.htmlFor === control.props.id), control.props.id)
+    assert.ok(nodes.some(node => node.props.id === control.props['aria-describedby']), control.props.id)
+  }
+  for (const key of ['auto_review', 'sync_config', 'external_sources', 'resource_profile', ...Object.keys(SETTINGS_DEFAULTS).filter(key => key.startsWith('resource_') && key !== 'resource_profile')]) {
+    assert.ok(nodes.some(node => node.props?.id === `paper-library-setting-${key}`), key)
   }
   assert.ok(nodes.some(node => node.props.role === 'status' && node.children.includes('loading')))
   fixture.update({ status: 'ready' })
   const ready = walk(PaperLibrarySettingsCard({ model, t: key => key }))
-  assert.equal(ready.filter(node => node.type === 'input').every(node => node.props.checked === SETTINGS_DEFAULTS[node.props.id.replace('paper-library-setting-', '')] && !node.props.disabled), true)
+  const checkboxes = ready.filter(node => node.type === 'input' && node.props.type === 'checkbox')
+  assert.equal(checkboxes.length, 6)
+  assert.equal(checkboxes.every(node => node.props.checked === SETTINGS_DEFAULTS[node.props.id.replace('paper-library-setting-', '')] && !node.props.disabled), true)
+  const customInputs = ready.filter(node => node.type?.name === 'DraftInput' && node.props.type === 'number')
+  assert.equal(customInputs.length, 7)
+  assert.equal(customInputs.every(node => node.props.disabled), true, 'numeric resource budgets stay disabled outside custom profile')
   assert.ok(ready.some(node => node.type === 'p' && node.children.includes('model')))
 })
 
@@ -210,8 +226,9 @@ test('native registration is optional, uses the exact namespace, preserves unrel
   assert.equal(section.def.id, SETTINGS_NAMESPACE)
   assert.equal(section.def.label(), 'title')
   const content = walk(section.render(section.def.inject()))
-  assert.ok(content.some(node => node.type === PaperLibrarySettingsCard))
+  assert.ok(content.some(node => node.type === PaperLibrarySettingsCard && node.props.canReset === true))
   assert.ok(content.some(node => node.type === PaperLibraryLanguageSettings))
+  assert.ok(content.some(node => node.type?.name === 'PaperLibraryModelAndNetworkSettings'))
   assert.equal(messages.length, 1)
   stop(); assert.equal(fixture.listeners.size, 0)
   for (const dispose of disposers.reverse()) dispose?.()
@@ -219,8 +236,8 @@ test('native registration is optional, uses the exact namespace, preserves unrel
   assert.equal(window.listeners.size, 0)
 })
 
-test('native HTTP settings use the server CAS revision and restrict writes to selected fields', async () => {
-  let current = { backend: 'dsh', available: true, writable: true, revision: 'remote-a', value: { ...SETTINGS_DEFAULTS }, user: {}, base: { ...SETTINGS_DEFAULTS } }
+test('native HTTP settings use server CAS for updates and reset and expose resource metadata', async () => {
+  let current = { backend: 'dsh', available: true, writable: true, revision: 'remote-a', value: { ...SETTINGS_DEFAULTS }, user: {}, base: { ...SETTINGS_DEFAULTS }, resource_fields: { resource_memory_mb: { minimum: 128 } }, resource_profiles: { balanced: { values: {} } }, resource_warning: 'synthetic warning' }
   const calls = []
   const scope = createHttpSettingsScope(async (action, args) => {
     calls.push({ action, args })
@@ -228,15 +245,54 @@ test('native HTTP settings use the server CAS revision and restrict writes to se
       assert.equal(args.expected_revision, 'remote-a')
       current = { ...current, revision: 'remote-b', value: { ...current.value, ...args.patch }, user: { ...current.user, ...args.patch } }
     }
+    if (action === 'settings_reset') {
+      assert.equal(args.expected_revision, 'remote-b')
+      current = { ...current, revision: 'remote-c', value: { ...SETTINGS_DEFAULTS }, user: {} }
+    }
     return current
   })
   await scope.refresh()
+  assert.deepEqual(scope.getSnapshot().resourceFields, { resource_memory_mb: { minimum: 128 } })
+  assert.deepEqual(scope.getSnapshot().resourceProfiles, { balanced: { values: {} } })
+  assert.equal(scope.getSnapshot().resourceWarning, 'synthetic warning')
   const model = createSettingsCardModel(scope)
   assert.equal(await model.set('analysis_fill', false), true)
   assert.deepEqual(calls[1].args.patch, { analysis_fill: false })
-  assert.equal(await model.reset(), false, 'HTTP cannot silently reset unrelated preferences')
-  assert.equal(calls.filter(call => call.action === 'settings_reset').length, 0)
+  assert.equal(await model.reset(), true)
+  assert.equal(calls.filter(call => call.action === 'settings_reset').length, 1)
+  assert.deepEqual(scope.getSnapshot().user, {})
+  assert.equal(model.getSnapshot().state, 'saved')
   scope.dispose(); model.dispose()
+})
+
+test('defaults and validators cover automation, strings, resource budgets and dynamic network providers', async () => {
+  const { PAPER_LIBRARY_SETTINGS_DEFAULTS } = await import('../src/harness/settings.mjs')
+  const { MODEL_NETWORK_DEFAULTS } = await import('../src/model-network.mjs')
+  for (const [key, value] of Object.entries(SETTINGS_DEFAULTS)) assert.equal(value, PAPER_LIBRARY_SETTINGS_DEFAULTS[key], `default parity for ${key}`)
+  for (const [key, value] of Object.entries(MODEL_NETWORK_DEFAULTS)) assert.equal(SETTINGS_DEFAULTS[key], value, `network default parity for ${key}`)
+  assert.equal(SETTINGS_DEFAULTS.ui_palette, 'system')
+  assert.equal(SETTINGS_DEFAULTS.reading_distribution_enabled, false)
+  assert.equal(SETTINGS_DEFAULTS.auto_review, true)
+
+  assert.equal(valid('auto_review', true), true)
+  assert.equal(valid('auto_review', 'true'), false)
+  assert.equal(valid('network_proxy_url', 'http://127.0.0.1:7890'), true)
+  assert.equal(valid('network_proxy_url', 7890), false)
+  assert.equal(valid('network_proxy_url', 'x'.repeat(4097)), false)
+  assert.equal(valid('network_custom_provider', 'proxy'), true)
+  assert.equal(valid('network_custom_provider', 'socks'), false)
+  assert.equal(valid('sync_config', '/tmp/config.json'), true)
+  assert.equal(valid('sync_config', ''), true)
+  assert.equal(valid('resource_memory_mb', 512), true)
+  assert.equal(valid('resource_memory_mb', 1), false)
+  assert.equal(valid('resource_memory_mb', 512.5), false)
+  assert.equal(valid('unknown_key', true), false)
+
+  const fixture = scopeFixture(), model = createSettingsCardModel(fixture.scope)
+  assert.equal(await model.set('network_custom_provider', 'system'), true)
+  assert.equal(model.getSnapshot().scope.value.network_custom_provider, 'system')
+  assert.equal(await model.set('network_custom_provider', 'invalid'), false)
+  model.dispose()
 })
 
 test('language settings use their own revisions and retain drafts across failures and stale writes', async () => {
@@ -358,7 +414,8 @@ test('native reading distribution controls share defaults and save typed values 
   const backend = await import('../src/harness/settings.mjs');
   const fixture = scopeFixture({ user: { unrelated: 'keep' } }), model = createSettingsCardModel(fixture.scope);
   const nodes = walk(PaperLibrarySettingsCard({ model, t: key => key }));
-  assert.ok(nodes.some(node => node.type === 'legend' && node.children.includes('reading_distribution')));
+  assert.equal(nodes.filter(node => node.type === 'fieldset' || node.type === 'legend').length, 0);
+  assert.ok(nodes.some(node => node.props?.id === 'paper-library-setting-reading_distribution_enabled'));
   for (const key of ['reading_distribution_enabled', 'reading_distribution_mode', 'reading_distribution_ai', 'reading_distribution_smoothing']) assert.equal(SETTINGS_DEFAULTS[key], backend.PAPER_LIBRARY_SETTINGS_DEFAULTS[key]);
   const control = key => nodes.find(node => node.props.id === `paper-library-setting-${key}`);
   assert.deepEqual(control('reading_distribution_mode').children.map(node => node.props.value), ['density', 'bands']);

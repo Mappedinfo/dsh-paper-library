@@ -1672,8 +1672,16 @@ $('build-bibliography').addEventListener('click', buildBibliography);
 $('back-library').addEventListener('click', () => { document.querySelector('.workspace').classList.remove('show-detail'); paperChatUI?.visible(false); });
 for (const button of document.querySelectorAll('[data-tab]')) button.addEventListener('click', () => {
   const panel = button.dataset.tab === 'annotations' ? 'annotations' : button.dataset.tab === 'conversation' ? 'chat' : null;
-  if (panel && readingPanels?.visible(panel) && state.tab !== 'graph' && !workbenchUI?.isTable()) { readingPanels.close(panel); void switchTab('reader'); }
-  else void switchTab(button.dataset.tab);
+  if (panel && state.tab !== 'graph' && !workbenchUI?.isTable()) {
+    const wasOpen = Boolean(readingPanels?.visible(panel));
+    if (wasOpen) readingPanels.close(panel); else readingPanels?.show(panel);
+    const paperId = state.active?.id;
+    void switchTab('reader').then(() => {
+      if (panel === 'annotations' && !wasOpen && state.active?.id === paperId) { void loadAnnotations(paperId); loadFeedback(paperId); if (!paperChatUI?.available() && !currentHarnessRoute() && !state.models.length) loadModels(); }
+    });
+    return;
+  }
+  void switchTab(button.dataset.tab);
 });
 $('import-open').addEventListener('click', () => { errorAt('import-error', null); $('import-result').textContent = ''; openDialog('import-dialog'); });
 $('welcome-import').addEventListener('click', () => { if (state.libraryCount) { if (state.items[0]) openResource(state.items[0]); else { document.querySelector('.workspace').classList.remove('show-detail'); $('search').focus(); } } else { workbenchUI?.setTable(true); } });
@@ -1709,7 +1717,7 @@ document.addEventListener('drop', handleDrop);
 $('metadata-open').addEventListener('click', openMetadata); $('metadata-form').addEventListener('submit', event => { if (!workbenchUI) return saveMetadata(event); });
 $('attach-open').addEventListener('click', () => { if (!state.active) return; $('attach-form').dataset.itemId = state.active.id; errorAt('attach-error', null); openDialog('attach-dialog'); }); $('attach-form').addEventListener('submit', attachPdf);
 $('copy-apa').addEventListener('click', () => cite('apa'));
-const headerCitation=el('button','button subtle','复制 APA 7');headerCitation.id='toolbar-copy-apa';headerCitation.type='button';headerCitation.title='复制当前文献的 APA 7 引用';headerCitation.addEventListener('click',()=>void cite('apa'));$('toolbar-paper').after(headerCitation); $('export-bib').addEventListener('click', () => cite('biblatex')); $('export-notes').addEventListener('change', exportNotes);
+const headerCitation=el('button','button subtle','复制 APA 7');headerCitation.id='toolbar-copy-apa';headerCitation.type='button';headerCitation.title='复制当前文献的 APA 7 引用';headerCitation.hidden=true;headerCitation.addEventListener('click',()=>void cite('apa'));$('toolbar-paper').after(headerCitation); $('export-bib').addEventListener('click', () => cite('biblatex')); $('export-notes').addEventListener('change', exportNotes);
 $('previous-page').addEventListener('click', () => advancePage(-1)); $('next-page').addEventListener('click', () => advancePage(1));
 $('page-number').addEventListener('change', () => requestPage($('page-number').value));
 $('word-layer').addEventListener('pointerup', () => setTimeout(readSelection, 0)); $('word-layer').addEventListener('keyup', readSelection);
@@ -1732,7 +1740,7 @@ document.addEventListener('annotation-page',event=>{if(!['previous','next'].incl
 // Rail → PDF: clicking a card body (never its action buttons) reveals the
 // matching markup in the document and flashes it.
 $('annotation-list').addEventListener('click', event => {
-  if (event.target.closest('[data-note-action]') || event.target.closest('a, input, textarea, summary')) return;
+  if (event.target.closest('button, a, input, textarea, summary, details, [data-note-action]')) return;
   const card = event.target.closest('.annotation-card[data-annotation-id]');
   if (!card || !state.active?.pdf) return;
   const note = state.annotations.find(entry => entry.id === card.dataset.annotationId);
@@ -2008,10 +2016,12 @@ async function initialize() {
     initializedReader=true;
     const opened=await openPaper(target);
     if(opened===undefined&&target!==ENTRY_PAPER&&!state.active)await openPaper(ENTRY_PAPER);
-  } else {
-    try{const saved=await persistence?.get('reader');if(saved?.paperId){const detail=saved.page?saved:await persistence.get(`reader:${saved.paperId}`);if(detail){readerRestore=detail;durableReaderLoaded=true;}}}
-    catch(error){toast(`阅读位置读取失败：${error.message}`,true);}
+  } else if (readerRestore?.paperId) {
     initializedReader=true;await restoreReaderState();
+  } else {
+    durableReaderLoaded=true;readerRestore=null;initializedReader=true;
+    if(typeof workbenchUI!=='undefined')workbenchUI?.setTable(true);
+    if(typeof readingPanels!=='undefined')readingPanels?.showLibrary?.();
   }
   await restoreWorkspaceSnapshot(savedWorkspace);
   if(pendingReferenceOpen){const value=pendingReferenceOpen;pendingReferenceOpen=null;await openReferencedPaper(value);}
@@ -3091,7 +3101,12 @@ window.addEventListener('message', event => {
   });
 }
 // Shared local Lucide decoration survives later label/status updates.
-for(const[id,icon]of [['library-graph-open','waypoints'],['library-graph-refresh','refresh-cw'],['library-graph-fullscreen','layout-dashboard'],['catalog-expand','layout-dashboard'],['refresh','refresh-cw'],['settings-open','settings'],['settings-expand','layout-dashboard'],['settings-language','languages'],['slides-open','presentation'],['latex-open','file-text'],['board-open','layout-dashboard'],['paper-board-new','plus'],['paper-board-open','layout-dashboard'],['import-open','download'],['export-library','download'],['build-bibliography','file-text'],['catalog-archive','trash-2'],['metadata-open','circle-help'],['metadata-enrich','sparkles'],['ribbon-language','languages'],['ribbon-vocabulary','book-open'],['workspace-library','library'],['paper-datasets','layout-dashboard'],['knowledge-open','file-text'],['language-settings-open','settings'],['language-close','x'],['open-in-pane','panel-left'],['copy-apa','file-text'],['export-bib','download'],['project-new','plus'],['project-edit','pencil'],['project-archive','archive']]){const button=$(id);if(button&&window.PaperIcons){if(button.classList.contains('icon-button'))button.textContent='';window.PaperIcons.decorate(button,icon);}}
+for(const[id,icon]of [['library-graph-open','waypoints'],['library-graph-refresh','refresh-cw'],['library-graph-fullscreen','layout-dashboard'],['catalog-expand','maximize-2'],['refresh','refresh-cw'],['settings-open','settings'],['settings-expand','layout-dashboard'],['settings-language','languages'],['slides-open','presentation'],['latex-open','file-text'],['board-open','layout-dashboard'],['paper-board-new','plus'],['paper-board-open','layout-dashboard'],['import-open','download'],['export-library','download'],['build-bibliography','file-text'],['catalog-archive','trash-2'],['metadata-open','circle-help'],['metadata-enrich','sparkles'],['ribbon-language','languages'],['ribbon-vocabulary','book-open'],['workspace-library','library'],['paper-datasets','layout-dashboard'],['knowledge-open','file-text'],['language-settings-open','settings'],['language-close','x'],['open-in-pane','panel-left'],['copy-apa','file-text'],['export-bib','download'],['project-new','plus'],['project-edit','pencil'],['project-archive','archive']]){const button=$(id);if(button&&window.PaperIcons){if(button.classList.contains('icon-button'))button.textContent='';window.PaperIcons.decorate(button,icon);}}
 for(const tab of document.querySelectorAll('[data-tab]')){const icon={reader:'book-open',annotations:'pencil',conversation:'sparkles',graph:'waypoints'}[tab.dataset.tab];if(icon)window.PaperIcons?.decorate(tab,icon);}
+{
+  const hint=workbenchUI?.searchShortcutHint?.(navigator.userAgentData?.platform||navigator.platform||navigator.userAgent)||'Ctrl K';
+  const shortcut=$('catalog-search-shortcut');if(shortcut)shortcut.textContent=hint;
+  $('search')?.setAttribute('aria-keyshortcuts',hint==='⌘ K'?'Meta+K':'Control+K');
+}
 readingShell?.arrangeControls();
 initialize();

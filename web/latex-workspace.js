@@ -21,7 +21,7 @@ window.PaperLatexWorkspace = (() => {
   const PDF_PAGE_GAP = 16, PDF_PREVIEW_PADDING = 12;
   const MAX_PDF_SEARCH_HITS = 120;
   const SPLIT_MIN = 25, SPLIT_MAX = 75;
-  const DEFAULT_SETTINGS = { latex_starter: true, latex_auto_compile: true, latex_engine: 'xelatex', latex_theme: 'system', latex_editor_font: 'mono', latex_editor_font_size: 13, latex_editor_background: 'theme', latex_editor_line_height: 'normal', latex_path_font: 'pixel', latex_accent: 'system', latex_split: 50, latex_sync_folder: true };
+  const DEFAULT_SETTINGS = { latex_starter: true, latex_auto_compile: true, latex_engine: 'xelatex', latex_theme: 'system', latex_editor_font: 'mono', latex_editor_font_size: 13, latex_editor_background: 'theme', latex_editor_line_height: 'normal', latex_path_font: 'mono', latex_accent: 'system', latex_split: 50, latex_sync_folder: true };
 
   const EDITOR_FONTS = [
     ['mono', '系统等宽', 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'],
@@ -36,6 +36,7 @@ window.PaperLatexWorkspace = (() => {
   function create({api: transport, toast = () => {}, getLibrary = () => '', rail = null, onVersionSaved = () => {}, onContext = () => {}, onSettingsClose = () => {}}) {
     const make = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
     let projects = [], project = null, tree = null, file = null, revision = null, pageCount = 0, page = 1, tab = 'pdf', versionMode = 'compiled';
+    let userPreferredRail = false, navManualToggled = false, syncingNavigator = false;
     // Bind project actions to the location this window opened. A different
     // window may have changed it since this editor loaded its source.
     const api = (action, args = {}, options) => {
@@ -654,7 +655,14 @@ window.PaperLatexWorkspace = (() => {
       navToggle.setAttribute('aria-expanded', String(!navigator.hidden));
       if (layout !== 'source') requestResize();
     }
-    navToggle.addEventListener('click', () => setNavigatorVisible(navigator.hidden));
+    function syncNarrowNavigator() {
+      if (navManualToggled || syncingNavigator) return;
+      const width = view.getBoundingClientRect?.().width || view.clientWidth || 0;
+      if (!width || navigator.hidden === (width < 900)) return;
+      syncingNavigator = true;
+      try { setNavigatorVisible(width >= 900); } finally { syncingNavigator = false; }
+    }
+    navToggle.addEventListener('click', () => { navManualToggled = true; setNavigatorVisible(navigator.hidden); });
     const reviewPanel = make('section', 'latex-review-panel'); reviewPanel.id = 'latex-review-panel'; reviewPanel.setAttribute('aria-label', '批注');
     writingPanel.append(reviewPanel);
     const reviewer = window.PaperLatexReview?.create({ root: reviewPanel, api,
@@ -1143,7 +1151,7 @@ window.PaperLatexWorkspace = (() => {
         view.dataset.latexEditorTone=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>.179?'light':'dark';
       }else view.dataset.latexEditorTone='theme';
       sourceEditor?.requestMeasure?.();
-      settingPathFont.value = settings.latex_path_font || 'pixel';
+      settingPathFont.value = settings.latex_path_font || 'mono';
       view.dataset.latexPathFont = settingPathFont.value;
       const accent = /^#[a-f0-9]{6}$/i.test(settings.latex_accent) ? settings.latex_accent.toLowerCase() : 'system';
       settingAccent.value = accentPresets.some(([value]) => value === accent) ? accent : 'custom';
@@ -2221,6 +2229,7 @@ window.PaperLatexWorkspace = (() => {
     }
 
     function requestResize() {
+      syncNarrowNavigator();
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         if (!view.hidden && layout !== 'source' && tab === 'pdf' && pageCount) void renderPage(page, { scroll: false });
@@ -3096,7 +3105,11 @@ window.PaperLatexWorkspace = (() => {
         view.hidden = false;
         document.body.classList.add('latex-focused');
         setTab('pdf');
-        if (rail) showRail(true);
+        syncNarrowNavigator();
+        if (rail) {
+          if (userPreferredRail) showRail(true);
+          else if (rail.visible?.('latex-ai') || (!rail.setExternal && tab === 'ai')) showRail(false);
+        }
         void refreshWorkspace();
         if (wanted) await selectProject(wanted);
         else { project = null; await renderEmpty(); }
@@ -3154,6 +3167,7 @@ window.PaperLatexWorkspace = (() => {
     function syncRailToggle() { aiToggle.setAttribute('aria-checked', String(rail ? Boolean(rail.visible?.('latex-ai')) : tab === 'ai')); }
     aiToggle.addEventListener('click', () => {
       const open = rail ? !rail.visible?.('latex-ai') : tab !== 'ai';
+      userPreferredRail = open;
       showRail(open);
       if (open) void aiStatus();
     });

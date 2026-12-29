@@ -80,7 +80,7 @@ window.PaperReadingDistribution = (() => {
         if(value.unclassified_count)legend.append(make('span','',`未明 ${prefix}${value.unclassified_count}`));
         if(value.ai_reply_count)legend.append(make('span','',`AI 回复 ${prefix}${value.ai_reply_count}`));
         track.append(svg);box.append(track,legend);
-      }else{box.append(make('span','reading-distribution-placeholder'));}
+      }else if(!value){box.append(make('span','reading-distribution-placeholder'));}
     }
     function enqueue(row){
       if(disposed||!enabled||!row.visible||!row.element.isConnected||document.hidden)return;
@@ -104,7 +104,7 @@ window.PaperReadingDistribution = (() => {
       queueMicrotask(()=>{prune();if(!observer&&element.isConnected){row.visible=true;enqueue(row);}});return element;
     }
     function applyPreferences(value={}){
-      const next=value.reading_distribution_enabled!==false,changed=next!==enabled;enabled=next;mode=value.reading_distribution_mode==='bands'?'bands':'density';ai=value.reading_distribution_ai!==false;smoothing=Math.max(1,Math.min(6,Number(value.reading_distribution_smoothing)||3));
+      const next=value.reading_distribution_enabled===true,changed=next!==enabled;enabled=next;mode=value.reading_distribution_mode==='bands'?'bands':'density';ai=value.reading_distribution_ai!==false;smoothing=Math.max(1,Math.min(6,Number(value.reading_distribution_smoothing)||3));
       if(changed&&!enabled){epoch++;pending.length=0;controller?.abort();}prune();for(const row of rows.values()){render(row,current(row)?.value);if(enabled)enqueue(row);}
     }
     function invalidate(id){epoch++;controller?.abort();if(id)cache.delete(id);else cache.clear();for(const row of rows.values()){if(!id||row.item.id===id)render(row);enqueue(row);}}

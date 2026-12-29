@@ -58,6 +58,7 @@ test('settings keeps the directory and the same controls in dialog and full-page
   const f=fixture({api:()=>view(1)});
   const dialog=f.ids.get('library-settings'),trigger=f.ids.get('settings-open'),expand=f.ids.get('settings-expand');
   const sections=dialog.children[1].children[0];
+  f.window.parent=f.window;
   trigger.emit('click');await flush();
   assert.equal(dialog.open,true);
   assert.equal(sections.hidden,false);
@@ -252,7 +253,7 @@ test('resource drafts keep their original CAS revision across polling and preser
 
 
 for (const backend of ['local', 'dsh']) test(`reading distribution controls persist typed preferences and restore defaults (${backend})`, async () => {
-  const defaults = { reading_distribution_enabled: true, reading_distribution_mode: 'density', reading_distribution_ai: true, reading_distribution_smoothing: 3 };
+  const defaults = { reading_distribution_enabled: false, reading_distribution_mode: 'density', reading_distribution_ai: true, reading_distribution_smoothing: 3 };
   let values = { ...defaults, annotation_font_size: 18 }, user = { annotation_font_size: 18 }, revision = 1;
   const f = fixture({ api: (action, args) => {
     if (action === 'settings_update') { assert.equal(args.expected_revision, view(revision).revision); values = { ...values, ...args.patch }; user = { ...user, ...args.patch }; revision++; }
@@ -262,7 +263,7 @@ for (const backend of ['local', 'dsh']) test(`reading distribution controls pers
   await f.ui.refresh();
   const group = f.ids.get('settings-reading-distribution'); assert.ok(group);
   assert.ok(group.children.some(node => /不代表阅读完成率或理解程度/.test(node.textContent)));
-  assert.equal(f.ids.get('setting-reading_distribution_enabled').checked, true);
+  assert.equal(f.ids.get('setting-reading_distribution_enabled').checked, false);
   assert.equal(f.ids.get('setting-reading_distribution_mode').value, 'density');
   assert.equal(f.ids.get('setting-reading_distribution_ai').checked, true);
   assert.equal(f.ids.get('setting-reading_distribution_smoothing').value, '3');
@@ -276,11 +277,21 @@ for (const backend of ['local', 'dsh']) test(`reading distribution controls pers
   assert.equal(f.ids.get('setting-reading_distribution_enabled').checked, false);
   assert.equal(f.ids.get('setting-reading_distribution_smoothing').value, '6');
   f.ids.get('library-settings').children.find(node => node.tagName === 'footer').children.find(node => node.textContent === '恢复默认').emit('click'); await flush();
-  assert.equal(f.ids.get('setting-reading_distribution_enabled').checked, true);
+  assert.equal(f.ids.get('setting-reading_distribution_enabled').checked, false);
   assert.equal(f.ids.get('setting-reading_distribution_mode').value, 'density');
   assert.equal(f.ids.get('setting-reading_distribution_ai').checked, true);
   assert.equal(f.ids.get('setting-reading_distribution_smoothing').value, '3');
   assert.match(f.status(), /已保存到/); f.ui.dispose();
+});
+
+test('standalone palette and reading strip default to system palette and strip disabled before user overrides', async () => {
+  const f = fixture({ api: () => view(1) });
+  assert.equal(f.ids.get('setting-palette-system').checked, true, 'system palette selected from distribution/factory defaults');
+  assert.equal(f.ids.get('setting-reading_distribution_enabled').checked, false);
+  await f.ui.refresh();
+  assert.equal(f.ids.get('setting-palette-system').checked, true);
+  assert.equal(f.ids.get('setting-reading_distribution_enabled').checked, false);
+  f.ui.dispose();
 });
 
 test('failed reading strip save restores confirmed state and remains visibly unsaved', async () => {

@@ -71,7 +71,7 @@ test('schema exposes exactly the live preference fields with safe defaults', () 
   assert.deepEqual(schema.latex_engine.values, ['xelatex', 'pdflatex', 'lualatex']); assert.equal(schema.latex_engine.value, 'xelatex');
   assert.deepEqual(schema.latex_theme.values, ['system','overleaf-light','overleaf-dark','vscode-light','vscode-dark','quiet-light','parchment','midnight']); assert.equal(schema.latex_theme.value, 'system');
   assert.equal(schema.latex_accent.type, 'string'); assert.equal(schema.latex_accent.value, 'system');
-  assert.deepEqual(schema.latex_path_font.values, ['pixel', 'mono', 'system']); assert.equal(schema.latex_path_font.value, 'pixel');
+  assert.deepEqual(schema.latex_path_font.values, ['pixel', 'mono', 'system']); assert.equal(schema.latex_path_font.value, 'mono');
   assert.equal(schema.latex_split.value, 50); assert.equal(schema.latex_sync_folder.value, true);
 });
 
@@ -80,7 +80,7 @@ test('migration respects explicit native false, normalizes legacy strings and re
   const f = await fixture(t, { legacy, user: { auto_analysis: false, future: 7 } });
   const view = await f.service.get();
   assert.equal(view.backend, 'dsh'); assert.equal(view.writable, true);
-  assert.deepEqual(view.value, { ...MODEL_NETWORK_DEFAULTS, ...RESOURCE_DEFAULTS, auto_analysis: false, analysis_fill: true, auto_review: true, 'auto-paper-conversation': false, 'reading-panel-side': 'right', ui_palette: 'jade', annotation_font_size: 14, reading_distribution_enabled: true, reading_distribution_mode: 'density', reading_distribution_ai: true, reading_distribution_smoothing: 3, sync_config: '', external_sources: '', latex_starter: true, latex_auto_compile: true, latex_engine: 'xelatex', latex_theme: 'system', latex_editor_font: 'mono', latex_editor_font_size: 13, latex_editor_background: 'theme', latex_editor_line_height: 'normal', latex_accent: 'system', latex_path_font: 'pixel', latex_split: 50, latex_sync_folder: true });
+  assert.deepEqual(view.value, { ...MODEL_NETWORK_DEFAULTS, ...RESOURCE_DEFAULTS, auto_analysis: false, analysis_fill: true, auto_review: true, 'auto-paper-conversation': false, 'reading-panel-side': 'right', ui_palette: 'system', annotation_font_size: 14, reading_distribution_enabled: false, reading_distribution_mode: 'density', reading_distribution_ai: true, reading_distribution_smoothing: 3, sync_config: '', external_sources: '', latex_starter: true, latex_auto_compile: true, latex_engine: 'xelatex', latex_theme: 'system', latex_editor_font: 'mono', latex_editor_font_size: 13, latex_editor_background: 'theme', latex_editor_line_height: 'normal', latex_accent: 'system', latex_path_font: 'mono', latex_split: 50, latex_sync_folder: true });
   assert.deepEqual((await f.store.get('preferences')).value, legacy);
   assert.deepEqual((await f.store.get(backup)).value, legacy);
   assert.equal(f.settings.raw().future, 7);
@@ -348,7 +348,7 @@ test('plugin Config exports volatile preference fields with defaults and passes 
 
 for (const native of [true, false]) test(`workspace palettes persist and reject arbitrary CSS (${native ? 'DSH' : 'standalone'})`, async t => {
   const f = await fixture(t, { native }), initial = await f.service.get();
-  assert.equal(initial.value.ui_palette, 'jade');
+  assert.equal(initial.value.ui_palette, 'system');
   let state = initial;
   for (const ui_palette of ['navy', 'neutral', 'rose', 'apricot', 'system', 'jade']) {
     state = await f.service.update({ ui_palette }, state.revision);
@@ -369,12 +369,12 @@ for(const native of [true,false])test(`resource presets and atomic custom budget
 
 test('invalid cross-field native resource settings remain editable with visible safe fallback',async t=>{const f=await fixture(t,{user:{resource_profile:'custom',resource_memory_mb:128,resource_preview_mb:96}});const value=await f.service.get();assert.match(value.resource_warning,/四分之一/);assert.equal(value.resource_policy.profile,'balanced');const saved=await f.service.update({resource_preview_mb:16},value.revision);assert.equal(saved.resource_warning,undefined);assert.equal(saved.resource_policy.memory_target_mb,128);});
 
-const distributionDefaults = { reading_distribution_enabled: true, reading_distribution_mode: 'density', reading_distribution_ai: true, reading_distribution_smoothing: 3 };
+const distributionDefaults = { reading_distribution_enabled: false, reading_distribution_mode: 'density', reading_distribution_ai: true, reading_distribution_smoothing: 3 };
 for (const native of [true, false]) test(`reading distribution saves, reopens and resets without changing old settings (${native ? 'DSH' : 'standalone'})`, async t => {
   const legacy = { annotation_font_size: 18, ui_palette: 'rose', legacy_data: { keep: true } };
   const f = await fixture(t, { native, legacy }), initial = await f.service.get();
   for (const [key, value] of Object.entries(distributionDefaults)) assert.equal(initial.value[key], value);
-  const patch = { reading_distribution_enabled: false, reading_distribution_mode: 'bands', reading_distribution_ai: false, reading_distribution_smoothing: 6 };
+  const patch = { reading_distribution_enabled: true, reading_distribution_mode: 'bands', reading_distribution_ai: false, reading_distribution_smoothing: 6 };
   const saved = await f.service.update(patch, initial.revision);
   for (const [key, value] of Object.entries(patch)) assert.equal(saved.value[key], value);
   const persisted = native ? f.settings.raw() : (await f.store.get('preferences')).value;

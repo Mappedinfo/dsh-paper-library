@@ -50,7 +50,7 @@ window.PaperWorkbench = (() => {
   ];
   const descendingByDefault = new Set(['citations','published','received','accepted']);
   function create({state,api,loadList,openPaper,selectPaper,changed,tableChanged,toast,el,resource,organization,openMetadataPanel,closeMetadataPanel,persistence,enableAutomaticDoi,openAbstract,paperRemarks}) {
-    let table = false, editing = null, revision = 0, readingId = null;
+    let table = false, wideTable = false, editing = null, revision = 0, readingId = null;
     let editorVisible=false, initialFields=null, initialRankings=null, restoring=false, selectingForEdit=false, loadingEditId=null, drafts=new Map();
     const draftFields=['title','authors','year','citekey','tags','type','journal','volume','issue','page','publisher','doi','doi-status','url','published','online','print','received','accepted','affiliations'];
     const metadataKeys=['id','modified','title','author','issued','type','genre','archive','archive_location','citekey','tags','container-title','collection-title','event-title','volume','issue','page','publisher','DOI','doi_status','URL','publication_dates','publication_versions','journal_rankings'];
@@ -168,7 +168,7 @@ window.PaperWorkbench = (() => {
     const catalogCitations = window.PaperCatalogCitations?.create({ root: $('catalog-table'), api, toast, onResort: loadList,
       sortScope: () => state.sort === 'citations' ? JSON.stringify([state.library,state.archived,state.project,state.kind,state.type,state.query,state.tag,state.favorite,state.order,state.offset,state.limit]) : null });
     window.addEventListener('resize',hideCellPreview);
-    const brand=document.querySelector('.brand'), brandGroup=node('div',undefined,'brand-group');brand.before(brandGroup);brandGroup.append(brand,$('toolbar-paper'));
+    const brand=document.querySelector('.brand'), brandGroup=node('div',undefined,'brand-group');brand.before(brandGroup);brandGroup.append(brand);
     // Move the existing controls, retaining their event handlers and IDs.
     // Board controls for the current paper travel with the other per-paper actions; the
     // container below is removed, so anything not moved here would disappear at boot.
@@ -181,7 +181,7 @@ window.PaperWorkbench = (() => {
     document.querySelector('.reader-toolbar').remove();
     const metadata = node('dl',undefined,'paper-metadata'); metadata.id='paper-metadata'; $('paper-authors').after(metadata);
     const file = node('details',undefined,'paper-file-disclosure'); file.append(node('summary','文件与解析信息'),$('paper-file-meta')); $('paper-tags').after(file);
-    const expand=button('展开表格','catalog-expand',()=>{const selected=state.active;if(table&&selected&&!selected.archived&&(selected.id!==readingId||(selected.pdf&&!state.pageData))){void openPaper(selected.id);}else setTable(!table);}); expand.setAttribute('aria-expanded','false');expand.setAttribute('aria-label','展开表格');expand.title='展开表格';document.querySelector('.shelf-actions').prepend(expand);
+    const expand=button('展开表格','catalog-expand',()=>{if(table){setCatalogLayout(wideTable?'list':'table');return;}wideTable=true;setTable(true);}); expand.setAttribute('aria-expanded','false');expand.setAttribute('aria-label','展开表格');expand.title='展开表格';window.PaperIcons?.decorate(expand,'maximize-2');document.querySelector('.shelf-actions').prepend(expand);
     const controls=node('div',undefined,'catalog-controls');
     const scope=node('select'); scope.id='catalog-scope'; scope.setAttribute('aria-label','文献范围');
     for(const [value,label] of [['active','在库条目'],['archived','回收站']]) { const o=node('option',label);o.value=value;scope.append(o); }
@@ -349,11 +349,27 @@ window.PaperWorkbench = (() => {
       row.dataset.original=JSON.stringify(value);row.append(button('移除',null,()=>{row.remove();dirty();}));$('ranking-rows').append(row);return row;
     }
     function sortBy(key,dir) {state.sort=key||'modified';state.order=dir||'desc';state.offset=0;sort.value=state.sort;order.textContent=state.order==='asc'?'升序 ↑':'降序 ↓';void loadList();}
+    function applyLayoutVisibility() {
+      const wide=Boolean(table&&wideTable);
+      document.querySelector('.workspace').classList.toggle('catalog-table-view',wide);
+      $('catalog-table').hidden=!wide;$('paper-list').hidden=wide;
+      const label=wide?'收起表格':'展开表格';
+      expand.textContent=label;expand.setAttribute('aria-label',label);expand.title=label;expand.setAttribute('aria-expanded',String(wide));
+      window.PaperIcons?.decorate(expand,wide?'minimize-2':'maximize-2');
+    }
+    function setCatalogLayout(mode) {
+      wideTable=mode==='table';
+      if(table)setTable(true);else applyLayoutVisibility();
+    }
+    function searchShortcutHint(platform) {
+      return /Mac|iPhone|iPad|iPod/i.test(platform||'')?'⌘ K':'Ctrl K';
+    }
     function setTable(value) {
       if(!value)lastTitleClick=null;
       if(value&&!table){readingId=state.active?.id;railFiltersOpen=railFilters.open;}
-      if(value!==table){railFilters.open=value||railFiltersOpen;railFilterToggle.hidden=value;}
-      table=value;tableChanged?.(table);document.querySelector('.workspace').classList.toggle('catalog-expanded',table);$('catalog-table').hidden=!table;$('paper-list').hidden=table;expand.textContent=table?'收起表格':'展开表格';expand.setAttribute('aria-label',table?'收起表格':'展开表格');expand.title=table?'收起表格':'展开表格';expand.setAttribute('aria-expanded',String(table));render();header();
+      table=Boolean(value);railFilterToggle.hidden=false;
+      applyLayoutVisibility();
+      tableChanged?.(table);document.querySelector('.workspace').classList.toggle('catalog-expanded',table);render();header();
     }
     const canEnterDoi=item=>item&&!item.archived&&!item.DOI&&(isPaper(item)||item.resource_kind==='dataset');
     const doiEligible=item=>canEnterDoi(item)&&item.doi_status!=='not-applicable'&&['article-journal','paper-conference','preprint','dataset'].includes(typeOf(item));
@@ -522,7 +538,7 @@ window.PaperWorkbench = (() => {
       syncCatalogActions();
       const item=state.active;const enabled=Boolean(item&&!item.archived&&!state.catalogSlideId);
       document.querySelectorAll('[data-tab]').forEach(n=>n.disabled=!enabled);
-      $('toolbar-paper').textContent=state.catalogSlideTitle||(item?[item.title,item.issued?.['date-parts']?.[0]?.[0]].filter(Boolean).join(' · '):'选择一篇文献');const copy=$('toolbar-copy-apa');if(copy)copy.hidden=!enabled;$('toolbar-paper').title=state.catalogSlideTitle||item?.title||'';
+      $('toolbar-paper').textContent=state.catalogSlideTitle||(item?[item.title,item.issued?.['date-parts']?.[0]?.[0]].filter(Boolean).join(' · '):'选择一篇文献');const copy=$('toolbar-copy-apa');if(copy)copy.hidden=true;$('toolbar-paper').title=state.catalogSlideTitle||item?.title||'';
       for(const n of $('toolbar-actions').querySelectorAll('button'))n.disabled=!enabled;
       abstractCurrent.disabled=!enabled||!isPaper(item);
       $('download-pdf').hidden=!enabled||!item.pdf;
@@ -642,7 +658,7 @@ window.PaperWorkbench = (() => {
             toast(['已将可核验资料填入编辑表单，请核对后保存。',citationStatus(result.citation_snapshot)].filter(Boolean).join(' · '));if(result.warnings?.length){$('metadata-error').textContent=result.warnings.join('；');$('metadata-error').hidden=false;}}
       catch(e){toast(e.message,true);}finally{$('metadata-enrich').textContent='补全资料';header();}
     }
-    header();return {render,header,edit,setTable,isTable:()=>table,setPanelHost,paperChanged,metadataVisibility};
+    header();return {render,header,edit,setTable,isTable:()=>table,setCatalogLayout,catalogLayout:()=>wideTable?'table':'list',searchShortcutHint,setPanelHost,paperChanged,metadataVisibility};
   }
   return {create,institutions,ranking,typeLabel,authorName:name,incompleteAuthor};
 })();

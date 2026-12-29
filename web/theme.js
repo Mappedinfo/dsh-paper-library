@@ -14,6 +14,7 @@
     '--dsw-alias-state-error-primary', '--dsw-alias-state-success-primary', '--dsw-alias-state-warn-primary',
     '--dsw-alias-state-warn-label', '--dsw-alias-state-warn-tertiary',
     '--dsw-alias-scrollbar-bg-l1', '--dsw-alias-scrollbar-hover-l1', '--dsw-font-family', '--dsh-content-font-size',
+    '--dsw-radius-xs', '--dsw-radius-sm', '--dsw-radius-md', '--dsw-radius-lg', '--dsw-radius-xl', '--dsw-radius-panel', '--dsw-corner-shape', '--ds-font-family-code',
   ])
   const safeValue = value => typeof value === 'string' && value.length > 0 && value.length <= 512
     && !/[;{}<>\u0000-\u001f]/.test(value) && !/(?:url|expression|var)\s*\(|@import/i.test(value)
@@ -22,6 +23,7 @@
     const root = browser.document.documentElement
     const media = browser.matchMedia('(prefers-color-scheme: dark)')
     const embedded = browser.parent !== browser
+    browser.document.body?.classList?.toggle('dsh-embedded', embedded)
     const applied = new Set()
     let active = true
     let hostOwned = false
@@ -37,17 +39,20 @@
     const validToken = (name, value) => {
       if (!safeValue(value)) return false
       if (name === '--dsh-content-font-size') return /^(?:1[2-7])px$/.test(value)
-      const property = name === '--dsw-font-family' ? 'font-family' : 'color'
-      return !browser.CSS?.supports || browser.CSS.supports(property, value)
+      if (name.startsWith('--dsw-radius-') && !/^(?:0|\d+(?:\.\d+)?)(?:px|rem)$/.test(value)) return false
+      if (name === '--dsw-corner-shape' && value === 'round') return true
+      if (!browser.CSS?.supports) return true
+      if (name === '--dsw-font-family' || name === '--ds-font-family-code') return browser.CSS.supports('font-family', value)
+      if (name.startsWith('--dsw-radius-')) return browser.CSS.supports('border-radius', value)
+      if (name === '--dsw-corner-shape') return browser.CSS.supports('corner-shape', value)
+      return browser.CSS.supports('color', value)
     }
     const receive = event => {
       if (!active || !embedded || event.origin !== browser.location.origin || event.source !== browser.parent) return
       const data = event.data
       if (data?.type !== 'paper-library:theme' || data.version !== 1) return
       if (data.status === 'unavailable') {
-        hostOwned = false
-        clearTokens()
-        systemMode()
+        if (!hostOwned) systemMode()
         return
       }
       if (data.status !== 'ready' || !['light', 'dark'].includes(data.mode)
@@ -98,6 +103,6 @@
   const setPalette = value => {
     if (Object.hasOwn(annotationPalettes, value)) window.document.documentElement.dataset.palette = value
   }
-  setPalette('jade')
+  setPalette('system')
   window.PaperLibraryTheme = { create, tokens: TOKENS, instance: create(), setPalette, annotationPalettes }
 })()

@@ -18,7 +18,7 @@ let store, entries = [], kind = 'all', page = 0, editor, busy = false;
 let lastList = 0, current = null, expanded = false, sidebar = true;
 const fileTypes = { pdf: 'PDF', tex: 'LaTeX', asset: '图片' };
 for (const button of document.querySelectorAll('[data-icon]')) window.PaperIcons?.decorate(button, button.dataset.icon);
-el('ui-palette').value = document.documentElement.dataset.palette || 'jade';
+el('ui-palette').value = document.documentElement.dataset.palette || 'system';
 el('ui-palette').onchange = event => window.PaperLibraryAppearance?.apply(event.target.value);
 const folderPicker = typeof window.showDirectoryPicker === 'function';
 

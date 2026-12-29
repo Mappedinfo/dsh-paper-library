@@ -56,7 +56,7 @@ window.PaperLibrarySettings = (() => {
     resourceReset.addEventListener('click',async()=>{await refresh();if(snapshot){resourceDraft=null;resourceDraftRevision=null;renderResources();}});
     resourceApply.addEventListener('click',async()=>{const profile=resourceProfile.value,patch={resource_profile:profile};if(profile==='custom')for(const [key,input]of resourceInputs)patch[key]=Number(input.value);if(await save(patch,{expectedRevision:resourceDraftRevision??snapshot.revision,resource:true})){resourceDraft=null;resourceDraftRevision=null;renderResources();}});
     const inputs=new Map();
-    const distributionDefaults={reading_distribution_enabled:true,reading_distribution_mode:'density',reading_distribution_ai:true,reading_distribution_smoothing:3};
+    const distributionDefaults={reading_distribution_enabled:false,reading_distribution_mode:'density',reading_distribution_ai:true,reading_distribution_smoothing:3};
     const distributionControls=make('fieldset');distributionControls.id='settings-reading-distribution';distributionControls.append(make('legend','','划线阅读轨迹'),make('p','small','按 PDF 位置展示原生标记分布，帮助回看划线集中处；不代表阅读完成率或理解程度。'));
     for(const [key,label,help]of [
       ['reading_distribution_enabled','显示阅读轨迹条带','手动与 AI 划线共用一个坐标轴，旧批注会标明推定来源。'],
@@ -146,7 +146,7 @@ window.PaperLibrarySettings = (() => {
       distributionControls.disabled=busy||!snapshot?.writable;
       const shown={...distributionDefaults,...snapshot?.value,...pendingPatch};
       paletteControls.disabled=busy||!snapshot?.writable;
-      for(const [value,{input,row}]of paletteInputs){input.checked=value===(shown.ui_palette||'jade');row.classList.toggle('is-selected',input.checked);}
+      for(const [value,{input,row}]of paletteInputs){input.checked=value===(shown.ui_palette||'system');row.classList.toggle('is-selected',input.checked);}
       for(const[key,input]of inputs){if(input.type==='text'&&document.activeElement===input)continue;if(input.type==='checkbox')input.checked=shown[key]===true;else if(input.tagName==='SELECT'||input===fontSize||input===distributionMode||input===smoothing)input.value=String(shown[key]??(key==='annotation_font_size'?14:'left'));else input.value=shown[key]??'';}
       path.textContent=`资料库：${getLibrary()||'正在读取…'}`;
       description.textContent=snapshot?.backend==='dsh'&&snapshot.available===false?'设置由 DSH 管理。请在 DSH 的 Paper Library 面板或「设置 → Paper Library」中修改。':snapshot?.backend==='local'?'独立运行：设置保存在本机。安装到 DSH 后，插件设置会接入 DSH 的统一设置。':'DSH 中的入口：设置 → Paper Library（也保留插件配置入口）。两个入口共享同一份主机设置。';
@@ -183,7 +183,7 @@ window.PaperLibrarySettings = (() => {
       if(!dialog.open){setFullPage(false);dialog.showModal();}
       clearInterval(visibleTimer);visibleTimer=setInterval(()=>{if(dialog.open&&!document.hidden)schedule();},3000);
     }
-    trigger.addEventListener('click',()=>{showDialog();void refresh();if(storage.open)void modelSettings?.refresh();});
+    trigger.addEventListener('click',()=>{if(window.parent!==window){window.parent.postMessage({type:'paper-library:open-host-settings',version:1,section:'paper-library'},window.location.origin);return;}showDialog();void refresh();if(storage.open)void modelSettings?.refresh();});
     dialog.addEventListener('close',()=>{if(!dialog.open){setFullPage(false);clearInterval(visibleTimer);visibleTimer=null;}});
     if(window.parent!==window)window.parent.postMessage({type:'paper-library:settings-ready',version:1},window.location.origin);
     render();

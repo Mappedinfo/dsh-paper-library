@@ -31,18 +31,19 @@ function host() {
     update(next) { snapshot = next; for (const fn of subscribers) fn(next) },
   }
 }
-function child({ embedded = true, dark = false } = {}) {
-  const properties = new Map(), media = { ...eventTarget(), matches: dark }, sent = []
+function child({ embedded = true, dark = false, withBody = true, withCSS = true } = {}) {
+  const properties = new Map(), media = { ...eventTarget(), matches: dark }, sent = [], supportsCalls = [], bodyClasses = new Set()
   const root = { dataset: {}, style: { setProperty: (key, value) => properties.set(key, value), removeProperty: key => properties.delete(key) } }
-  const window = { ...eventTarget(), document: { documentElement: root }, location: { origin: 'http://localhost:3080' }, matchMedia: () => media,
-    CSS: { supports: (_property, value) => !value.includes('invalid-css') },
-  }
+  const document = { documentElement: root }
+  if (withBody) document.body = { classList: { toggle: (name, force) => { if (force) bodyClasses.add(name); else bodyClasses.delete(name) } } }
+  const window = { ...eventTarget(), document, location: { origin: 'http://localhost:3080' }, matchMedia: () => media }
+  if (withCSS) window.CSS = { supports: (property, value) => { supportsCalls.push([property, value]); return !value.includes('invalid-css') } }
   Object.defineProperty(window, 'localStorage', { get: () => { throw new Error('Theme must not access browser storage') } })
   Object.defineProperty(window, 'caches', { get: () => { throw new Error('Theme must not access caches') } })
   window.parent = embedded ? { postMessage: (data, origin) => sent.push({ data, origin }) } : window
   vm.runInNewContext(script, { window }, { filename: 'web/theme.js' })
   const send = (data, overrides = {}) => window.emit('message', { data, source: window.parent, origin: window.location.origin, ...overrides })
-  return { window, root, properties, media, sent, send, api: window.PaperLibraryTheme }
+  return { window, root, properties, media, sent, send, supportsCalls, bodyClasses, api: window.PaperLibraryTheme }
 }
 const packet = (tokens = {}, mode = 'dark') => ({ type: 'paper-library:theme', version: 1, status: 'ready', mode, tokens })
 
@@ -164,13 +165,97 @@ test('palette replaces only its own allowlisted values and rejects CSS payloads 
   assert.equal(f.properties.get('--dsw-font-family'), 'Arial, sans-serif')
 })
 
-test('host theme overrides system preference until host bridge is released', () => {
+test('host theme overrides system preference and retains last known good tokens when bridge is unavailable', () => {
   const f = child()
   f.send(packet({ '--dsw-alias-bg-base': 'black' }, 'dark'))
   f.media.matches = false; f.media.emit('change')
   assert.equal(f.root.dataset.theme, 'dark')
   f.send({ type: 'paper-library:theme', version: 1, status: 'unavailable' })
-  assert.equal(f.root.dataset.theme, 'light'); assert.equal(f.properties.size, 0)
+  assert.equal(f.root.dataset.theme, 'dark')
+  assert.equal(f.properties.get('--dsw-alias-bg-base'), 'black')
+  f.media.matches = true; f.media.emit('change'); f.media.matches = false; f.media.emit('change')
+  assert.equal(f.root.dataset.theme, 'dark')
+  assert.equal(f.properties.get('--dsw-alias-bg-base'), 'black')
+  f.send(packet({ '--dsw-alias-bg-base': 'white' }, 'light'))
+  assert.equal(f.root.dataset.theme, 'light')
+  assert.equal(f.properties.get('--dsw-alias-bg-base'), 'white')
+  f.send({ type: 'paper-library:theme', version: 1, status: 'unavailable' })
+  assert.equal(f.root.dataset.theme, 'light')
+  assert.equal(f.properties.get('--dsw-alias-bg-base'), 'white')
+  f.api.instance.dispose()
+  assert.equal(f.properties.size, 0)
+})
+
+test('unavailable before any host ready follows system media changes', () => {
+  const f = child({ dark: false })
+  f.send({ type: 'paper-library:theme', version: 1, status: 'unavailable' })
+  assert.equal(f.root.dataset.theme, 'light')
+  f.media.matches = true; f.media.emit('change')
+  assert.equal(f.root.dataset.theme, 'dark')
+  f.media.matches = false; f.media.emit('change')
+  assert.equal(f.root.dataset.theme, 'light')
+})
+
+test('host snapshot includes computed non-color tokens for radius, corner shape and code font', () => {
+  const f = host()
+  f.values.set('--dsw-radius-xs', '2px'); f.values.set('--dsw-radius-md', '8px')
+  f.values.set('--dsw-radius-panel', '1.25rem'); f.values.set('--dsw-corner-shape', 'round')
+  f.values.set('--ds-font-family-code', '"JetBrains Mono", monospace')
+  const { tokens } = themeContext(f)
+  assert.equal(tokens['--dsw-radius-xs'], '2px')
+  assert.equal(tokens['--dsw-radius-md'], '8px')
+  assert.equal(tokens['--dsw-radius-panel'], '1.25rem')
+  assert.equal(tokens['--dsw-corner-shape'], 'round')
+  assert.equal(tokens['--ds-font-family-code'], '"JetBrains Mono", monospace')
+})
+
+test('non-color tokens use property-specific CSS.supports checks and never color validation', () => {
+  const f = child()
+  const nonColorValues = ['4px', '0.5rem', 'inherit', '4px 8px', 'invalid-css', 'superellipse(1.5)', 'round', 'invalid-shape', '"JetBrains Mono", monospace', '"Fira Code", monospace']
+  f.send(packet({
+    '--dsw-radius-xs': '4px', '--dsw-radius-md': '0.5rem', '--dsw-radius-sm': 'inherit',
+    '--dsw-radius-lg': '4px 8px', '--dsw-radius-xl': 'invalid-css',
+    '--ds-font-family-code': '"JetBrains Mono", monospace', '--dsw-corner-shape': 'superellipse(1.5)',
+    '--dsw-alias-bg-base': 'rgb(10, 20, 30)',
+  }, 'dark'))
+  assert.equal(f.properties.get('--dsw-radius-xs'), '4px')
+  assert.equal(f.properties.get('--dsw-radius-md'), '0.5rem')
+  assert.equal(f.properties.get('--dsw-radius-sm'), undefined)
+  assert.equal(f.properties.get('--dsw-radius-lg'), undefined)
+  assert.equal(f.properties.get('--dsw-radius-xl'), undefined)
+  assert.equal(f.properties.get('--ds-font-family-code'), '"JetBrains Mono", monospace')
+  assert.equal(f.properties.get('--dsw-corner-shape'), 'superellipse(1.5)')
+  assert.ok(f.supportsCalls.some(([property, value]) => property === 'border-radius' && value === '4px'))
+  assert.ok(f.supportsCalls.some(([property, value]) => property === 'border-radius' && value === '0.5rem'))
+  assert.ok(!f.supportsCalls.some(([property, value]) => property === 'border-radius' && (value === 'inherit' || value === '4px 8px')))
+  assert.ok(f.supportsCalls.some(([property, value]) => property === 'font-family' && value === '"JetBrains Mono", monospace'))
+  assert.ok(f.supportsCalls.some(([property, value]) => property === 'corner-shape' && value === 'superellipse(1.5)'))
+  assert.ok(f.supportsCalls.some(([property]) => property === 'color'))
+
+  f.send(packet({ '--ds-font-family-code': 'invalid-css-font', '--dsw-corner-shape': 'invalid-css' }, 'dark'))
+  assert.equal(f.properties.get('--ds-font-family-code'), undefined)
+  assert.equal(f.properties.get('--dsw-corner-shape'), undefined)
+  assert.ok(f.supportsCalls.some(([property, value]) => property === 'corner-shape' && value === 'invalid-css'))
+
+  f.supportsCalls.length = 0
+  f.send(packet({ '--dsw-corner-shape': 'round' }, 'dark'))
+  assert.equal(f.properties.get('--dsw-corner-shape'), 'round')
+  assert.deepEqual(f.supportsCalls, [])
+
+  f.send(packet({ '--dsw-radius-xs': '4px', '--ds-font-family-code': '"Fira Code", monospace' }, 'dark'))
+  assert.ok(!f.supportsCalls.some(([property, value]) => property === 'color' && nonColorValues.includes(value)))
+})
+
+test('embedded body class and system default palette reflect embedding, tolerating minimal documents', () => {
+  const embedded = child({ embedded: true })
+  assert.equal(embedded.bodyClasses.has('dsh-embedded'), true)
+  assert.equal(embedded.root.dataset.palette, 'system')
+  const standalone = child({ embedded: false })
+  assert.equal(standalone.bodyClasses.has('dsh-embedded'), false)
+  const minimal = child({ withBody: false, withCSS: false })
+  minimal.send(packet({ '--dsw-radius-md': '6px', '--dsw-radius-sm': 'inherit' }))
+  assert.equal(minimal.properties.get('--dsw-radius-md'), '6px')
+  assert.equal(minimal.properties.get('--dsw-radius-sm'), undefined)
 })
 
 test('bfcache restore requests fresh host context and final page release removes listeners', () => {

@@ -213,7 +213,7 @@ test('Pages loads the DSH workbench styles in their original order and shares it
     window.eval(await readFile(join(library, 'ui/theme.js'), 'utf8'));
     const appearance = await readFile(join(library, 'appearance.js'), 'utf8');
     window.eval(appearance);
-    assert.equal(window.document.documentElement.dataset.palette, 'jade');
+    assert.equal(window.document.documentElement.dataset.palette, 'system');
     window.PaperLibraryAppearance.apply('navy');
     window.PaperLibraryTheme.setPalette('jade');
     window.eval(appearance);

@@ -5,7 +5,15 @@ window.PaperReadingShell = (() => {
   const readerToolsAvailable = new Set(['select','highlight','underline','strikeout','note','square','ink']);
   function placeMenu(disclosure, panel) {
     if (!disclosure?.open || !panel) return;
-    window.PaperFloatingWindows?.placeBelow(disclosure.querySelector('summary'), panel);
+    const summary = disclosure.querySelector('summary');
+    if (window.PaperFloatingWindows?.placeBelow) { window.PaperFloatingWindows.placeBelow(summary, panel); return; }
+    const rect = summary?.getBoundingClientRect?.() || { left: 0, bottom: 0 };
+    const width = panel.getBoundingClientRect?.().width || 280;
+    const vw = window.innerWidth || 1024;
+    const left = Math.max(8, Math.min(rect.left || 0, Math.max(8, vw - width - 8)));
+    panel.style.position = 'fixed';
+    panel.style.left = `${left}px`;
+    panel.style.top = `${(rect.bottom || 0) + 4}px`;
   }
   function create({state, workbench, panels, reader, navigate, toast, contextChanged, persistence, diagnostics, saveInk, returnToInk, beforeToolChange, locateAnnotations, onAnnotationOrderChange, showReadingReturn}) {
     const $ = id => document.getElementById(id);
@@ -20,6 +28,45 @@ window.PaperReadingShell = (() => {
       disclosure.addEventListener('toggle',toggle);menus.push({disclosure,panel,toggle});
     };
     let context='reader', tool='select', inkWidth=2, markup='highlight', focused=false, saveLayoutTimer=null, penOnly=false, darkPdf=false, bionic=false, appearanceTouched=false;
+    let contextBox=null, workspaceEntryMenu=null, workspaceEntryPanel=null, ribbonMore=null, ribbonMorePanel=null, paperMore=null, paperMorePanel=null;
+    let ribbonGroups=[], toolbarGroups=[];
+    const arrangeTopbarContext=()=>{
+      if(!top)return;
+      const brandGroup=top.querySelector?.('.brand-group');
+      if(!contextBox)contextBox=top.querySelector?.('.topbar-context')||node('div',null,'topbar-context');
+      if(contextBox.parentNode!==top){
+        if(brandGroup?.nextSibling&&top.insertBefore)top.insertBefore(contextBox,brandGroup.nextSibling);
+        else if(brandGroup?.after)brandGroup.after(contextBox);
+        else top.append(contextBox);
+      }
+      const toolbarPaper=$('toolbar-paper');
+      if(toolbarPaper&&toolbarPaper.parentNode!==contextBox)contextBox.append(toolbarPaper);
+      const recentPanel=$('recent-papers-panel');
+      if(recentPanel&&recentPanel.parentNode!==contextBox)contextBox.append(recentPanel);
+    };
+    function syncWorkbenchHeight(){
+      if(!top)return;
+      const height=top.getBoundingClientRect?.().height||top.offsetHeight||0;
+      if(height>0)document.body.style.setProperty('--workbench-height',`${Math.ceil(height)}px`);
+    }
+    const workbenchHeightObserver=typeof window.ResizeObserver==='function'?new window.ResizeObserver(syncWorkbenchHeight):null;
+    workbenchHeightObserver?.observe(top);
+    function ensureWorkspaceEntryMenu(){
+      const embedded=window.parent!==window||document.body.classList?.contains?.('dsh-embedded');
+      const actions=document.querySelector('.topbar-actions');
+      if(!embedded||!actions)return;
+      if(!workspaceEntryMenu){
+        workspaceEntryMenu=node('details',null,'workspace-entry-menu');
+        workspaceEntryMenu.append(node('summary','工作台','button subtle'));
+        workspaceEntryPanel=node('div',null,'workspace-entry-panel');workspaceEntryPanel.style.position='fixed';
+        workspaceEntryMenu.append(workspaceEntryPanel);bindMenu(workspaceEntryMenu,workspaceEntryPanel);
+      }
+      for(const id of ['slides-open','board-open','latex-open']){const entry=$(id);if(entry)workspaceEntryPanel.append(entry);}
+      const end=$('topbar-end');
+      if(workspaceEntryMenu.parentNode!==actions){
+        if(end?.parentNode===actions)actions.insertBefore(workspaceEntryMenu,end);else actions.append(workspaceEntryMenu);
+      }
+    }
     const annotationPalettes = window.PaperLibraryTheme?.annotationPalettes || {};
     let paletteName = document.documentElement.dataset.palette || 'system';
     const colorOverrides = new Map();
@@ -298,7 +345,7 @@ window.PaperReadingShell = (() => {
       citations.hidden=!active||!['library','reader','annotations'].includes(surface);if(citations.hidden)citations.open=false;
       for(const tab of ribbon.querySelectorAll('[data-tab]')){
         const isPanel=tab.dataset.tab==='annotations'||tab.dataset.tab==='conversation';
-        const on=isPanel?!table&&state.tab!=='graph'&&panels()?.visible(tab.dataset.tab==='conversation'?'chat':'annotations'):!table&&state.tab===tab.dataset.tab;
+        const on=isPanel?!table&&state.tab!=='graph'&&panels()?.visible(tab.dataset.tab==='conversation'?'chat':'annotations'):!table&&(state.tab===tab.dataset.tab||(tab.dataset.tab==='reader'&&(state.tab==='annotations'||state.tab==='conversation')));
         tab.disabled=!active;tab.classList.toggle('active',Boolean(on));tab.setAttribute('aria-pressed',String(Boolean(on)));
       }
       $('metadata-open').disabled=!active;$('metadata-open').setAttribute('aria-pressed',String(Boolean(panels()?.visible('metadata'))));
@@ -323,33 +370,67 @@ window.PaperReadingShell = (() => {
       if(readerTools.hidden||document.body.classList.contains('board-mode'))status('');
       else if(message.parentNode===annotationTools&&annotationTools.hidden)readerTools.append(message);
       placeMenus();
+      syncWorkbenchHeight();
       contextChanged?.();
     }
     function setContext(value){context=value==='conversation'?'reader':value;sync();}
     function arrangeControls(){
-      const group=(parent,label,controls)=>{
+      arrangeTopbarContext();
+      ensureWorkspaceEntryMenu();
+      if(!ribbon)return;
+      const ribbonTabs=[...ribbon.querySelectorAll('[data-tab]')];
+      const tabFor=name=>ribbonTabs.find(tab=>tab.dataset?.tab===name)||null;
+      library.classList.add('view-tab');
+      for(const tab of ribbonTabs){
+        const key=tab.dataset?.tab;
+        if(key==='reader'||key==='graph')tab.classList.add('view-tab');
+        else if(key==='annotations'||key==='conversation')tab.classList.add('panel-toggle');
+      }
+      const nextGroups=[];
+      const group=(parent,label,controls,extraClass)=>{
         const items=controls.filter(Boolean);
-        if(!items.length)return;
-        const section=node('div',null,'reader-control-group');
+        if(!parent||!items.length)return null;
+        const section=node('div',null,extraClass?`reader-control-group ${extraClass}`:'reader-control-group');
         section.setAttribute('role','group');section.setAttribute('aria-label',label);
-        section.append(...items);parent.append(section);
+        section.append(...items);parent.append(section);nextGroups.push(section);return section;
       };
-      group(ribbon,'阅读工作区',[library,...['reader','annotations','conversation'].map(tab=>ribbon.querySelector(`[data-tab="${tab}"]`))]);
+      if(!ribbonMore){
+        ribbonMore=node('details',null,'ribbon-overflow-menu');ribbonMore.append(node('summary','更多工具','button subtle'));
+        ribbonMorePanel=node('div',null,'ribbon-overflow-panel');ribbonMorePanel.style.position='fixed';ribbonMore.append(ribbonMorePanel);
+        bindMenu(ribbonMore,ribbonMorePanel);
+      }
+      if(!paperMore){
+        paperMore=node('details',null,'paper-tools-more');paperMore.append(node('summary','更多操作','button subtle'));
+        paperMorePanel=node('div',null,'paper-tools-more-panel');paperMorePanel.style.position='fixed';paperMore.append(paperMorePanel);
+        bindMenu(paperMore,paperMorePanel);
+      }
+      group(ribbon,'阅读工作区',[library,tabFor('reader'),tabFor('graph')]);
+      group(ribbon,'阅读面板',[tabFor('annotations'),tabFor('conversation')],'reader-panel-toggles');
       group(ribbon,'阅读显示',[appearance,fullscreen]);
-      group(ribbon,'文献资料',[$('metadata-open'),$('paper-reveal')]);
-      group(ribbon,'研究材料',[ribbon.querySelector('[data-tab="graph"]'),$('paper-datasets'),$('knowledge-open')]);
-      group(ribbon,'语言与参考',[$('ribbon-vocabulary'),$('ribbon-language'),$('ribbon-encyclopedia')]);
+      ribbon.append(ribbonMore);
+      group(ribbonMorePanel,'文献资料',[$('metadata-open'),$('paper-reveal')]);
+      group(ribbonMorePanel,'研究材料',[$('paper-datasets'),$('knowledge-open')]);
+      group(ribbonMorePanel,'语言与参考',[$('ribbon-vocabulary'),$('ribbon-language'),$('ribbon-encyclopedia')]);
       ribbon.append(ribbonStatus);
 
       const find=$('reader-find');
-      readerTools.append(zoomGroup,layoutGroup,backPosition,...(find?[find]:[]),locateNotes);
+      if(readerTools)readerTools.append(zoomGroup,layoutGroup,backPosition,...(find?[find]:[]),locateNotes);
       const toolbar=$('paper-tools');
-      group(toolbar,'阅读布局',[$('reading-sidebar-toggle')]);
-      group(toolbar,'PDF 导航',[readerTools]);
-      group(toolbar,'引用与导出',[$('toolbar-copy-apa'),citations]);
-      group(toolbar,'文献库与数据集',[libraryTools,$('toolbar-dataset')]);
-      group(toolbar,'批注与伴学',[handwritingToggle,$('companion-toggle'),$('paper-analysis-open')]);
-      group(toolbar,'阅读项目与画板',[$('paper-projects'),$('paper-board-open'),$('paper-board-new')]);
+      if(toolbar){
+        group(toolbar,'阅读布局',[$('reading-sidebar-toggle')]);
+        group(toolbar,'PDF 导航',[readerTools],'reader-pdf-nav-group');
+        group(toolbar,'引用与导出',[$('toolbar-copy-apa'),citations]);
+        group(toolbar,'文献库与数据集',[libraryTools,$('toolbar-dataset')]);
+        toolbar.append(paperMore);
+        group(paperMorePanel,'批注与伴学',[handwritingToggle,$('companion-toggle'),$('paper-analysis-open')]);
+        group(paperMorePanel,'阅读项目与画板',[$('paper-projects'),$('paper-board-open'),$('paper-board-new')]);
+        if(inkBar){if(inkBar.parentNode!==toolbar)toolbar.prepend(inkBar);inkBar.style.order='99';}
+      }
+      for(const old of [...ribbonGroups,...toolbarGroups])if(!nextGroups.includes(old))old.remove?.();
+      ribbonGroups=nextGroups.filter(g=>g.parentNode===ribbon||g.parentNode===ribbonMorePanel);
+      toolbarGroups=nextGroups.filter(g=>g.parentNode===toolbar||g.parentNode===paperMorePanel);
+      const headerCopy=$('toolbar-copy-apa');if(headerCopy)headerCopy.hidden=true;
+      syncWorkbenchHeight();
     }
     function leaveFocus(){
       focused=false;document.body.classList.remove('reader-focused');
@@ -372,6 +453,8 @@ window.PaperReadingShell = (() => {
     document.addEventListener('fullscreenchange',fullscreenChange);document.addEventListener('keydown',keydown);
     // Prevent a homepage link from discarding a question/metadata draft.
     document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();workbench()?.setTable(true);});
+    arrangeTopbarContext();
+    ensureWorkspaceEntryMenu();
     applyTool();
     sync();
     return {sync,setContext,arrangeControls,status,leaveFocus,inkChanged,inkSaving,inputChanged,queueChanged,focusChanged,zoomChanged,linkedChanged,setInkQueue(value){inkQueue=value;},setTool(value){if(!readerToolsAvailable.has(value))return;tool=value;context='annotations';applyTool();sync();},tool:()=>({type:tool,color:annotationColor(),width:inkWidth,markup}),autoMarkup:()=>autoMarkup,markup:()=>markup,isFocused:()=>focused,
@@ -381,7 +464,7 @@ window.PaperReadingShell = (() => {
         applyTool();
         sync();
       },
-      dispose(){if(zoomSaveTimer!==null)window.clearTimeout(zoomSaveTimer);for(const {disclosure,update} of organizerDisclosures)disclosure.removeEventListener('toggle',update);for(const {disclosure,toggle} of menus)disclosure.removeEventListener('toggle',toggle);menuObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('resize',placeMenus);document.removeEventListener('scroll',placeMenus,true);document.removeEventListener('click',closeMenus);document.removeEventListener('keydown',menuKey,true);document.removeEventListener('fullscreenchange',fullscreenChange);document.removeEventListener('keydown',keydown);}};
+      dispose(){if(zoomSaveTimer!==null)window.clearTimeout(zoomSaveTimer);for(const {disclosure,update} of organizerDisclosures)disclosure.removeEventListener('toggle',update);for(const {disclosure,toggle} of menus)disclosure.removeEventListener('toggle',toggle);menuObserver?.disconnect();workbenchHeightObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('resize',placeMenus);document.removeEventListener('scroll',placeMenus,true);document.removeEventListener('click',closeMenus);document.removeEventListener('keydown',menuKey,true);document.removeEventListener('fullscreenchange',fullscreenChange);document.removeEventListener('keydown',keydown);}};
   }
   return {create};
 })();

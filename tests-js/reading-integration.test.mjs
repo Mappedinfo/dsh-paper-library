@@ -22,7 +22,7 @@ test('project, type and search filters preserve the full-library count', () => {
   const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};
   const state={items:[],libraryCount:430,query:'',archived:false,project:'synthetic-project',kind:'all',total:2,offset:0,limit:40};
   get('item-count').textContent=430;
-  const context={state,$:get,document:{createDocumentFragment:node},emptyState:node,renderWelcome(){},workbenchUI:null,organizationUI:null};
+  const context={state,$:get,document:{createDocumentFragment:node},emptyState:node,renderWelcome(){},workbenchUI:null,organizationUI:null,pendingImportsVisible:()=>false,pendingImportCard:node};
   vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function renderList()'),source.indexOf('function renderWelcome()')),context);
   for(const filter of [{project:'synthetic-project',kind:'all',query:''},{project:null,kind:'paper',query:''},{project:null,kind:'all',query:'synthetic'}]){
     Object.assign(state,filter);context.renderList();assert.equal(state.libraryCount,430);assert.equal(get('item-count').textContent,430);
@@ -152,7 +152,7 @@ function inkRestorationFixture(snapshot){
     inkQueue:{blocked:()=>blocked,freeze:()=>{blocked=true;}},linkedHandwritingUI:{session:()=>null,draftChanged(){},restore:async()=>{}},handwritingUI:{open:async()=>{}},
   });
   Object.assign(c.readingShell,{inkChanged(){},inkSaving(){},queueChanged(){}});vm.runInContext(inkSource,c);
-  const callback=prefix=>{const start=source.indexOf(prefix),end=source.indexOf('\n',start);assert.ok(start>=0);return vm.runInContext('('+source.slice(start+prefix.length,end).replace(/,$/,'')+')',c);};
+  const callback=prefix=>{const start=source.indexOf(prefix),end=source.indexOf('\n',start);assert.ok(start>=0);return vm.runInContext('('+source.slice(start+prefix.length,end).trim().replace(/,$/,'')+')',c);};
   return {...f,buffer,get enabled(){return enabled;},setBlocked:value=>{blocked=value;},queueChanged:callback('  onChange:'),queueAccepted:callback('  onAccepted:')};
 }
 
@@ -240,7 +240,7 @@ for(const oldTab of ['conversation','annotations'])test(`restoring closed panels
 });
 
 test('table visibility callbacks never resume polling behind the graph or under a different paper identity',()=>{
-  const match=source.match(/tableChanged: (table => \{[^\n]+\}),\n/);assert.ok(match,'The production callback must be tested');
+  const match=source.match(/tableChanged: (table => \{[^\n]*\}),\r?\n/);assert.ok(match,'The production callback must be tested');
   const visibility=[],context={state:{tab:'graph',active:{id:'paper-a'}},readerPaperId:'paper-a',readingPanels:{visible:()=>true},paperChatUI:{visible:value=>visibility.push(value)},readingShell:{sync(){}},resourceUI:null,queueMicrotask:fn=>fn()};
   vm.createContext(context);const callback=vm.runInContext(`(${match[1]})`,context);
   callback(false);context.state.tab='reader';context.readerPaperId='other-paper';callback(false);
@@ -397,7 +397,7 @@ test('a removed annotation restores as an unsaved note without replacing a separ
 test('global graph source navigation cannot apply a page to a later paper', async () => {
   const text=source.slice(source.indexOf('async function openGraphSource('),source.indexOf('const libraryGraphUI='));
   const requests=[],state={active:null,itemTicket:1};
-  const context={state,closeLibraryGraph:async()=>true,openPaper:async id=>{state.active={id};return ++state.itemTicket;},switchTab:async()=>{state.active={id:'another-paper'};state.itemTicket++;},requestPage:async page=>requests.push({id:state.active.id,page})};
+  const context={state,closeLibraryGraph:async()=>true,openGraphPaper:async id=>{state.active={id};return ++state.itemTicket;},switchTab:async()=>{state.active={id:'another-paper'};state.itemTicket++;},requestPage:async page=>requests.push({id:state.active.id,page})};
   vm.createContext(context);vm.runInContext(text,context);await context.openGraphSource('source-paper',4);assert.deepEqual(requests,[]);
   context.switchTab=async()=>{};await context.openGraphSource('source-paper',4);assert.deepEqual(requests,[{id:'source-paper',page:4}]);
 });
@@ -405,9 +405,9 @@ test('global graph source navigation cannot apply a page to a later paper', asyn
 test('a superseded graph source open cannot reuse the newer ticket for the same paper', async () => {
   const text=source.slice(source.indexOf('async function openGraphSource('),source.indexOf('const libraryGraphUI='));
   const requests=[],state={active:null,itemTicket:1};
-  const context={state,closeLibraryGraph:async()=>true,openPaper:async id=>{state.active={id};state.itemTicket+=2;return undefined;},switchTab:async()=>{},requestPage:async page=>requests.push(page)};
+  const context={state,closeLibraryGraph:async()=>true,openGraphPaper:async id=>{state.active={id};state.itemTicket+=2;return undefined;},switchTab:async()=>{},requestPage:async page=>requests.push(page)};
   vm.createContext(context);vm.runInContext(text,context);await context.openGraphSource('source-paper',4);assert.deepEqual(requests,[]);
-  context.openPaper=async id=>{state.active={id};const oldTicket=++state.itemTicket;++state.itemTicket;return oldTicket;};
+  context.openGraphPaper=async id=>{state.active={id};const oldTicket=++state.itemTicket;++state.itemTicket;return oldTicket;};
   await context.openGraphSource('source-paper',4);assert.deepEqual(requests,[]);
 });
 

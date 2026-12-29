@@ -6,6 +6,7 @@ import { createAnnotationReferences, draftAnnotationReferences } from './annotat
 import { createBoardReferences } from './board-references.mjs'
 import { registerPaperLibrarySettings } from './settings.mjs'
 import { bindReturnToDsh } from './return-to-dsh.mjs'
+import { bindOpenHostSettings } from './open-settings.mjs'
 import { bindFlowWindow, retainFlowFrame } from './flow-lifecycle.mjs'
 import { paperTabId, paperTabKind, paperTabPrefix } from './paper-tabs.mjs'
 
@@ -70,7 +71,7 @@ export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'm
  *  (`?view=board`), or the LaTeX workbench alone (`?view=latex`). A library tab may
  *  carry a target paper (`?paper=`), which is how several papers stay open in split
  *  panes; the bridge keys each tab's reading snapshot by its stable tab id. */
-export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailable, conversationBridge, bindTheme, bindSettings, sidebarRight, view = 'library' }) {
+export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailable, conversationBridge, bindTheme, bindSettings, sidebarRight, view = 'library', ctx }) {
   const canvas = view === 'board'
   const latex = view === 'latex'
   const slides = view === 'slides'
@@ -129,6 +130,10 @@ export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailabl
     if (!tab.visible || !frame.current?.contentWindow) return undefined
     return bindReturnToDsh({ window, target: frame.current.contentWindow, tabId: tab.id, sessionId, sidebar: sidebarRight })
   }, [sidebarRight, sessionId, tab.id, tab.visible])
+  useEffect(() => {
+    if (!tab.visible || !frame.current?.contentWindow) return undefined
+    return bindOpenHostSettings({ window, target: frame.current.contentWindow, ctx })
+  }, [ctx, tab.visible])
   // A dedicated reader keeps its page, search, and any in-progress selection in place.
   if (!paperTab && !retainFlowFrame({ visible: tab.visible, slides: slides || language, flowActive })) return null
   const src = canvas ? '/api/paper-library/?view=board'
@@ -152,10 +157,14 @@ export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailabl
   })
 }
 
-function PaperTabTitle({ useTabInfo, bridge, t }) {
+export function paperTabTitleLabel(tab, bridgeLabel, t, fixedLibrary = false) {
+  if (fixedLibrary && !tab?.navigation?.params?.paper) return t('title')
+  return bridgeLabel || tab?.navigation?.params?.title || t('title')
+}
+
+function PaperTabTitle({ useTabInfo, bridge, t, fixedLibrary = false }) {
   const { tab } = useTabInfo()
-  const label = useSyncExternalStore(bridge.subscribeTabLabels, () => bridge.tabLabel(tab.id))
-    || tab.navigation?.params?.title || t('title')
+  const label = paperTabTitleLabel(tab, useSyncExternalStore(bridge.subscribeTabLabels, () => bridge.tabLabel(tab.id)), t, fixedLibrary)
   return createElement('span', { title: label }, label)
 }
 
@@ -290,7 +299,7 @@ export function apply(ctx) {
   for (const id of [ID, PAPER_ID]) {
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
       name: 'sidebar.right.pane.tab.title', key: id,
-    }, props => createElement(PaperTabTitle, { ...props, bridge: conversationBridge, t }))), 'paper-library: tab title')
+    }, props => createElement(PaperTabTitle, { ...props, bridge: conversationBridge, t, fixedLibrary: id === ID }))), 'paper-library: tab title')
   }
   // The whiteboard is its own tab type of the same plugin: its own start-page capsule, its
   // own tab, and the same bridge bindings, so 「放入对话」 works from either surface.
@@ -328,6 +337,7 @@ export function apply(ctx) {
   }), 'paper-library: language tab type')
   const paneProps = sessionId => ({
     sessionId,
+    ctx,
     conversationBridge,
     bindTheme,
     bindSettings,

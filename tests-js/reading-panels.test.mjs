@@ -354,7 +354,7 @@ test('rail resizer drags to a free width, persists it, and restores it in a fres
   handle.dispatch('pointermove',{pointerId:1,clientX:337});
   assert.equal(f.workspace.style.values.get('--rail-width'),'320px');
   handle.dispatch('pointermove',{pointerId:1,clientX:5000});
-  assert.equal(f.workspace.style.values.get('--rail-width'),'720px','Widths stay within the 160–720 px bound');
+  assert.equal(f.workspace.style.values.get('--rail-width'),'360px','Widths are capped by 36% of the 1000px workspace');
   handle.dispatch('pointermove',{pointerId:1,clientX:337});
   handle.dispatch('lostpointercapture',{pointerId:1});
   assert.equal(handle.classList.contains('is-active'),false);
@@ -368,6 +368,26 @@ test('rail resizer drags to a free width, persists it, and restores it in a fres
   assert.equal(restored.workspace.style.values.get('--rail-width'),'328px','A fresh host restores the saved rail width');
   restored.panels.dispose();
   assert.equal(restored.workspace.style.values.has('--rail-width'),false,'Disposal clears the inline width');
+});
+
+test('rail tabs expose full labels while pdf-search keeps a short visible label and width reclamps on resize',()=>{
+  const f=environment({sharedLibrary:true,width:1000});f.panels.paperChanged(paper);
+  const library=f.ids.get('reading-sidebar-library'),annotations=f.ids.get('reading-sidebar-annotations');
+  assert.equal(library.getAttribute('aria-label'),'资料库');assert.equal(library.title,'资料库');
+  assert.equal(annotations.getAttribute('aria-label'),'批注');assert.equal(annotations.title,'批注');
+  f.panels.registerPanel({id:'pdf-search',label:'文内搜索',element:f.document.createElement('section'),reading:true});
+  const searchTab=f.ids.get('reading-sidebar-pdf-search');
+  assert.equal(searchTab.textContent,'搜索');assert.equal(searchTab.getAttribute('aria-label'),'文内搜索');assert.equal(searchTab.title,'文内搜索');
+  assert.equal(f.panels.registerPanel({id:'outline',label:'大纲',element:f.document.createElement('section'),reading:true}).label,'大纲');
+  const handle=f.ids.get('reading-rail-resizer');
+  f.libraryRoot.bounds={left:20,right:340,width:320};
+  handle.dispatch('pointerdown',{button:0,pointerId:9,clientX:100});
+  handle.dispatch('pointermove',{pointerId:9,clientX:1000});
+  assert.equal(f.workspace.style.values.get('--rail-width'),'360px');
+  handle.dispatch('pointerup',{pointerId:9});
+  f.workspace.bounds={left:0,right:600,width:600};
+  f.window.dispatch('resize');
+  assert.equal(f.workspace.style.values.get('--rail-width'),'216px','Resize reclamps current rail width to 36% of workspace');
 });
 
 test('rail resizer follows the rail side and hides when the rail is closed',()=>{
