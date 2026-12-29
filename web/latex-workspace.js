@@ -833,16 +833,18 @@ window.PaperLatexWorkspace = (() => {
       const hasPdf = Boolean(pageCount || pdfState.builtAt || lastSuccessfulBuiltAt || project?.pdf_present);
       const show = pdfState.status === 'stale-previous-good' || synctexFailed || (hasPdf && (dirty || sourceEditedSinceBuild));
       synctexStaleChip.hidden = !show;
-      synctexStaleChip.textContent = synctexFailed ? '重新编译刷新映射' : 'SyncTeX 映射可能已过期 · 点击重编';
+      synctexStaleChip.textContent = synctexFailed ? tLocal('重新编译刷新映射') : tLocal('SyncTeX 映射可能已过期 · 点击重编');
     }
     function updateSyncHint() {
       const position = pageCount ? `${pdfPageLabel()} · ` : '';
-      syncHint.textContent = position + (pdfSource.kind === 'version' ? '历史版本只读预览；当前源码不能与此 PDF 同步定位或写入批注。' : (dirty ? '源码有未保存修改；PDF 仍属于上次编译，双击定位暂停。' : (pdfBuild?.reason || '编译后可双击正文定位源码；自审批注保存在审阅副本。')));
+      syncHint.textContent = tLocal(position) + (pdfSource.kind === 'version' ? tLocal('历史版本只读预览；当前源码不能与此 PDF 同步定位或写入批注。') : (dirty ? tLocal('源码有未保存修改；PDF 仍属于上次编译，双击定位暂停。') : tLocal(pdfBuild?.reason || '编译后可双击正文定位源码；自审批注保存在审阅副本。')));
       updateSynctexStaleChip();
     }
 
-    function say(text, error = false) { status.textContent = text; status.classList.toggle('error', error); }
-    function setSaveState(text, kind = '') { saveState.textContent = text; saveState.dataset.state = kind; }
+    function tLocal(text, vars) { return window.PaperI18n ? window.PaperI18n.t(text, vars) : String(text ?? '').replace(/\{(\w+)\}/g, (m, k) => vars && k in vars ? String(vars[k]) : m) }
+    function say(text, error = false) { status.textContent = window.PaperI18n ? window.PaperI18n.t(text) : text; status.classList.toggle('error', error); }
+    let lastSaveStateText = ''
+    function setSaveState(text, kind = '') { lastSaveStateText = text || ''; saveState.textContent = window.PaperI18n ? window.PaperI18n.t(lastSaveStateText) : lastSaveStateText; saveState.dataset.state = kind; }
     function setVersionMode(name) {
       versionMode = name;
       compiledPanel.hidden = name !== 'compiled'; gitPanel.hidden = name !== 'git';
@@ -1668,7 +1670,7 @@ window.PaperLatexWorkspace = (() => {
       compile.disabled = false; mainSelect.disabled = false;
       if (project.exists === false) {
         restoringMemory=false;
-        mainLabel.textContent = `编译：${project.main_path || '未设置'}`;
+        mainLabel.textContent = tLocal('编译：{path}', { path: project.main_path || tLocal('未设置') });
         mainSelect.textContent = '';
         const option = make('option', '', project.main_path || '未设置'); option.value = project.main_path || ''; mainSelect.append(option);
         compile.disabled = true; mainSelect.disabled = true; lastBuildOk = null; autoPaused = false; updateAutoToggle();
@@ -1889,8 +1891,8 @@ window.PaperLatexWorkspace = (() => {
         mainSelect.textContent = '';
         for (const path of candidates) { const option = make('option', '', path); option.value = path; mainSelect.append(option); }
         mainSelect.value = project.main_path;
-        navHint.textContent = result.truncated || result.tree_truncated || !result.entry_scan_complete ? '导航达到读取预算，结果可能不完整；可用文件树打开。'
-          : !hasHeading ? (boldItems.length ? '加粗标题辅助导航（非 \\section 书签）；宏与条件不展开。' : '未使用 \\section 命令，暂无标准章节树。') : '按已保存源码顺序；宏与条件不展开。';
+        navHint.textContent = result.truncated || result.tree_truncated || !result.entry_scan_complete ? tLocal('导航达到读取预算，结果可能不完整；可用文件树打开。')
+          : !hasHeading ? (boldItems.length ? tLocal('加粗标题辅助导航（非 \\section 书签）；宏与条件不展开。') : tLocal('未使用 \\section 命令，暂无标准章节树。')) : tLocal('按已保存源码顺序；宏与条件不展开。');
         updateNavigatorActive();
       } catch (error) {
         if (ticket !== navRequest || error.name === 'AbortError') return;
@@ -2726,17 +2728,17 @@ window.PaperLatexWorkspace = (() => {
       stopModeChip.hidden = !stopOnFirstError;
       optionStop.checked = stopOnFirstError;
       optionDraft.checked = draftMode;
-      stopModeChip.textContent = '遇错即停 · 点击切回';
+      stopModeChip.textContent = tLocal('遇错即停 · 点击切回');
     }
     function updatePdfStatusPill() {
       const count = problems.errors.length || (lastCompileResult?.errors?.length || 0);
       pdfStatusPill.className = 'latex-pdf-state-pill';
       if (buildState.phase === 'compiling') {
-        pdfStatusPill.hidden = false; pdfStatusPill.textContent = '编译中…'; pdfStatusPill.classList.add('compiling');
+        pdfStatusPill.hidden = false; pdfStatusPill.textContent = tLocal('编译中…'); pdfStatusPill.classList.add('compiling');
       } else if (pdfState.status === 'built-with-errors') {
-        pdfStatusPill.hidden = false; pdfStatusPill.textContent = `含 ${count} 个错误构建 · 预览可能不完整`; pdfStatusPill.classList.add('warning');
+        pdfStatusPill.hidden = false; pdfStatusPill.textContent = tLocal('含 {n} 个错误构建 · 预览可能不完整', { n: count }); pdfStatusPill.classList.add('warning');
       } else if (pdfState.status === 'stale-previous-good') {
-        pdfStatusPill.hidden = false; pdfStatusPill.textContent = `上次成功编译 ${formatHHMM(pdfState.builtAt || lastSuccessfulBuiltAt)}（本次未生成新 PDF）`; pdfStatusPill.classList.add('stale');
+        pdfStatusPill.hidden = false; pdfStatusPill.textContent = tLocal('上次成功编译 {time}（本次未生成新 PDF）', { time: formatHHMM(pdfState.builtAt || lastSuccessfulBuiltAt) }); pdfStatusPill.classList.add('stale');
       } else {
         pdfStatusPill.hidden = true; pdfStatusPill.textContent = '';
       }
@@ -2914,11 +2916,11 @@ window.PaperLatexWorkspace = (() => {
       actions.forEach((action, index) => {
         const item = make('div', 'latex-recovery-item');
         const cls = `button latex-recovery-action${index === 0 && action.kind !== 'font-help' ? ' primary' : ''}`;
-        const button = make('button', cls, action.label); button.type = 'button';
+        const button = make('button', cls, tLocal(action.label)); button.type = 'button';
         button.dataset.recoveryKind = action.kind; button.disabled = recoveryBusy;
-        button.title = action.detail || '';
+        button.title = action.detail ? tLocal(action.detail) : '';
         button.addEventListener('click', () => void runRecoveryAction(action.kind));
-        item.append(button, make('span', 'latex-recovery-detail', action.detail || ''));
+        item.append(button, make('span', 'latex-recovery-detail', action.detail ? tLocal(action.detail) : ''));
         recoveryBox.append(item);
       });
       if (recoveryBusy) recoveryBox.append(make('p', 'latex-recovery-busy', '正在执行恢复操作，请稍候…'));
@@ -3092,10 +3094,10 @@ window.PaperLatexWorkspace = (() => {
     function updateAutoToggle() {
       const enabled = settings.latex_auto_compile !== false;
       autoToggle.setAttribute('aria-checked', String(enabled && !autoCircuitOpen));
-      autoToggle.textContent = autoCircuitOpen ? '自动编译已暂停（连续失败）' : (enabled && autoPaused ? '自动编译已暂停' : '自动编译');
-      autoToggle.title = autoCircuitOpen ? '自动编译连续失败已熔断；点击「恢复自动编译」或手动编译成功后重试'
+      autoToggle.textContent = autoCircuitOpen ? tLocal('自动编译已暂停（连续失败）') : (enabled && autoPaused ? tLocal('自动编译已暂停') : tLocal('自动编译'));
+      autoToggle.title = autoCircuitOpen ? tLocal('自动编译连续失败已熔断；点击「恢复自动编译」或手动编译成功后重试')
         : enabled && (autoPaused || lastBuildOk !== true) && project?.exists !== false
-          ? '手动编译成功后，停止输入约 2.5 秒会自动编译' : '自动编译会在停止输入约 2.5 秒后运行';
+          ? tLocal('手动编译成功后，停止输入约 2.5 秒会自动编译') : tLocal('自动编译会在停止输入约 2.5 秒后运行');
       autoResume.hidden = !(autoCircuitOpen || autoPaused);
       optionAuto.checked = enabled;
     }
@@ -3144,9 +3146,9 @@ window.PaperLatexWorkspace = (() => {
       if (reason !== 'auto') { autoFailCount = 0; autoCircuitOpen = false; }
       buildState.phase = 'compiling'; buildState.exitCode = null; buildState.timedOut = false; buildState.startedAt = Date.now();
       updatePdfStatusPill();
-      compiling = true; compile.disabled = true; compile.textContent = '编译中…';
+      compiling = true; compile.disabled = true; compile.textContent = tLocal('编译中…');
       if (pdfSource.kind === 'current') projectSearch?.reset('pdf');
-      errors.textContent = ''; diagnosticsToggle.hidden = true; setDiagnosticsOpen(false); buildInfo.textContent = reason === 'auto' ? '自动编译中…' : '';
+      errors.textContent = ''; diagnosticsToggle.hidden = true; setDiagnosticsOpen(false); buildInfo.textContent = reason === 'auto' ? tLocal('自动编译中…') : '';
       if (reason === 'manual') say(`正在用 latexmk 编译 ${project.main_path || '主文件'}…`);
       const target = { id: project.id, main: project.main_path, generation };
       try {
@@ -3227,7 +3229,7 @@ window.PaperLatexWorkspace = (() => {
         renderDiagnostics({ ok: false, errors: [String(error.message || error)], warnings: [], log_tail: '' });
         say(`编译未完成：${error.message}${pdfState.status === 'stale-previous-good' ? '（保留上次预览 PDF）' : ''}`, true);
       } finally {
-        compiling = false; compile.disabled = false; compile.textContent = '编译';
+        compiling = false; compile.disabled = false; compile.textContent = tLocal('编译');
         updateAutoToggle(); updatePdfStatusPill(); updateSynctexStaleChip();
         if (pendingCompile) { pendingCompile = false; scheduleCompile(); }
       }
@@ -3841,6 +3843,14 @@ window.PaperLatexWorkspace = (() => {
     lineNumbers();
     void renderEmpty();
 
+    const unsubscribeI18n = window.PaperI18n?.onChange?.(() => {
+      if (disposed) return
+      updateStopModeChip(); updateAutoToggle(); updatePdfStatusPill()
+      compile.textContent = compiling ? tLocal('编译中…') : tLocal('编译')
+      if (project) mainLabel.textContent = tLocal('编译：{path}', { path: project.main_path || tLocal('未设置') })
+      if (lastSaveStateText) setSaveState(lastSaveStateText, saveState.dataset.state || '')
+      updateSyncHint()
+    }) || null
     return {
       open, close, showVersion, showCurrentPdf,
       isOpen: () => !view.hidden,
@@ -3881,7 +3891,7 @@ window.PaperLatexWorkspace = (() => {
           ai: { available: ai.available, proposal: ai.proposal?.id || null },
         }),
       },
-    dispose() { unfloatCompileOptionsMenu();void rememberProject();clearTimeout(memoryTimer);disposed = true; view.removeEventListener('keydown', onWorkspaceShortcut); document.removeEventListener('keydown', onWorkspaceShortcut); if (termDialog.open) termDialog.close(); resetCitationDialog(); cancelAiRun({ quiet: true }); clearPublicRetrieval(); cancelTranslation(); reviewer?.dispose(); writingTools?.dispose(); formulas?.destroy(); sourceEditor?.destroy(); cancelReads(); clearRendered(); if (mediaUrl) URL.revokeObjectURL(mediaUrl); resizeObserver?.disconnect(); window.removeEventListener('resize', requestResize); window.removeEventListener('beforeunload', protectDraft);document.removeEventListener('visibilitychange',saveHiddenPosition);window.removeEventListener('pagehide',saveLeavingPosition); document.removeEventListener('selectionchange', pdfSelectionChanged); clearTimeout(timer); clearTimeout(compileTimer); clearTimeout(spellTimer); view.hidden = true; document.body.classList.remove('latex-focused'); },
+    dispose() { unsubscribeI18n?.();unfloatCompileOptionsMenu();void rememberProject();clearTimeout(memoryTimer);disposed = true; view.removeEventListener('keydown', onWorkspaceShortcut); document.removeEventListener('keydown', onWorkspaceShortcut); if (termDialog.open) termDialog.close(); resetCitationDialog(); cancelAiRun({ quiet: true }); clearPublicRetrieval(); cancelTranslation(); reviewer?.dispose(); writingTools?.dispose(); formulas?.destroy(); sourceEditor?.destroy(); cancelReads(); clearRendered(); if (mediaUrl) URL.revokeObjectURL(mediaUrl); resizeObserver?.disconnect(); window.removeEventListener('resize', requestResize); window.removeEventListener('beforeunload', protectDraft);document.removeEventListener('visibilitychange',saveHiddenPosition);window.removeEventListener('pagehide',saveLeavingPosition); document.removeEventListener('selectionchange', pdfSelectionChanged); clearTimeout(timer); clearTimeout(compileTimer); clearTimeout(spellTimer); view.hidden = true; document.body.classList.remove('latex-focused'); },
     };
   }
 

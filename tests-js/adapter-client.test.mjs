@@ -32,7 +32,7 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
     sessions: { subagentAddress: () => undefined },
     inputTriggers: { registerSource: source => { sources.push(source); return () => { const index = sources.indexOf(source); if (index >= 0) sources.splice(index, 1) } } },
     slots: {
-      inject: (name, callback) => { assert.ok(['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'conversation.input.overlay', 'conversation.input.dock', 'settings.section', 'conversation.input.reference.icon', 'conversation.user.text.node', 'shell.overlay', 'settings.section.icon', 'plugins.bundle.config'].includes(name)); return callback() },
+      inject: (name, callback) => { assert.ok(['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'conversation.input.overlay', 'conversation.input.dock', 'settings.section', 'conversation.input.reference.icon', 'conversation.user.text.node', 'shell.overlay', 'settings.section.icon', 'plugins.bundle.config', 'sidebar.right.tab.document.actions', 'sidebar.right.tab.document.unpreviewable'].includes(name)); return callback() },
       register: (definition, component) => {
         const key = definition.name.startsWith('sidebar.right.pane.tab') ? `${definition.name}:${definition.key}`
           : definition.name === 'conversation.input.dock' ? `dock:${definition.id}`

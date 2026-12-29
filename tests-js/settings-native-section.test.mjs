@@ -50,7 +50,7 @@ export function mountSection(el, ctx, win) {
 
 const modelDefaults = {
   auto_analysis: true, analysis_fill: true, auto_review: true, 'auto-paper-conversation': false, 'reading-panel-side': 'left',
-  ui_palette: 'system', annotation_font_size: 14, reading_distribution_enabled: false, reading_distribution_mode: 'density',
+  ui_palette: 'system', ui_language: 'system', annotation_font_size: 14, reading_distribution_enabled: false, reading_distribution_mode: 'density',
   reading_distribution_ai: true, reading_distribution_smoothing: 3, resource_profile: 'custom',
   resource_memory_mb: 512, resource_preview_mb: 48, resource_batch_pages: 2, resource_batch_gap_ms: 1000,
   resource_paper_index_mb: 64, resource_library_index_mb: 1024, resource_disk_reserve_mb: 512,

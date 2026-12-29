@@ -61,6 +61,7 @@ export const Config = Schema.object({
   reading_distribution_ai: Schema.boolean().default(true).description('显示 AI 划线分布，与手动划线共用坐标轴。').volatile(),
   reading_distribution_smoothing: Schema.number().min(1).max(6).step(1).default(3).description('划线阅读轨迹平滑范围（1–6），值越大密度越平滑；不改变原始标记。').volatile(),
   ui_palette: Schema.union([Schema.const('jade'), Schema.const('navy'), Schema.const('neutral'), Schema.const('rose'), Schema.const('apricot'), Schema.const('system')]).default('system').description('Paper Library 配色：默认 system 跟随 DSH；jade/navy/neutral/rose/apricot 仅微调工作台纸面底色，文字、边框与按钮沿用宿主配色；明暗模式始终跟随宿主。').volatile(),
+  ui_language: Schema.union([Schema.const('system'), Schema.const('zh'), Schema.const('en')]).default('system').description('Paper Library 界面语言：默认 system 跟随 DSH，也可固定为 zh 中文或 en English。').volatile(),
   resource_profile: Schema.union(['eco','balanced','performance','custom'].map(value=>Schema.const(value))).default('balanced').description('资源档位：节能256 / 均衡512 / 高性能1024 MiB处理目标，custom自定义；不是整个DSH内存硬上限。').volatile(),
   ...Object.fromEntries(Object.entries(RESOURCE_FIELDS).map(([key,rule])=>[key,Schema.number().default(rule.default).description(`${rule.label}：${rule.minimum}–${rule.maximum}，自定义档生效。`).volatile()])),
   ...Object.fromEntries(Object.entries(MODEL_NETWORK_DEFAULTS).map(([key,value])=>[key,(key==='network_proxy_url'?Schema.string().default(value):Schema.union(['direct','proxy','system'].map(mode=>Schema.const(mode))).default(value)).description('资料库辅助模型网络：direct 直连 / proxy 使用指定或检测到的 HTTP 代理 / system 跟随 DSH；代理地址留空时检测环境及 macOS 系统代理。').volatile()])),

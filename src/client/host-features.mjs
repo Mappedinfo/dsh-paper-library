@@ -150,11 +150,12 @@ export function installPaperHostFeatures(ctx, { window, annotationReferences, bo
   ctx.effect(() => ctx.inputTriggers.registerSource(paperReferences.source), 'paper-library: paper references source')
 
   let quickOpen
-  const commands = buildQuickCommands({ openTabKind: kind => ctx.sidebarRight.openTab(kind), quickOpen: { open: () => quickOpen.open() } })
+  const commands = buildQuickCommands({ openTabKind: kind => ctx.sidebarRight.openTab(kind), quickOpen: { open: () => quickOpen.open() }, t })
   const iframeHostBridge = createIframeHostBridge({ window, contextMenus })
-  quickOpen = createQuickOpenController({ paperReferences, commands, openPaper: (id, title) => openPaperWrapped(id, title), bridge: { listSymbols: (q) => iframeHostBridge.listSymbols(q), getContextKind: () => iframeHostBridge.getContextKind(), jumpSymbol: item => iframeHostBridge.jumpSymbol(item), jumpLocation: q => iframeHostBridge.jumpLocation(q) } })
+  quickOpen = createQuickOpenController({ paperReferences, commands, openPaper: (id, title) => openPaperWrapped(id, title), t, bridge: { listSymbols: (q) => iframeHostBridge.listSymbols(q), getContextKind: () => iframeHostBridge.getContextKind(), jumpSymbol: item => iframeHostBridge.jumpSymbol(item), jumpLocation: q => iframeHostBridge.jumpLocation(q) } })
   ctx.effect(() => iframeHostBridge.start(), 'paper-library: iframe host bridge')
-  ctx.effect(() => () => { quickOpen.dispose(); paperReferences.dispose() }, 'paper-library: host feature stores')
+  const unsubscribeLocale = typeof ctx.locale?.subscribe === 'function' ? ctx.locale.subscribe(() => { try { quickOpen.refreshNow?.() } catch { /* Overlay closed. */ } }) : null
+  ctx.effect(() => () => { unsubscribeLocale?.(); quickOpen.dispose(); paperReferences.dispose() }, 'paper-library: host feature stores')
 
   if (shortcuts?.register) {
     ctx.effect(() => registerShortcutsSafely(shortcuts, [
@@ -172,7 +173,7 @@ export function installPaperHostFeatures(ctx, { window, annotationReferences, bo
       })),
       {
         id: 'paperLibrary.quickOpen',
-        label: () => '快速打开文献与命令',
+        label: () => t('cmd.quickOpen'),
         aliases: ['quick open', 'palette', 'command palette', '快速打开', '命令面板'],
         defaults: bindingDefaults('KeyP'),
         regions: ['page', 'editable'],
@@ -186,45 +187,44 @@ export function installPaperHostFeatures(ctx, { window, annotationReferences, bo
   }
 
   if (commandUi?.register) {
-    const openOption = { id: 'action:open-library', label: '打开文献库主面板', detail: '查看全部文献、筛选与批量管理', badge: '库', group: { name: 'actions', label: '快捷操作' }, action: 'open-library' }
     ctx.effect(() => registerCommandSafely(commandUi, {
       name: 'papers',
-      label: () => '文献检索',
-      description: () => '搜索 Paper Library 文献并在右侧栏打开',
+      label: () => t('slash.papers.label'),
+      description: () => t('slash.papers.description'),
       available: () => true,
       ui: {
         kind: 'popupSelect',
-        searchLabels: () => ({ placeholder: '输入题名、作者或年份筛选…', empty: '文献库中暂无文献', noResults: '没有匹配的文献' }),
-        options: async (_session, signal) => [openOption, ...await paperReferences.popupOptions(150, signal).catch(() => [])],
+        searchLabels: () => ({ placeholder: t('slash.papers.placeholder'), empty: t('slash.papers.empty'), noResults: t('slash.papers.noResults') }),
+        options: async (_session, signal) => [{ id: 'action:open-library', label: t('slash.papers.openMain'), detail: t('slash.papers.openMainDetail'), badge: t('slash.badgeLib'), group: { name: 'actions', label: t('slash.papers.group') }, action: 'open-library' }, ...await paperReferences.popupOptions(150, signal).catch(() => [])],
         onSelect: async (option) => {
           if (option.action === 'open-library') { ctx.sidebarRight.openTab('paper-library'); return }
           const paperId = option.paperId || option.id
-          if (!paperId) throw new Error('缺少文献标识')
+          if (!paperId) throw new Error(t('slash.missingPaper'))
           openPaperSafe(paperId, option.label)
         },
       },
     }), 'paper-library: /papers command')
     ctx.effect(() => registerCommandSafely(commandUi, {
       name: 'citepaper',
-      label: () => '引用文献到对话',
-      description: () => '把 Paper Library 文献作为引用 chip 插入当前输入框',
+      label: () => t('slash.cite.label'),
+      description: () => t('slash.cite.description'),
       available: () => true,
       ui: {
         kind: 'popupSelect',
-        searchLabels: () => ({ placeholder: '搜索要引用的文献…', empty: '文献库中暂无文献', noResults: '没有匹配的文献' }),
+        searchLabels: () => ({ placeholder: t('slash.cite.placeholder'), empty: t('slash.papers.empty'), noResults: t('slash.papers.noResults') }),
         options: async (_session, signal) => paperReferences.popupOptions(150, signal).catch(() => []),
         onSelect: async (option, session) => {
           const paperId = option.paperId || option.id
           const year = option.detail ? String(option.detail).split(' · ').at(-1) : ''
           const label = `${option.label}${year ? `（${year}）` : ''}`
-          if (!paperId || !insertPaperChip(session.sessionId, paperReferenceToken(paperId), label)) throw new Error('当前输入框正在处理命令或消息，无法插入引用；草稿未改动')
+          if (!paperId || !insertPaperChip(session.sessionId, paperReferenceToken(paperId), label)) throw new Error(t('slash.citeBusy'))
         },
       },
     }), 'paper-library: /citepaper command')
     ctx.effect(() => registerCommandSafely(commandUi, {
       name: 'paper-library',
-      label: () => '打开文献库',
-      description: () => '在右侧栏打开 Paper Library',
+      label: () => t('slash.open.label'),
+      description: () => t('slash.open.description'),
       available: () => true,
       ui: {
         kind: 'action',
@@ -270,14 +270,14 @@ export function installPaperHostFeatures(ctx, { window, annotationReferences, bo
         if (typeof paperId !== 'string' || !paperId) return []
         const title = String(target?.title || paperId)
         return [
-          { id: 'open', label: '在右侧栏打开这篇论文', run: () => openPaperSafe(paperId, title) },
-          { id: 'open-pane', label: '在分栏中并排打开', run: () => { ctx.sidebarRight.openResource(paperTabAddress(paperId), { kind: paperTabKind, preferNewPane: true }) } },
-          { id: 'open-library', label: '打开文献库', commandId: 'paperLibrary.openLibrary', run: () => { ctx.sidebarRight.openTab('paper-library') } },
+          { id: 'open', label: t('menu.openPaper'), run: () => openPaperSafe(paperId, title) },
+          { id: 'open-pane', label: t('menu.openSplit'), run: () => { ctx.sidebarRight.openResource(paperTabAddress(paperId), { kind: paperTabKind, preferNewPane: true }) } },
+          { id: 'open-library', label: t('menu.openLibrary'), commandId: 'paperLibrary.openLibrary', run: () => { ctx.sidebarRight.openTab('paper-library') } },
           {
-            id: 'cite', label: '引用这篇论文到当前对话', separatorBefore: true, failureLabel: '引用插入失败',
+            id: 'cite', label: t('menu.citePaper'), separatorBefore: true, failureLabel: t('menu.citeFailed'),
             run: async () => {
               const sessionId = ctx.sessions.list?.getSnapshot()?.current
-              if (!sessionId || !insertPaperChip(sessionId, paperReferenceToken(paperId), title)) throw new Error('当前输入框暂不可插入引用')
+              if (!sessionId || !insertPaperChip(sessionId, paperReferenceToken(paperId), title)) throw new Error(t('menu.citeNoInput'))
             },
           },
         ]
@@ -292,14 +292,14 @@ export function installPaperHostFeatures(ctx, { window, annotationReferences, bo
         if (!paperId) return []
         return [
           {
-            id: 'cite-paper', label: '引用这篇论文到当前对话', failureLabel: '引用插入失败',
+            id: 'cite-paper', label: t('menu.citePaper'), failureLabel: t('menu.citeFailed'),
             run: async () => {
               const sessionId = target.sessionId || ctx.sessions.list?.getSnapshot()?.current
-              if (!sessionId || !insertPaperChip(sessionId, paperReferenceToken(paperId), '论文')) throw new Error('当前输入框暂不可插入引用')
+              if (!sessionId || !insertPaperChip(sessionId, paperReferenceToken(paperId), t('common.paper'))) throw new Error(t('menu.citeNoInput'))
             },
           },
           { id: 'open-pane', label: '在分栏中并排打开', run: () => { ctx.sidebarRight.openResource(paperTabAddress(paperId), { kind: paperTabKind, preferNewPane: true }) } },
-          { id: 'fullscreen', label: '全屏展开 / 退出全屏右侧栏', run: () => { toggleSidebarFullscreen(ctx) } },
+          { id: 'fullscreen', label: t('menu.fullscreen'), run: () => { toggleSidebarFullscreen(ctx) } },
         ]
       },
     }), 'paper-library: tab context menu')
@@ -314,6 +314,6 @@ export function installPaperHostFeatures(ctx, { window, annotationReferences, bo
     return () => window.removeEventListener('message', onWindowMessage)
   }, 'paper-library: quick open message bridge')
 
-  return { paperReferences, quickOpen, notifyUndo(text, runUndo) { notify(text, true, { label: '撤销', run: () => runUndo(), failureLabel: '撤销失败，请重试' }) } }
+  return { paperReferences, quickOpen, notifyUndo(text, runUndo) { notify(text, true, { label: t('common.undo'), run: () => runUndo(), failureLabel: t('common.undoFailed') }) } }
 }
 

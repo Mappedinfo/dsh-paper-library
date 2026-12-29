@@ -30,6 +30,7 @@
   <link rel="stylesheet" href="./floating-windows.css">
   <link rel="stylesheet" href="./theme.css">
   <template id="paper-script-manifest">
+  <script src="./i18n.js" defer></script>
   <script src="./floating-windows.js" defer></script>
   <script src="./board-flow.js" defer></script>
   <script src="./board-source.js" defer></script>
@@ -99,7 +100,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="./" aria-label="Paper Library 首页"><span class="brand-mark" aria-hidden="true">P<span>↗</span></span><span>Paper Library<small>阅读 · 批注 · 连接</small></span></a>
-    <div class="topbar-actions"><span id="library-status" class="status">正在连接文献库…</span><a id="slides-open" class="button subtle" href="slides.html" target="_blank" rel="noopener" title="打开 Slides 工作台：使用 PlainDeck 制作演示文稿">Slides</a><button id="board-open" class="button subtle" type="button" title="打开文献画板：自由摆放节点与连线，可整理成思维导图">画板</button><button id="latex-open" class="button subtle" type="button" title="打开 LaTeX 工作台：编辑项目文件夹里的 .tex 并查看它编译出的 PDF">LaTeX</button><button id="queue-toggle" class="button subtle" hidden>导入进度</button><button id="import-open" class="button primary">＋ 导入文献</button><span id="topbar-end" class="topbar-end"></span></div>
+    <div class="topbar-actions"><span id="library-status" class="status">正在连接文献库…</span><a id="slides-open" class="button subtle" href="slides.html" target="_blank" rel="noopener" title="打开 Slides 工作台：使用 PlainDeck 制作演示文稿">Slides</a><button id="board-open" class="button subtle" type="button" title="打开文献画板：自由摆放节点与连线，可整理成思维导图" data-i18n="画板">画板</button><button id="latex-open" class="button subtle" type="button" title="打开 LaTeX 工作台：编辑项目文件夹里的 .tex 并查看它编译出的 PDF">LaTeX</button><button id="queue-toggle" class="button subtle" hidden>导入进度</button><button id="import-open" class="button primary" data-i18n="＋ 导入文献">＋ 导入文献</button><span id="topbar-end" class="topbar-end"></span></div>
     <div id="paper-tools" class="paper-tools" aria-label="当前文献工具栏">
       <button id="toolbar-paper" class="toolbar-paper" type="button" aria-expanded="false" aria-controls="recent-papers-panel">选择一篇文献</button>
       <button id="reading-sidebar-toggle" class="button subtle paper-switch" type="button" role="switch" aria-checked="false" aria-controls="reading-sidebar" hidden>侧边栏</button>
@@ -114,13 +115,13 @@
       <section id="workspace-navigation-area" aria-label="内容导航">
         <div id="workspace-navigation"></div>
         <div id="workspace-related"></div>
-        <details id="workspace-versions" class="workspace-versions-menu" hidden><summary aria-controls="workspace-version-popup" aria-expanded="false">编译版本</summary><section id="workspace-version-popup" class="workspace-version-popup" aria-label="当前写作项目的编译版本"><header><strong>编译版本</strong><button id="workspace-versions-close" type="button" class="icon-button" aria-label="关闭编译版本">×</button></header><div id="workspace-version-list"></div></section></details>
+        <details id="workspace-versions" class="workspace-versions-menu" hidden><summary aria-controls="workspace-version-popup" aria-expanded="false" data-i18n="编译版本">编译版本</summary><section id="workspace-version-popup" class="workspace-version-popup" aria-label="当前写作项目的编译版本"><header><strong>编译版本</strong><button id="workspace-versions-close" type="button" class="icon-button" aria-label="关闭编译版本">×</button></header><div id="workspace-version-list"></div></section></details>
       </section>
       <div id="workspace-catalog-body" hidden></div>
       <section id="library-favorite-notes" aria-label="笔记" hidden></section>
       <section id="library-scholars" aria-label="学者关注与分析" hidden></section>
       <div id="library-literature-content">
-      <div class="pane-heading"><div><h1>文献 · <span id="item-count" class="count">—</span></h1></div><form id="catalog-search-form" class="search-field" role="search" aria-label="文献库搜索"><select id="catalog-search-scope" aria-label="搜索范围"><option value="metadata">题录</option><option value="library">全库全文</option><option id="catalog-search-project" value="project" disabled>项目全文</option></select><input id="search" type="search" placeholder="检索文献、数据集与演示…" autocomplete="off" aria-label="检索文献、数据集与演示文稿"><kbd id="catalog-search-shortcut">⌘ K</kbd><button id="catalog-search-submit" class="workspace-nav-button" type="submit" aria-controls="catalog-search-view" hidden>搜索</button></form><div class="shelf-actions"><button id="build-bibliography" class="button subtle" title="根据文献库条目生成 references.bib 和引用信息核对报告，不会选择本次提问的引用">生成 references.bib</button><button id="export-library" class="button subtle" title="导出全部文献为 BibLaTeX">导出文献库</button><button id="refresh" class="icon-button" title="刷新文献库" aria-label="刷新文献库">↻</button></div></div>
+      <div class="pane-heading"><div><h1>文献 · <span id="item-count" class="count">—</span></h1></div><form id="catalog-search-form" class="search-field" role="search" aria-label="文献库搜索"><select id="catalog-search-scope" aria-label="搜索范围"><option value="metadata">题录</option><option value="library">全库全文</option><option id="catalog-search-project" value="project" disabled>项目全文</option></select><input id="search" type="search" placeholder="检索文献、数据集与演示…" autocomplete="off" aria-label="检索文献、数据集与演示文稿"><kbd id="catalog-search-shortcut">⌘ K</kbd><button id="catalog-search-submit" class="workspace-nav-button" type="submit" aria-controls="catalog-search-view" hidden data-i18n="搜索">搜索</button></form><div class="shelf-actions"><button id="build-bibliography" class="button subtle" title="根据文献库条目生成 references.bib 和引用信息核对报告，不会选择本次提问的引用" data-i18n="生成 references.bib">生成 references.bib</button><button id="export-library" class="button subtle" title="导出全部文献为 BibLaTeX" data-i18n="导出文献库">导出文献库</button><button id="refresh" class="icon-button" title="刷新文献库" aria-label="刷新文献库">↻</button></div></div>
       <div class="library-filterbar" aria-label="阅读项目与文献筛选">
       <div class="library-organizer-row">
       <div class="project-bar">
@@ -132,7 +133,7 @@
         </div></details>
       </div>
       <details id="board-shelf" class="board-shelf" hidden><summary aria-controls="board-shelf-panel"><span>画板</span><span id="board-shelf-count" class="count">—</span></summary></details>
-      <details id="latex-version-shelf" class="board-shelf" hidden><summary aria-controls="latex-version-shelf-panel">LaTeX 编译版本</summary></details>
+      <details id="latex-version-shelf" class="board-shelf" hidden><summary aria-controls="latex-version-shelf-panel" data-i18n="LaTeX 编译版本">LaTeX 编译版本</summary></details>
       <span id="project-status" class="small muted" role="status"></span>
       </div>
       <div class="list-heading"><span id="search-summary"></span></div>
@@ -146,7 +147,7 @@
             <p id="catalog-search-context"></p>
             <p id="catalog-search-status" class="small muted" role="status"></p>
           </div>
-          <button id="catalog-search-clear" class="button subtle" type="button">返回文献列表</button>
+          <button id="catalog-search-clear" class="button subtle" type="button" data-i18n="返回文献列表">返回文献列表</button>
         </header>
         <p id="catalog-search-error" class="inline-error" role="alert" hidden></p>
         <ul id="catalog-search-results" aria-label="命中文献"></ul>
@@ -178,25 +179,25 @@
       </div>
     </section>
     <section class="detail-pane" aria-label="论文详情">
-      <div id="welcome" class="welcome"><div class="welcome-paper" aria-hidden="true"><span></span><span></span><span></span><span></span><i>“</i></div><p class="eyebrow">A PLACE FOR CLOSE READING</p><h2>让阅读留下线索。</h2><p>导入论文，标记值得追问的段落，<br>再把文献之间的联系串起来。</p><button id="welcome-import" class="button primary">导入第一篇文献 <span aria-hidden="true">↗</span></button><div class="welcome-footnote">PDF · DOI · Zotero JSON · CSL JSON · RIS · BibTeX</div></div>
+      <div id="welcome" class="welcome"><div class="welcome-paper" aria-hidden="true"><span></span><span></span><span></span><span></span><i>“</i></div><p class="eyebrow">A PLACE FOR CLOSE READING</p><h2 data-i18n="让阅读留下线索。">让阅读留下线索。</h2><p>导入论文，标记值得追问的段落，<br>再把文献之间的联系串起来。</p><button id="welcome-import" class="button primary">导入第一篇文献 <span aria-hidden="true">↗</span></button><div class="welcome-footnote">PDF · DOI · Zotero JSON · CSL JSON · RIS · BibTeX</div></div>
       <article id="paper-detail" hidden>
         <header class="paper-header">
           <button id="back-library" class="button subtle mobile-back">← 文献库</button>
-          <div class="paper-kicker"><span id="paper-type" class="eyebrow">PAPER</span><button id="metadata-open" class="button subtle">资料详情</button></div>
+          <div class="paper-kicker"><span id="paper-type" class="eyebrow">PAPER</span><button id="metadata-open" class="button subtle" data-i18n="资料详情">资料详情</button></div>
           <h2 id="paper-title"></h2><p id="paper-authors" class="paper-authors"></p><div id="paper-tags" class="paper-tags"></div><p id="paper-file-meta" class="paper-file-meta" hidden></p>
-          <div class="paper-actions"><button id="copy-apa" class="button">复制 APA 7</button><button id="export-bib" class="button">导出 BibLaTeX</button><a id="download-pdf" class="button" href="#" download>下载批注 PDF ↓</a><button id="open-in-pane" class="button" type="button" hidden title="在右侧新分栏打开本篇，两篇论文并排对照">⇱ 在新分栏打开</button></div>
+          <div class="paper-actions"><button id="copy-apa" class="button" data-i18n="复制 APA 7">复制 APA 7</button><button id="export-bib" class="button" data-i18n="导出 BibLaTeX">导出 BibLaTeX</button><a id="download-pdf" class="button" href="#" download>下载批注 PDF ↓</a><button id="open-in-pane" class="button" type="button" hidden title="在右侧新分栏打开本篇，两篇论文并排对照" data-i18n="⇱ 在新分栏打开">⇱ 在新分栏打开</button></div>
         </header>
-        <nav class="tabs" aria-label="论文视图"><button class="tab active" data-tab="reader" aria-current="page">阅读</button><button class="tab" data-tab="annotations">批注 <span id="annotation-count"></span></button><button class="tab" data-tab="conversation">对话</button><button class="tab" data-tab="graph">本文图谱</button></nav>
+        <nav class="tabs" aria-label="论文视图"><button class="tab active" data-tab="reader" aria-current="page" data-i18n="阅读">阅读</button><button class="tab" data-tab="annotations">批注 <span id="annotation-count"></span></button><button class="tab" data-tab="conversation" data-i18n="对话">对话</button><button class="tab" data-tab="graph">本文图谱</button></nav>
         <div id="detail-error" class="inline-error" role="alert" hidden></div>
         <div id="reading-workspace">
         <section id="reader-tab" class="tab-content">
-          <div id="no-pdf" class="empty-state" hidden><span class="empty-symbol">↗</span><h3>添加 PDF，开始精读</h3><p>文献资料已保存。关联本地 PDF 后，即可逐页阅读、批注与反馈。</p><button id="attach-open" class="button primary">关联 PDF</button></div>
+          <div id="no-pdf" class="empty-state" hidden><span class="empty-symbol">↗</span><h3>添加 PDF，开始精读</h3><p>文献资料已保存。关联本地 PDF 后，即可逐页阅读、批注与反馈。</p><button id="attach-open" class="button primary" data-i18n="关联 PDF">关联 PDF</button></div>
           <div id="reader-content">
-            <div class="reader-toolbar"><div class="page-controls"><button id="previous-page" class="icon-button" aria-label="上一页">←</button><label><input id="page-number" type="number" min="1" value="1" aria-label="页码"><span id="page-total">/ —</span></label><button id="next-page" class="icon-button" aria-label="下一页">→</button></div><span class="reader-hint">选择文字以高亮批注</span><button id="page-note" class="button subtle">＋ 页批注</button></div>
+            <div class="reader-toolbar"><div class="page-controls"><button id="previous-page" class="icon-button" aria-label="上一页">←</button><label><input id="page-number" type="number" min="1" value="1" aria-label="页码"><span id="page-total">/ —</span></label><button id="next-page" class="icon-button" aria-label="下一页">→</button></div><span class="reader-hint">选择文字以高亮批注</span><button id="page-note" class="button subtle" data-i18n="＋ 页批注">＋ 页批注</button></div>
             <div id="page-loading" class="loading" role="status" hidden>正在读取这一页…</div>
             <div id="continuous-reader" tabindex="0" aria-label="PDF 连续阅读"></div>
             <div class="legacy-page" hidden><div id="pdf-page" class="pdf-page"><img id="page-image" alt="当前 PDF 页面" draggable="false"><div id="word-layer" class="word-layer" aria-label="PDF 可选文字"></div></div></div>
-            <div id="selection-tools" class="selection-tools" hidden><div><strong id="selection-count">已选择文字</strong><p id="selection-preview"></p></div><button id="annotate-selection" class="button primary">高亮并批注</button><button id="discuss-selection" class="button">放入论文对话</button><button id="clear-selection" class="icon-button" aria-label="取消文字选择">×</button></div>
+            <div id="selection-tools" class="selection-tools" hidden><div><strong id="selection-count">已选择文字</strong><p id="selection-preview"></p></div><button id="annotate-selection" class="button primary" data-i18n="高亮并批注">高亮并批注</button><button id="discuss-selection" class="button" data-i18n="放入论文对话">放入论文对话</button><button id="clear-selection" class="icon-button" aria-label="取消文字选择">×</button></div>
             <p id="page-message" class="page-message"></p>
           </div>
         </section>
@@ -205,19 +206,19 @@
           <div id="board-annotation-panel" hidden></div>
           <div class="section-toolbar"><div><h3>阅读留下的线索</h3><p>批注保存在 PDF 中，可随文件一起带走。</p></div><label class="export-menu">导出 <select id="export-notes" aria-label="导出批注"><option value="">选择格式</option><option value="markdown">Markdown</option><option value="xfdf">XFDF</option><option value="json">JSON</option></select></label></div>
           <div id="annotation-list" class="annotation-list"></div>
-          <div id="annotation-chat-actions" class="paper-chat-shortcuts" hidden><button id="discuss-all-notes" class="button primary">开始选取提问批注</button><button id="draft-all-notes" class="button">全部批注放入主输入框 ↗</button></div>
-          <details id="legacy-feedback" class="feedback-panel"><summary>PDF 中已保存的 AI 反馈</summary><div id="legacy-feedback-controls"><p class="feedback-description">独立反馈使用已配置模型；在 DSH 中可切到「对话」继续同一篇论文的阅读讨论。</p><div class="feedback-controls"><label>模型<select id="feedback-model" aria-label="反馈模型"><option value="">正在读取可用模型…</option></select></label><button id="request-feedback" class="button primary">根据批注获取反馈 ↗</button></div><label class="checkbox-label"><input id="auto-feedback" type="checkbox">每次保存批注后自动请求 AI 反馈</label><p id="model-status" class="small muted"></p></div><div id="feedback-status" role="status"></div><div id="feedback-list"></div></details>
+          <div id="annotation-chat-actions" class="paper-chat-shortcuts" hidden><button id="discuss-all-notes" class="button primary" data-i18n="开始选取提问批注">开始选取提问批注</button><button id="draft-all-notes" class="button" data-i18n="全部批注放入主输入框 ↗">全部批注放入主输入框 ↗</button></div>
+          <details id="legacy-feedback" class="feedback-panel"><summary data-i18n="PDF 中已保存的 AI 反馈">PDF 中已保存的 AI 反馈</summary><div id="legacy-feedback-controls"><p class="feedback-description">独立反馈使用已配置模型；在 DSH 中可切到「对话」继续同一篇论文的阅读讨论。</p><div class="feedback-controls"><label>模型<select id="feedback-model" aria-label="反馈模型"><option value="">正在读取可用模型…</option></select></label><button id="request-feedback" class="button primary" data-i18n="根据批注获取反馈 ↗">根据批注获取反馈 ↗</button></div><label class="checkbox-label"><input id="auto-feedback" type="checkbox">每次保存批注后自动请求 AI 反馈</label><p id="model-status" class="small muted"></p></div><div id="feedback-status" role="status"></div><div id="feedback-list"></div></details>
         </section>
         <section id="conversation-tab" class="tab-content paper-chat" hidden>
-          <div class="section-toolbar paper-chat-heading"><div class="paper-chat-meta"><span id="paper-chat-model" class="small muted"></span><span id="paper-chat-status" class="paper-chat-status" role="status" aria-live="polite"></span></div><button id="paper-chat-open" class="button subtle" title="在 DSH 主页面打开同一段对话">主对话 ↗</button></div>
+          <div class="section-toolbar paper-chat-heading"><div class="paper-chat-meta"><span id="paper-chat-model" class="small muted"></span><span id="paper-chat-status" class="paper-chat-status" role="status" aria-live="polite"></span></div><button id="paper-chat-open" class="button subtle" title="在 DSH 主页面打开同一段对话" data-i18n="主对话 ↗">主对话 ↗</button></div>
           <div id="paper-chat-messages" class="paper-chat-messages" aria-label="论文对话消息"></div>
           <p id="paper-chat-history-note" class="small muted"></p>
-          <div class="paper-reference-toolbar"><span class="small muted">添加批注</span><div class="paper-reference-presets"><button id="paper-chat-new" class="button subtle">新增与更新</button><button id="paper-chat-choose" class="button subtle">选择…</button><button id="paper-chat-all" class="button subtle">全部</button></div></div>
+          <div class="paper-reference-toolbar"><span class="small muted">添加批注</span><div class="paper-reference-presets"><button id="paper-chat-new" class="button subtle" data-i18n="新增与更新">新增与更新</button><button id="paper-chat-choose" class="button subtle" data-i18n="选择…">选择…</button><button id="paper-chat-all" class="button subtle" data-i18n="全部">全部</button></div></div>
           <div id="paper-chat-context" class="paper-chat-context" hidden><button id="paper-chat-context-label" class="paper-reference-chip" aria-expanded="false" aria-controls="paper-reference-drawer"></button><button id="paper-chat-clear-context" class="icon-button" aria-label="清空本次引用">×</button></div>
           <p id="paper-chat-coverage" class="small muted" role="status"></p>
-          <div id="paper-chat-new-suggestion" class="paper-reference-suggestion" hidden><span id="paper-chat-new-suggestion-label"></span><button id="paper-chat-add-new" class="button subtle">加入</button></div>
-          <section id="paper-reference-drawer" class="paper-reference-drawer" hidden aria-label="调整本次批注引用"><div class="paper-reference-heading"><strong>本次提问引用哪些批注</strong><button id="paper-reference-close" class="icon-button" aria-label="收起批注选择">×</button></div><div class="paper-reference-filters"><input id="paper-reference-search" type="search" placeholder="检索原文与评论摘要、批注标识" aria-label="检索批注"><input id="paper-reference-page" type="number" min="1" max="2000" placeholder="页码" aria-label="按 PDF 页码筛选"><select id="paper-reference-scope" aria-label="批注列表范围"><option value="all">全部</option><option value="pending">新增与更新</option><option value="selected">本次已选</option></select></div><p id="paper-reference-read-status" class="small muted" role="status"></p><div id="paper-reference-list" class="paper-reference-list"></div><div class="paper-reference-pagination"><button id="paper-reference-prev" class="button subtle">← 上一页</button><span id="paper-reference-page-label" class="small muted"></span><button id="paper-reference-next" class="button subtle">下一页 →</button></div><div id="paper-reference-selection" class="paper-reference-selection" hidden><p id="paper-reference-selection-label"></p><button id="paper-reference-clear-selection" class="button subtle">移除选文</button></div><p class="small muted">勾选只准备引用。发送时核对版本并保存这次实际引用的内容。</p></section>
-          <form id="paper-chat-form"><label class="field">继续追问<textarea id="paper-chat-input" rows="4" maxlength="4000" placeholder="针对这篇论文提问，也可从批注或选中文本开始…"></textarea></label><div class="paper-chat-shortcuts"><button id="paper-chat-send" type="submit" class="button primary">发送到论文对话</button><button id="paper-chat-draft" type="button" class="button">放入主输入框 ↗</button><button id="paper-chat-refresh" type="button" class="button subtle">刷新对话</button></div></form>
+          <div id="paper-chat-new-suggestion" class="paper-reference-suggestion" hidden><span id="paper-chat-new-suggestion-label"></span><button id="paper-chat-add-new" class="button subtle" data-i18n="加入">加入</button></div>
+          <section id="paper-reference-drawer" class="paper-reference-drawer" hidden aria-label="调整本次批注引用"><div class="paper-reference-heading"><strong>本次提问引用哪些批注</strong><button id="paper-reference-close" class="icon-button" aria-label="收起批注选择">×</button></div><div class="paper-reference-filters"><input id="paper-reference-search" type="search" placeholder="检索原文与评论摘要、批注标识" aria-label="检索批注"><input id="paper-reference-page" type="number" min="1" max="2000" placeholder="页码" aria-label="按 PDF 页码筛选"><select id="paper-reference-scope" aria-label="批注列表范围"><option value="all">全部</option><option value="pending">新增与更新</option><option value="selected">本次已选</option></select></div><p id="paper-reference-read-status" class="small muted" role="status"></p><div id="paper-reference-list" class="paper-reference-list"></div><div class="paper-reference-pagination"><button id="paper-reference-prev" class="button subtle">← 上一页</button><span id="paper-reference-page-label" class="small muted"></span><button id="paper-reference-next" class="button subtle">下一页 →</button></div><div id="paper-reference-selection" class="paper-reference-selection" hidden><p id="paper-reference-selection-label"></p><button id="paper-reference-clear-selection" class="button subtle" data-i18n="移除选文">移除选文</button></div><p class="small muted">勾选只准备引用。发送时核对版本并保存这次实际引用的内容。</p></section>
+          <form id="paper-chat-form"><label class="field">继续追问<textarea id="paper-chat-input" rows="4" maxlength="4000" placeholder="针对这篇论文提问，也可从批注或选中文本开始…"></textarea></label><div class="paper-chat-shortcuts"><button id="paper-chat-send" type="submit" class="button primary" data-i18n="发送到论文对话">发送到论文对话</button><button id="paper-chat-draft" type="button" class="button" data-i18n="放入主输入框 ↗">放入主输入框 ↗</button><button id="paper-chat-refresh" type="button" class="button subtle" data-i18n="刷新对话">刷新对话</button></div></form>
           <label class="checkbox-label"><input id="paper-chat-auto" type="checkbox">实时伴学：保存批注后自动回复</label>
           <p class="small muted paper-chat-cost">发送消息会调用这篇论文对话在 DSH 中选择的模型。放入主输入框只准备草稿。</p>
         </section>
@@ -227,16 +228,16 @@
   <section id="board-view" class="board-view" hidden aria-label="文献画板">
     <header class="board-toolbar board-bar">
       <div class="board-group board-tools" role="toolbar" aria-label="画板工具">
-        <button id="board-tool-select" class="board-tool" type="button" aria-pressed="true" title="选择与移动（V）">选择</button>
-        <button id="board-tool-pan" class="board-tool" type="button" aria-pressed="false" title="平移画布（H，或空格拖动）">平移</button>
+        <button id="board-tool-select" class="board-tool" type="button" aria-pressed="true" title="选择与移动（V）" data-i18n="选择">选择</button>
+        <button id="board-tool-pan" class="board-tool" type="button" aria-pressed="false" title="平移画布（H，或空格拖动）" data-i18n="平移">平移</button>
         <span class="board-sep" aria-hidden="true"></span>
-        <button id="board-tool-text" class="board-tool" type="button" aria-pressed="false" title="文本（T）">文本</button>
+        <button id="board-tool-text" class="board-tool" type="button" aria-pressed="false" title="文本（T）" data-i18n="文本">文本</button>
         <button id="board-tool-note" class="board-tool" type="button" aria-pressed="false" title="便签（N）">便签</button>
-        <button id="board-tool-rect" class="board-tool" type="button" aria-pressed="false" title="矩形（R）">矩形</button>
-        <button id="board-tool-ellipse" class="board-tool" type="button" aria-pressed="false" title="椭圆（O）">椭圆</button>
-        <button id="board-tool-diamond" class="board-tool" type="button" aria-pressed="false" title="菱形（D）">菱形</button>
+        <button id="board-tool-rect" class="board-tool" type="button" aria-pressed="false" title="矩形（R）" data-i18n="矩形">矩形</button>
+        <button id="board-tool-ellipse" class="board-tool" type="button" aria-pressed="false" title="椭圆（O）" data-i18n="椭圆">椭圆</button>
+        <button id="board-tool-diamond" class="board-tool" type="button" aria-pressed="false" title="菱形（D）" data-i18n="菱形">菱形</button>
         <span class="board-sep" aria-hidden="true"></span>
-        <button id="board-tool-connect" class="board-tool" type="button" aria-pressed="false" title="连线（C）：点起点再点终点；Esc 取消">连线</button>
+        <button id="board-tool-connect" class="board-tool" type="button" aria-pressed="false" title="连线（C）：点起点再点终点；Esc 取消" data-i18n="连线">连线</button>
       </div>
 
       <!-- Files: a list of boards, not one dropdown. The old select survives as the value the
@@ -244,28 +245,28 @@
       <button id="board-files-open" class="button subtle board-menu-button" type="button" aria-expanded="false" aria-controls="board-files" title="画板文件：打开、改名、新建、删除">画板 <span id="board-files-label" class="board-menu-name">未命名画板</span> ▾</button>
 
       <div class="board-group board-quick">
-        <button id="board-undo" class="button subtle" type="button">撤销</button>
-        <button id="board-redo" class="button subtle" type="button">重做</button>
+        <button id="board-undo" class="button subtle" type="button" data-i18n="撤销">撤销</button>
+        <button id="board-redo" class="button subtle" type="button" data-i18n="重做">重做</button>
         <span class="board-sep" aria-hidden="true"></span>
         <button id="board-zoom-out" class="button subtle" type="button" aria-label="缩小">−</button>
         <span id="board-zoom-label" class="board-status">100%</span>
         <button id="board-zoom-in" class="button subtle" type="button" aria-label="放大">＋</button>
         <span class="board-sep" aria-hidden="true"></span>
         <div class="board-group board-view-group" role="group" aria-label="视图">
-          <button id="board-fit" class="button subtle" type="button" title="适应：把所有节点收进当前视图">适应</button>
-          <button id="board-fullscreen" class="button subtle" type="button" aria-pressed="false" title="进入全屏并专注画板；退出全屏后恢复之前的专注状态">全屏 ⤢</button>
-          <button id="board-focus" class="button subtle" type="button" aria-pressed="false" title="在当前窗口专注画板，隐藏顶栏、文献库与阅读批注（Esc 退出）">专注</button>
+          <button id="board-fit" class="button subtle" type="button" title="适应：把所有节点收进当前视图" data-i18n="适应">适应</button>
+          <button id="board-fullscreen" class="button subtle" type="button" aria-pressed="false" title="进入全屏并专注画板；退出全屏后恢复之前的专注状态" data-i18n="全屏 ⤢">全屏 ⤢</button>
+          <button id="board-focus" class="button subtle" type="button" aria-pressed="false" title="在当前窗口专注画板，隐藏顶栏、文献库与阅读批注（Esc 退出）" data-i18n="专注">专注</button>
         </div>
-        <button id="board-flow-open" class="button subtle" type="button" title="打开当前画板的论文流程编辑、比较与导入导出">论文流程</button>
+        <button id="board-flow-open" class="button subtle" type="button" title="打开当前画板的论文流程编辑、比较与导入导出" data-i18n="论文流程">论文流程</button>
         <button id="board-markdown-open" class="button subtle" type="button" aria-expanded="false" aria-controls="board-markdown">Markdown</button>
-        <button id="board-markdown-split" class="button subtle" type="button" aria-pressed="false" title="切换 Markdown 与画板的分栏方向">上下分栏</button>
-        <button id="board-send" class="button subtle" type="button" title="把这张画板作为不可变引用放进 DSH 主输入框；只准备草稿，不会发送">放入对话</button>
-        <button id="board-annotations-open" class="button subtle" type="button">画板批注</button>
+        <button id="board-markdown-split" class="button subtle" type="button" aria-pressed="false" title="切换 Markdown 与画板的分栏方向" data-i18n="上下分栏">上下分栏</button>
+        <button id="board-send" class="button subtle" type="button" title="把这张画板作为不可变引用放进 DSH 主输入框；只准备草稿，不会发送" data-i18n="放入对话">放入对话</button>
+        <button id="board-annotations-open" class="button subtle" type="button" data-i18n="画板批注">画板批注</button>
       </div>
 
       <div class="board-group board-menus">
-        <button id="board-layout-open" class="button subtle board-menu-button" type="button" aria-expanded="false" aria-controls="board-layout-panel" title="自动排版：分层树／放射思维导图／分层图，方向与间距">排版 ▾</button>
-        <button id="board-project-open" class="button subtle board-menu-button" type="button" aria-expanded="false" aria-controls="board-project-panel" title="关联论文、阅读项目或 Slides">关联 ▾</button>
+        <button id="board-layout-open" class="button subtle board-menu-button" type="button" aria-expanded="false" aria-controls="board-layout-panel" title="自动排版：分层树／放射思维导图／分层图，方向与间距" data-i18n="排版 ▾">排版 ▾</button>
+        <button id="board-project-open" class="button subtle board-menu-button" type="button" aria-expanded="false" aria-controls="board-project-panel" title="关联论文、阅读项目或 Slides" data-i18n="关联 ▾">关联 ▾</button>
         <button id="board-menu-open" class="button subtle board-menu-button" type="button" aria-expanded="false" aria-controls="board-menu" aria-label="更多设置" title="更多设置：绑定文献、源文件与 Mermaid、内容与删除">☰</button>
       </div>
       <span id="board-status" class="board-status" role="status" aria-live="polite"></span>
@@ -276,7 +277,7 @@
         <div id="board-file-list" class="board-file-list" role="list"></div>
         <div class="board-menu-row">
           <input id="board-title" class="board-title" maxlength="200" aria-label="画板标题" title="改名后回车或点开别处即保存">
-          <button id="board-new" class="button subtle" type="button">＋ 新建画板</button>
+          <button id="board-new" class="button subtle" type="button" data-i18n="＋ 新建画板">＋ 新建画板</button>
         </div>
         <label hidden><select id="board-select" aria-label="选择画板"></select></label>
       </div>
@@ -331,10 +332,10 @@
           <label class="board-field">垂直间距 <input id="board-layout-gap-y" type="number" min="8" max="400" step="2" value="36" aria-label="垂直间距"></label>
         </div>
         <div class="board-menu-row">
-          <button id="board-layout-apply" class="button subtle" type="button" title="对选中节点（未选中时整张画板）执行自动排版">应用排版</button>
-          <button id="board-layout-pin" class="button subtle" type="button" title="钉住选中的节点：它们不参与自动排版，始终留在你放的位置">钉住选中</button>
-          <button id="board-layout-unpin" class="button subtle" type="button">取消钉住</button>
-          <button id="board-tidy" class="button subtle" type="button" title="把选中的节点（未选中时整张画板）按连线整理成从左到右的思维导图">整理成树</button>
+          <button id="board-layout-apply" class="button subtle" type="button" title="对选中节点（未选中时整张画板）执行自动排版" data-i18n="应用排版">应用排版</button>
+          <button id="board-layout-pin" class="button subtle" type="button" title="钉住选中的节点：它们不参与自动排版，始终留在你放的位置" data-i18n="钉住选中">钉住选中</button>
+          <button id="board-layout-unpin" class="button subtle" type="button" data-i18n="取消钉住">取消钉住</button>
+          <button id="board-tidy" class="button subtle" type="button" title="把选中的节点（未选中时整张画板）按连线整理成从左到右的思维导图" data-i18n="整理成树">整理成树</button>
         </div>
         <span id="board-layout-status" class="board-status" role="status"></span>
       </div>
@@ -345,26 +346,26 @@
           <button id="board-association-close" class="reading-panel-button" type="button" aria-label="关闭画板关联">×</button>
         </header>
         <div class="reading-sidebar-tabs board-association-tabs" role="tablist" aria-label="关联类型">
-          <button id="board-association-papers" class="reading-panel-button" type="button" role="tab" aria-selected="true">论文</button>
-          <button id="board-association-projects" class="reading-panel-button" type="button" role="tab" aria-selected="false">阅读项目</button>
+          <button id="board-association-papers" class="reading-panel-button" type="button" role="tab" aria-selected="true" data-i18n="论文">论文</button>
+          <button id="board-association-projects" class="reading-panel-button" type="button" role="tab" aria-selected="false" data-i18n="阅读项目">阅读项目</button>
           <button id="board-association-slides" class="reading-panel-button" type="button" role="tab" aria-selected="false">Slides</button>
         </div>
         <div class="board-association-search">
           <input id="board-association-query" type="search" maxlength="200" placeholder="查找目录中的标题" aria-label="查找关联对象">
-          <button id="board-association-search" class="button subtle" type="button">查找</button>
+          <button id="board-association-search" class="button subtle" type="button" data-i18n="查找">查找</button>
         </div>
         <label class="board-association-filter"><input id="board-association-linked" type="checkbox"> 只看已关联（包括失效条目）</label>
         <p id="board-association-status" class="small muted" role="status" aria-live="polite"></p>
         <div id="board-association-list" class="board-association-list" role="listbox" aria-label="选择关联对象"></div>
         <div class="board-association-pager">
-          <button id="board-association-prev" class="button subtle" type="button">上一页</button>
+          <button id="board-association-prev" class="button subtle" type="button" data-i18n="上一页">上一页</button>
           <span id="board-association-page" class="small muted"></span>
-          <button id="board-association-next" class="button subtle" type="button">下一页</button>
+          <button id="board-association-next" class="button subtle" type="button" data-i18n="下一页">下一页</button>
         </div>
         <footer class="board-association-actions">
           <p id="board-association-selected" class="small muted">先点选一项，再关联或解除。</p>
-          <button id="board-association-link" class="button subtle" type="button" disabled>关联所选</button>
-          <button id="board-association-unlink" class="button subtle" type="button" disabled>解除所选</button>
+          <button id="board-association-link" class="button subtle" type="button" disabled data-i18n="关联所选">关联所选</button>
+          <button id="board-association-unlink" class="button subtle" type="button" disabled data-i18n="解除所选">解除所选</button>
           <span id="board-links" class="board-status" role="status"></span>
         </footer>
       </section>
@@ -372,37 +373,37 @@
       <div id="board-menu" class="board-menu" aria-label="更多设置">
         <div class="board-menu-section">
           <span class="board-menu-label">绑定文献</span>
-          <button id="board-add-paper" class="button subtle" type="button" title="从文献库挑选一篇文献加入画板；也可以直接把文献拖进来">＋ 文献</button>
-          <button id="board-link-paper" class="button subtle" type="button" title="把这张画板关联到文献库中当前打开的论文；关联不影响画板内容">关联本篇</button>
-          <button id="board-unlink-paper" class="button subtle" type="button">解除本篇</button>
+          <button id="board-add-paper" class="button subtle" type="button" title="从文献库挑选一篇文献加入画板；也可以直接把文献拖进来" data-i18n="＋ 文献">＋ 文献</button>
+          <button id="board-link-paper" class="button subtle" type="button" title="把这张画板关联到文献库中当前打开的论文；关联不影响画板内容" data-i18n="关联本篇">关联本篇</button>
+          <button id="board-unlink-paper" class="button subtle" type="button" data-i18n="解除本篇">解除本篇</button>
         </div>
         <div class="board-menu-section">
           <span class="board-menu-label">源文件与来源</span>
-          <button id="board-source-open" class="button subtle" type="button" title="查看/编辑可读的源文件与样式辅助文件（.style.json）">源文件</button>
+          <button id="board-source-open" class="button subtle" type="button" title="查看/编辑可读的源文件与样式辅助文件（.style.json）" data-i18n="源文件">源文件</button>
           <button id="board-mermaid-open" class="button subtle" type="button" title="粘贴 Mermaid flowchart，解析成画板源文件或导出现有画板的 Mermaid 文本">Mermaid</button>
           <button id="board-drawio-open" class="button subtle" type="button" title="导入 draw.io（.drawio）文件或把画板导出为 .drawio，可与 draw.io 及官方 draw.io MCP 互通">draw.io</button>
         </div>
         <div class="board-menu-section">
           <span class="board-menu-label">对话与内容</span>
-          <button id="board-accept-ai" class="button subtle" type="button" title="把标记为 AI 提议的节点与连线转为你的内容；保存画板本身不会自动接受">接受 AI 改动</button>
-          <button id="board-close" class="button subtle" type="button">返回文献库</button>
+          <button id="board-accept-ai" class="button subtle" type="button" title="把标记为 AI 提议的节点与连线转为你的内容；保存画板本身不会自动接受" data-i18n="接受 AI 改动">接受 AI 改动</button>
+          <button id="board-close" class="button subtle" type="button" data-i18n="返回文献库">返回文献库</button>
         </div>
         <div class="board-menu-section">
           <span class="board-menu-label">危险操作</span>
-          <button id="board-delete" class="button subtle" type="button">删除画板</button>
+          <button id="board-delete" class="button subtle" type="button" data-i18n="删除画板">删除画板</button>
         </div>
       </div>
     </header>
     <div id="board-conflict" class="board-conflict" role="alert" hidden>
       <span id="board-conflict-note"></span>
-      <button id="board-conflict-reload" class="button subtle" type="button">载入已保存版本</button>
-      <button id="board-conflict-copy" class="button subtle" type="button">另存为新画板</button>
+      <button id="board-conflict-reload" class="button subtle" type="button" data-i18n="载入已保存版本">载入已保存版本</button>
+      <button id="board-conflict-copy" class="button subtle" type="button" data-i18n="另存为新画板">另存为新画板</button>
     </div>
     <div id="board-body" class="board-body">
       <section id="board-markdown" class="board-markdown" aria-label="Markdown 写作" hidden>
         <div class="board-markdown-tools">
-          <button id="board-markdown-preview-toggle" class="button subtle" type="button" aria-controls="board-markdown-preview" aria-pressed="true">导图预览</button>
-          <button id="board-markdown-insert" class="button primary" type="button" disabled>加入画布</button>
+          <button id="board-markdown-preview-toggle" class="button subtle" type="button" aria-controls="board-markdown-preview" aria-pressed="true" data-i18n="导图预览">导图预览</button>
+          <button id="board-markdown-insert" class="button primary" type="button" disabled data-i18n="加入画布">加入画布</button>
           <span id="board-markdown-status" class="board-status" role="status"></span>
         </div>
         <textarea id="board-markdown-input" aria-label="Markdown 源文" spellcheck="false" placeholder="# 主题&#10;## 分支&#10;- 要点&#10;  - 子要点"></textarea>
@@ -414,7 +415,7 @@
       </div>
     </div>
     <dialog id="board-source-dialog" class="board-dialog board-source-dialog">
-      <div class="dialog-heading"><div><p class="eyebrow">READABLE SOURCE</p><h2>画板源文件</h2></div><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div>
+      <div class="dialog-heading"><div><p class="eyebrow">READABLE SOURCE</p><h2 data-i18n="画板源文件">画板源文件</h2></div><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div>
       <p class="small muted">内容文件只写标题、节点与连线：短标识、稳定键序、不含像素坐标。显示效果与固定位置写在样式辅助文件里，两者都可以手改或由 AI 生成。</p>
       <div class="board-source-grid">
         <label class="field">内容 <code>board.json</code><textarea id="board-source-content" rows="12" spellcheck="false" aria-label="画板内容源文件"></textarea></label>
@@ -430,35 +431,35 @@
       </label>
       <p id="board-drawio-status" class="small" role="status"></p>
       <div class="dialog-actions">
-        <button id="board-mermaid-parse" class="button subtle" type="button" title="把上面的 Mermaid 解析成内容文件与排版方向，填进下面的编辑框">解析为源文件</button>
-        <button id="board-mermaid-generate" class="button subtle" type="button" title="把当前画板写成 Mermaid 文本，便于粘贴到 README 或文档">画板导为 Mermaid</button>
-        <button id="board-drawio-parse" class="button subtle" type="button" title="把上面的 draw.io XML 解析成内容文件与固定位置；draw.io 自己保存的压缩页会先解压">解析为源文件</button>
-        <button id="board-drawio-generate" class="button subtle" type="button" title="把当前画板写成 .drawio XML，draw.io 与官方 draw.io MCP 都能打开">画板导为 draw.io</button>
-        <button id="board-drawio-download" class="button subtle" type="button">下载 .drawio</button>
-        <button id="board-drawio-upload" class="button subtle" type="button">打开 .drawio</button>
+        <button id="board-mermaid-parse" class="button subtle" type="button" title="把上面的 Mermaid 解析成内容文件与排版方向，填进下面的编辑框" data-i18n="解析为源文件">解析为源文件</button>
+        <button id="board-mermaid-generate" class="button subtle" type="button" title="把当前画板写成 Mermaid 文本，便于粘贴到 README 或文档" data-i18n="画板导为 Mermaid">画板导为 Mermaid</button>
+        <button id="board-drawio-parse" class="button subtle" type="button" title="把上面的 draw.io XML 解析成内容文件与固定位置；draw.io 自己保存的压缩页会先解压" data-i18n="解析为源文件">解析为源文件</button>
+        <button id="board-drawio-generate" class="button subtle" type="button" title="把当前画板写成 .drawio XML，draw.io 与官方 draw.io MCP 都能打开" data-i18n="画板导为 draw.io">画板导为 draw.io</button>
+        <button id="board-drawio-download" class="button subtle" type="button" data-i18n="下载 .drawio">下载 .drawio</button>
+        <button id="board-drawio-upload" class="button subtle" type="button" data-i18n="打开 .drawio">打开 .drawio</button>
         <input id="board-drawio-file" type="file" accept=".drawio,.xml,application/xml,text/xml" hidden>
-        <button id="board-source-generate" class="button subtle" type="button" title="用当前画布内容重写两个编辑框">从画布生成</button>
-        <button id="board-source-download" class="button subtle" type="button">下载两个文件</button>
-        <button id="board-source-upload" class="button subtle" type="button">导入 JSON</button>
+        <button id="board-source-generate" class="button subtle" type="button" title="用当前画布内容重写两个编辑框" data-i18n="从画布生成">从画布生成</button>
+        <button id="board-source-download" class="button subtle" type="button" data-i18n="下载两个文件">下载两个文件</button>
+        <button id="board-source-upload" class="button subtle" type="button" data-i18n="导入 JSON">导入 JSON</button>
         <input id="board-source-file" type="file" accept="application/json,.json" multiple hidden>
-        <button id="board-source-apply" class="button primary" type="button">校验并应用</button>
-        <button type="button" class="button dialog-close">关闭</button>
+        <button id="board-source-apply" class="button primary" type="button" data-i18n="校验并应用">校验并应用</button>
+        <button type="button" class="button dialog-close" data-i18n="关闭">关闭</button>
       </div>
     </dialog>
     <div id="board-flow-view" hidden aria-label="论文流程工作区"></div>
   </section>
   <section id="latex-view" class="latex-view" hidden aria-label="LaTeX 工作台"></section>
   </main>
-  <dialog id="import-dialog"><form id="import-form"><div class="dialog-heading"><div><p class="eyebrow">ADD TO YOUR SHELF</p><h2>导入文献</h2></div><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><p class="muted">选择 PDF 或粘贴下载链接即可导入，包括没有 DOI 的说明书和报告。导入后可在「资料详情」选择类型、登记来源或标记无 DOI。</p><label class="field">资料链接、DOI、本地文件或 PDF 文件夹路径<input id="import-source" placeholder="https://… 或 /path/to/papers" autocomplete="off"></label><div class="form-divider">或直接选择文件</div><label id="drop-zone" class="drop-zone" tabindex="0"><span class="empty-symbol">↓</span><strong id="upload-label">选择一个或多个文件，或直接拖入</strong><span>PDF 最大 250 MiB · JSON / RIS / BIB 最大 32 MiB</span><input id="import-file" type="file" accept=".pdf,.json,.ris,.bib" multiple hidden></label><p id="import-error" class="inline-error" role="alert" hidden></p><p id="import-result" class="form-result" role="status"></p><div class="dialog-actions"><button type="button" class="button dialog-close">关闭</button><button id="import-manual" type="button" class="button">手动登记资料</button><button id="import-submit" type="submit" class="button primary">导入文献</button></div></form></dialog>
-  <dialog id="metadata-dialog"><form id="metadata-form"><div class="dialog-heading"><h2>编辑文献资料</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><label class="field">标题<textarea id="edit-title" rows="3" required></textarea></label><label class="field">作者 <span>每行一位，或用 ; / ；分隔。用「姓, 名」保留姓名结构。</span><textarea id="edit-authors" rows="4" placeholder="姓, 名"></textarea></label><div class="field-row"><label class="field">年份<input id="edit-year" type="number" min="1" max="9999" placeholder="未知"></label><label class="field">引用键<input id="edit-citekey" autocomplete="off"></label></div><label class="field">标签 <span>以逗号分隔</span><input id="edit-tags"></label><p id="metadata-error" class="inline-error" hidden></p><div class="dialog-actions"><button type="button" class="button dialog-close">取消</button><button type="submit" class="button primary">保存资料</button></div></form></dialog>
-  <dialog id="annotation-dialog"><form id="annotation-form"><div class="dialog-heading"><div><p id="annotation-page-label" class="eyebrow"></p><h2 id="annotation-dialog-title">高亮并批注</h2></div><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><blockquote id="annotation-quote"></blockquote><label class="field">备注或问题<textarea id="annotation-comment" rows="5" maxlength="16000" placeholder="有选文时可留空直接问 DSH，也可写下备注或具体问题。"></textarea></label><p class="small muted">保存为标准 PDF 批注；导入原件不会被修改。</p><p id="annotation-error" class="inline-error" hidden></p><div class="dialog-actions"><button type="button" class="button dialog-close">取消</button><button type="submit" class="button">仅保存批注</button><button id="annotation-save-ask" type="submit" class="button primary" hidden>保存并问 DSH</button></div></form></dialog>
-  <dialog id="attach-dialog"><form id="attach-form"><div class="dialog-heading"><h2>关联 PDF</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><label class="field">本地 PDF 路径<input id="attach-path" required placeholder="/path/to/paper.pdf"></label><p id="attach-error" class="inline-error" hidden></p><div class="dialog-actions"><button type="button" class="button dialog-close">取消</button><button type="submit" class="button primary">复制并关联</button></div></form></dialog>
-  <dialog id="link-dialog"><form id="link-form"><div class="dialog-heading"><h2>记录文献联系</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><p id="link-source" class="link-source"></p><label class="field">联系类型<select id="link-relation"><option value="related">相关</option><option value="supports">支持</option><option value="contradicts">相矛盾</option><option value="cites">引用</option></select></label><label class="field">检索目标文献<input id="link-search" type="search" placeholder="标题、作者或引用键"></label><label class="field">目标文献<select id="link-target" required></select></label><label class="field">关系依据<textarea id="link-note" rows="3" placeholder="记录页码、论点或作出这一判断的理由"></textarea></label><p id="link-error" class="inline-error" hidden></p><div class="dialog-actions"><button type="button" class="button dialog-close">取消</button><button type="submit" class="button primary">保存联系</button></div></form></dialog>
-  <dialog id="text-dialog"><div class="dialog-heading"><h2 id="text-dialog-title">引用文本</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><p class="muted">自动复制不可用，请选择下方文本复制。</p><textarea id="copy-fallback" rows="9" readonly></textarea></dialog>
+  <dialog id="import-dialog"><form id="import-form"><div class="dialog-heading"><div><p class="eyebrow">ADD TO YOUR SHELF</p><h2 data-i18n="导入文献">导入文献</h2></div><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><p class="muted">选择 PDF 或粘贴下载链接即可导入，包括没有 DOI 的说明书和报告。导入后可在「资料详情」选择类型、登记来源或标记无 DOI。</p><label class="field">资料链接、DOI、本地文件或 PDF 文件夹路径<input id="import-source" placeholder="https://… 或 /path/to/papers" autocomplete="off"></label><div class="form-divider">或直接选择文件</div><label id="drop-zone" class="drop-zone" tabindex="0"><span class="empty-symbol">↓</span><strong id="upload-label">选择一个或多个文件，或直接拖入</strong><span>PDF 最大 250 MiB · JSON / RIS / BIB 最大 32 MiB</span><input id="import-file" type="file" accept=".pdf,.json,.ris,.bib" multiple hidden></label><p id="import-error" class="inline-error" role="alert" hidden></p><p id="import-result" class="form-result" role="status"></p><div class="dialog-actions"><button type="button" class="button dialog-close" data-i18n="关闭">关闭</button><button id="import-manual" type="button" class="button" data-i18n="手动登记资料">手动登记资料</button><button id="import-submit" type="submit" class="button primary" data-i18n="导入文献">导入文献</button></div></form></dialog>
+  <dialog id="metadata-dialog"><form id="metadata-form"><div class="dialog-heading"><h2 data-i18n="编辑文献资料">编辑文献资料</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><label class="field">标题<textarea id="edit-title" rows="3" required></textarea></label><label class="field">作者 <span>每行一位，或用 ; / ；分隔。用「姓, 名」保留姓名结构。</span><textarea id="edit-authors" rows="4" placeholder="姓, 名"></textarea></label><div class="field-row"><label class="field">年份<input id="edit-year" type="number" min="1" max="9999" placeholder="未知"></label><label class="field">引用键<input id="edit-citekey" autocomplete="off"></label></div><label class="field">标签 <span>以逗号分隔</span><input id="edit-tags"></label><p id="metadata-error" class="inline-error" hidden></p><div class="dialog-actions"><button type="button" class="button dialog-close" data-i18n="取消">取消</button><button type="submit" class="button primary" data-i18n="保存资料">保存资料</button></div></form></dialog>
+  <dialog id="annotation-dialog"><form id="annotation-form"><div class="dialog-heading"><div><p id="annotation-page-label" class="eyebrow"></p><h2 id="annotation-dialog-title" data-i18n="高亮并批注">高亮并批注</h2></div><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><blockquote id="annotation-quote"></blockquote><label class="field">备注或问题<textarea id="annotation-comment" rows="5" maxlength="16000" placeholder="有选文时可留空直接问 DSH，也可写下备注或具体问题。"></textarea></label><p class="small muted">保存为标准 PDF 批注；导入原件不会被修改。</p><p id="annotation-error" class="inline-error" hidden></p><div class="dialog-actions"><button type="button" class="button dialog-close" data-i18n="取消">取消</button><button type="submit" class="button" data-i18n="仅保存批注">仅保存批注</button><button id="annotation-save-ask" type="submit" class="button primary" hidden data-i18n="保存并问 DSH">保存并问 DSH</button></div></form></dialog>
+  <dialog id="attach-dialog"><form id="attach-form"><div class="dialog-heading"><h2 data-i18n="关联 PDF">关联 PDF</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><label class="field">本地 PDF 路径<input id="attach-path" required placeholder="/path/to/paper.pdf"></label><p id="attach-error" class="inline-error" hidden></p><div class="dialog-actions"><button type="button" class="button dialog-close" data-i18n="取消">取消</button><button type="submit" class="button primary" data-i18n="复制并关联">复制并关联</button></div></form></dialog>
+  <dialog id="link-dialog"><form id="link-form"><div class="dialog-heading"><h2 data-i18n="记录文献联系">记录文献联系</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><p id="link-source" class="link-source"></p><label class="field">联系类型<select id="link-relation"><option value="related">相关</option><option value="supports">支持</option><option value="contradicts">相矛盾</option><option value="cites">引用</option></select></label><label class="field">检索目标文献<input id="link-search" type="search" placeholder="标题、作者或引用键"></label><label class="field">目标文献<select id="link-target" required></select></label><label class="field">关系依据<textarea id="link-note" rows="3" placeholder="记录页码、论点或作出这一判断的理由"></textarea></label><p id="link-error" class="inline-error" hidden></p><div class="dialog-actions"><button type="button" class="button dialog-close" data-i18n="取消">取消</button><button type="submit" class="button primary" data-i18n="保存联系">保存联系</button></div></form></dialog>
+  <dialog id="text-dialog"><div class="dialog-heading"><h2 id="text-dialog-title" data-i18n="引用文本">引用文本</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><p class="muted">自动复制不可用，请选择下方文本复制。</p><textarea id="copy-fallback" rows="9" readonly></textarea></dialog>
 
-  <dialog id="project-dialog" class="board-dialog"><div class="dialog-heading"><h2 id="project-dialog-title">新建阅读项目</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><label class="field">标题<input id="project-title" maxlength="200" required></label><label class="field">说明 <span>可留空</span><textarea id="project-description" rows="3" maxlength="2000"></textarea></label><label class="field">标签 <span>以逗号分隔</span><input id="project-tags" maxlength="400"></label><p id="project-error" class="inline-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button dialog-close">取消</button><button id="project-save" type="button" class="button primary">保存项目</button></div></dialog>
-  <dialog id="project-membership-dialog" class="board-dialog"><div class="dialog-heading"><div><p class="eyebrow">READING PROJECTS</p><h2 id="project-membership-title">这篇文献属于哪些项目</h2></div><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><p class="small muted">勾选即加入，取消勾选即移出；一篇文献可以同时属于多个项目。</p><div id="project-membership-list" class="board-picker"></div><label class="field">新建项目并加入<input id="project-membership-new" maxlength="200" placeholder="项目标题，回车即可创建"></label><p id="project-membership-status" class="small muted" role="status"></p><div class="dialog-actions"><button type="button" class="button dialog-close">关闭</button></div></dialog>
-  <dialog id="board-paper-dialog" class="board-dialog"><div class="dialog-heading"><h2>把文献加入画板</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><label class="field">检索标题、作者或引用键<input id="board-paper-search" type="search" autocomplete="off" placeholder="标题、作者或引用键"></label><p id="board-paper-status" class="small muted" role="status"></p><div id="board-paper-list" class="board-picker"></div><label class="field">新画板主题 <span>用于「用勾选的文献新建画板」</span><input id="board-paper-topic" maxlength="120" placeholder="例如：阅读、思考与写作"></label><p id="board-paper-selected" class="small muted" role="status">尚未勾选文献。</p><div class="dialog-actions"><button id="board-paper-add" class="button subtle" type="button" disabled>加入当前画板</button><button id="board-paper-generate" class="button primary" type="button" disabled>用勾选的文献新建画板</button><button type="button" class="button dialog-close">关闭</button></div></dialog>
+  <dialog id="project-dialog" class="board-dialog"><div class="dialog-heading"><h2 id="project-dialog-title" data-i18n="新建阅读项目">新建阅读项目</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><label class="field">标题<input id="project-title" maxlength="200" required></label><label class="field">说明 <span>可留空</span><textarea id="project-description" rows="3" maxlength="2000"></textarea></label><label class="field">标签 <span>以逗号分隔</span><input id="project-tags" maxlength="400"></label><p id="project-error" class="inline-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="button dialog-close" data-i18n="取消">取消</button><button id="project-save" type="button" class="button primary" data-i18n="保存项目">保存项目</button></div></dialog>
+  <dialog id="project-membership-dialog" class="board-dialog"><div class="dialog-heading"><div><p class="eyebrow">READING PROJECTS</p><h2 id="project-membership-title" data-i18n="这篇文献属于哪些项目">这篇文献属于哪些项目</h2></div><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><p class="small muted">勾选即加入，取消勾选即移出；一篇文献可以同时属于多个项目。</p><div id="project-membership-list" class="board-picker"></div><label class="field">新建项目并加入<input id="project-membership-new" maxlength="200" placeholder="项目标题，回车即可创建"></label><p id="project-membership-status" class="small muted" role="status"></p><div class="dialog-actions"><button type="button" class="button dialog-close" data-i18n="关闭">关闭</button></div></dialog>
+  <dialog id="board-paper-dialog" class="board-dialog"><div class="dialog-heading"><h2 data-i18n="把文献加入画板">把文献加入画板</h2><button type="button" class="icon-button dialog-close" aria-label="关闭">×</button></div><label class="field">检索标题、作者或引用键<input id="board-paper-search" type="search" autocomplete="off" placeholder="标题、作者或引用键"></label><p id="board-paper-status" class="small muted" role="status"></p><div id="board-paper-list" class="board-picker"></div><label class="field">新画板主题 <span>用于「用勾选的文献新建画板」</span><input id="board-paper-topic" maxlength="120" placeholder="例如：阅读、思考与写作"></label><p id="board-paper-selected" class="small muted" role="status">尚未勾选文献。</p><div class="dialog-actions"><button id="board-paper-add" class="button subtle" type="button" disabled data-i18n="加入当前画板">加入当前画板</button><button id="board-paper-generate" class="button primary" type="button" disabled data-i18n="用勾选的文献新建画板">用勾选的文献新建画板</button><button type="button" class="button dialog-close" data-i18n="关闭">关闭</button></div></dialog>
   <div id="notification-region" class="notification-region" aria-label="操作与保存提示"><div id="toast" class="toast" role="status" hidden></div></div>
   <div id="window-drop-overlay" class="window-drop-overlay" hidden><div><span>↓</span><strong>松开，即可保存到文献库</strong><p>PDF 自动命名与解析 · 多个文件依次处理</p></div></div>
   <section id="import-queue" class="import-queue" role="region" aria-label="导入进度" hidden><header><div><p class="eyebrow">SAVING TO YOUR SHELF</p><h3>导入进度</h3></div><button id="queue-hide" class="icon-button" aria-label="收起导入进度">−</button></header><p id="queue-summary" class="queue-summary" role="status"></p><ol id="queue-list" class="queue-list"></ol></section>

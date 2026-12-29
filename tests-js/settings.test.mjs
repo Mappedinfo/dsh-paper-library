@@ -80,7 +80,7 @@ test('migration respects explicit native false, normalizes legacy strings and re
   const f = await fixture(t, { legacy, user: { auto_analysis: false, future: 7 } });
   const view = await f.service.get();
   assert.equal(view.backend, 'dsh'); assert.equal(view.writable, true);
-  assert.deepEqual(view.value, { ...MODEL_NETWORK_DEFAULTS, ...RESOURCE_DEFAULTS, auto_analysis: false, analysis_fill: true, auto_review: true, 'auto-paper-conversation': false, 'reading-panel-side': 'right', ui_palette: 'system', annotation_font_size: 14, reading_distribution_enabled: false, reading_distribution_mode: 'density', reading_distribution_ai: true, reading_distribution_smoothing: 3, sync_config: '', external_sources: '', latex_starter: true, latex_auto_compile: true, latex_engine: 'xelatex', latex_theme: 'system', latex_editor_font: 'mono', latex_editor_font_size: 13, latex_editor_background: 'theme', latex_editor_line_height: 'normal', latex_accent: 'system', latex_path_font: 'mono', latex_split: 50, latex_sync_folder: true });
+  assert.deepEqual(view.value, { ...MODEL_NETWORK_DEFAULTS, ...RESOURCE_DEFAULTS, auto_analysis: false, analysis_fill: true, auto_review: true, 'auto-paper-conversation': false, 'reading-panel-side': 'right', ui_palette: 'system', ui_language: 'system', annotation_font_size: 14, reading_distribution_enabled: false, reading_distribution_mode: 'density', reading_distribution_ai: true, reading_distribution_smoothing: 3, sync_config: '', external_sources: '', latex_starter: true, latex_auto_compile: true, latex_engine: 'xelatex', latex_theme: 'system', latex_editor_font: 'mono', latex_editor_font_size: 13, latex_editor_background: 'theme', latex_editor_line_height: 'normal', latex_accent: 'system', latex_path_font: 'mono', latex_split: 50, latex_sync_folder: true });
   assert.deepEqual((await f.store.get('preferences')).value, legacy);
   assert.deepEqual((await f.store.get(backup)).value, legacy);
   assert.equal(f.settings.raw().future, 7);
@@ -439,4 +439,18 @@ for(const native of [true,false])test(`writing themes, typography and background
  for(const latex_editor_font_size of [9,29,13.5,'16',null])assert.throws(()=>reopened.update({latex_editor_font_size},saved.revision),code('SETTINGS_INVALID'));
  for(const patch of [{latex_editor_background:'url(https://evil.invalid)'},{latex_editor_background:'#123'},{latex_editor_font:'monospace; color: red'},{latex_editor_line_height:'2em'}])assert.throws(()=>reopened.update(patch,saved.revision),code('SETTINGS_INVALID'));
  const reset=await reopened.reset(saved.revision,fields);for(const field of fields)assert.equal(reset.value[field],PAPER_LIBRARY_SETTINGS_DEFAULTS[field]);
+});
+
+test('ui_language defaults to system, persists allowed choices and rejects arbitrary values', async t => {
+  for (const native of [true, false]) {
+    const f = await fixture(t, { native });
+    let state = await f.service.get();
+    assert.equal(state.value.ui_language, 'system');
+    for (const value of ['zh', 'en', 'system']) {
+      state = await f.service.update({ ui_language: value }, state.revision);
+      assert.equal(state.value.ui_language, value);
+    }
+    assert.throws(() => f.service.update({ ui_language: 'fr' }, state.revision), code('SETTINGS_INVALID'));
+    assert.throws(() => f.service.update({ ui_language: 42 }, state.revision), code('SETTINGS_INVALID'));
+  }
 });

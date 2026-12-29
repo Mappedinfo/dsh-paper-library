@@ -15,6 +15,7 @@ export const PAPER_LIBRARY_SETTINGS_DEFAULTS = Object.freeze({
   'auto-paper-conversation': false,
   'reading-panel-side': 'left',
   ui_palette: 'system',
+  ui_language: 'system',
   annotation_font_size: 14,
   reading_distribution_enabled: false,
   reading_distribution_mode: 'density',
@@ -67,6 +68,7 @@ export function createPaperLibrarySettingsSchema(Schema) {
     'auto-paper-conversation': Schema.boolean().default(false),
     'reading-panel-side': Schema.union([Schema.const('left'), Schema.const('right')]).default('left'),
     ui_palette: Schema.union([Schema.const('jade'), Schema.const('navy'), Schema.const('neutral'), Schema.const('rose'), Schema.const('apricot'), Schema.const('system')]).default('system'),
+    ui_language: Schema.union([Schema.const('system'), Schema.const('zh'), Schema.const('en')]).default('system'),
     annotation_font_size: Schema.number().default(14),
     reading_distribution_enabled: Schema.boolean().default(false),
     reading_distribution_mode: Schema.union([Schema.const('density'), Schema.const('bands')]).default('density'),
@@ -102,6 +104,8 @@ function validatePatch(patch) {
       if (!['left', 'right'].includes(value)) throw invalid('设置值无效：reading-panel-side');
     } else if (key === 'ui_palette') {
       if (!['jade', 'navy', 'neutral', 'rose', 'apricot', 'system'].includes(value)) throw invalid('设置值无效：ui_palette');
+    } else if (key === 'ui_language') {
+      if (!['system', 'zh', 'en'].includes(value)) throw invalid('设置值无效：ui_language');
     } else if (key === 'reading_distribution_mode') {
       if (!['density', 'bands'].includes(value)) throw invalid('设置值无效：reading_distribution_mode');
     } else if (key === 'resource_profile') {

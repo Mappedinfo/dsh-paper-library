@@ -11,6 +11,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   'auto-paper-conversation': false,
   'reading-panel-side': 'left',
   ui_palette: 'system',
+  ui_language: 'system',
   annotation_font_size: 14,
   reading_distribution_enabled: false,
   reading_distribution_mode: 'density',
@@ -37,6 +38,7 @@ export const valid = (key, value) => booleanFields.includes(key) ? typeof value 
   : key === 'annotation_font_size' ? Number.isInteger(value) && value >= 12 && value <= 24
   : key === 'resource_profile' ? ['eco', 'balanced', 'performance', 'custom'].includes(value)
   : key === 'ui_palette' ? ['jade', 'navy', 'neutral', 'rose', 'apricot', 'system'].includes(value)
+  : key === 'ui_language' ? ['system', 'zh', 'en'].includes(value)
   : key === 'reading-panel-side' ? value === 'left' || value === 'right'
   : stringFields.includes(key) ? typeof value === 'string' && value.length <= 4096
   : key in RESOURCE_FIELDS ? Number.isSafeInteger(value) && value >= RESOURCE_FIELDS[key].minimum && value <= RESOURCE_FIELDS[key].maximum
@@ -58,6 +60,7 @@ const locales = {
     auto_review: '整理完成后生成证据图谱评审草稿', 'auto_review.hint': '在精读笔记之后多一次受限模型调用，产出案例拆解、归因与联合覆盖审计的待审草稿；本地评审覆盖层由 reviewProfile 配置。',
     'auto-paper-conversation': '实时伴学：保存批注后自动回复', 'auto-paper-conversation.hint': '有文字评论的新批注和修改会在主机排队，回复跟随原批注，使用本篇 DSH 模型额度。历史批注不批量重发。',
     'reading-panel-side': '阅读侧栏位置', 'reading-panel-side.hint': '文献库与批注共用的侧栏。', left: '左侧', right: '右侧',
+    ui_language: '界面语言', 'ui_language.hint': '默认「跟随 DSH」沿用宿主界面语言；也可固定为中文或 English。切换后已打开的页面立即更新。', 'ui_language.system': '跟随 DSH', 'ui_language.zh': '中文', 'ui_language.en': 'English',
     ui_palette: '界面配色', 'ui_palette.hint': '默认「跟随 DSH」沿用宿主配色；选择其他配色时仅微调纸面底色，文字、边框与按钮继续由 DSH 管理。', jade: '墨绿铜金', navy: '深海蓝灰', neutral: '石墨中性', rose: '樱粉柔光', apricot: '杏橙暖光', system: '跟随 DSH',
     resource_profile: '资源档位', 'resource_profile.hint': '处理内存目标用于分配预览缓存与 PDF 处理预算，不是整个 DSH 的内存硬限制。选择自定义后可调整下方详细预算。', eco: '节能 · 256 MiB', balanced: '均衡 · 512 MiB', performance: '高性能 · 1024 MiB', custom: '自定义',
     'group.automation': '阅读与自动化', 'group.interface': '界面与阅读轨迹', 'group.resources': '资源与性能', 'group.external': '外部来源与数据',
@@ -95,6 +98,7 @@ const locales = {
     reading_distribution_ai: 'Show AI marks', 'reading_distribution_ai.hint': 'Blue fill overlays the green manual marks on the same axes.',
     reading_distribution_smoothing: 'Smoothing range', 'reading_distribution_smoothing.hint': '1–6, higher is smoother. Affects density display only, not native marks.',
     annotation_font_size: 'Annotation font size', 'annotation_font_size.hint': 'Text size for excerpts, notes and AI replies. Changes save automatically.',
+    ui_language: 'Interface language', 'ui_language.hint': 'Follow DSH by default, or pin Paper Library to Chinese or English. Open views update immediately.', 'ui_language.system': 'Follow DSH', 'ui_language.zh': '中文 (Chinese)', 'ui_language.en': 'English',
     ui_palette: 'Workspace palette', 'ui_palette.hint': 'Follow DSH by default. Other palettes only tint paper surfaces; text, borders and buttons stay owned by DSH.', jade: 'Jade & brass', navy: 'Navy & slate', neutral: 'Graphite neutral', rose: 'Soft rose', apricot: 'Warm apricot', system: 'Follow DSH',
     title: 'Paper Library', description: 'Shared with the library settings on the host. Open readers update when these choices change.',
     auto_analysis: 'Organize imported or selected papers', 'auto_analysis.hint': 'Newly imported or selected PDFs without a prior analysis enter a serial full-text queue. Uses the paper’s DSH model and model quota.',
@@ -347,6 +351,7 @@ export function PaperLibrarySettingsCard({ model, t, onMount, canReset = true, r
     if (key === 'reading_distribution_smoothing') return h('select', { id, value, disabled, 'aria-describedby': aria, style: styles.select, onChange: event => { void model.set(key, Number(event.currentTarget.value)) } }, ...Array.from({ length: 6 }, (_, index) => index + 1).map(option => h('option', { key: option, value: option }, String(option))))
     if (key === 'annotation_font_size') return h('select', { id, value, disabled, 'aria-describedby': aria, style: styles.select, onChange: event => { void model.set(key, Number(event.currentTarget.value)) } }, ...Array.from({ length: 13 }, (_, index) => index + 12).map(option => h('option', { key: option, value: option }, `${option} px`)))
     if (key === 'resource_profile') return h('select', { id, value, disabled, 'aria-describedby': aria, style: styles.select, onChange: event => { void model.set(key, event.currentTarget.value) } }, ...['eco', 'balanced', 'performance', 'custom'].map(option => h('option', { key: option, value: option }, t(option))))
+    if (key === 'ui_language') return h('select', { id, value, disabled, 'aria-describedby': aria, style: styles.select, onChange: event => { void model.set(key, event.currentTarget.value) } }, ...['system', 'zh', 'en'].map(option => h('option', { key: option, value: option }, t(`ui_language.${option}`))))
     if (key === 'ui_palette') return h('select', { id, value, disabled, 'aria-describedby': aria, style: styles.select, onChange: event => { void model.set(key, event.currentTarget.value) } }, ...['jade', 'navy', 'neutral', 'rose', 'apricot', 'system'].map(option => h('option', { key: option, value: option }, t(option))))
     if (key === 'reading-panel-side') return h('select', { id, value, disabled, 'aria-describedby': aria, style: styles.select, onChange: event => { void model.set(key, event.currentTarget.value) } },
       h('option', { value: 'left' }, t('left')), h('option', { value: 'right' }, t('right')))
@@ -396,7 +401,7 @@ export function PaperLibrarySettingsCard({ model, t, onMount, canReset = true, r
     padding: 0, font: 'inherit', fontSize: '13px', color: 'var(--dsw-alias-label-primary, inherit)', minWidth: 0, overflowWrap: 'anywhere',
   } },
   group(t('group.automation'), ['auto_analysis', 'analysis_fill', 'auto_review', 'auto-paper-conversation', 'reading-panel-side', 'annotation_font_size'].map((key, index) => renderRow(key, index === 0)), true),
-  group(t('group.interface'), ['ui_palette', 'reading_distribution_enabled', 'reading_distribution_mode', 'reading_distribution_ai', 'reading_distribution_smoothing'].map((key, index) => renderRow(key, index === 0)), false, t('reading_distribution.hint')),
+  group(t('group.interface'), ['ui_palette', 'ui_language', 'reading_distribution_enabled', 'reading_distribution_mode', 'reading_distribution_ai', 'reading_distribution_smoothing'].map((key, index) => renderRow(key, index === 0)), false, t('reading_distribution.hint')),
   group(t('group.resources'), [
     renderRow('resource_profile', true),
     ...Object.keys(RESOURCE_FIELDS).map(key => renderRow(key)),

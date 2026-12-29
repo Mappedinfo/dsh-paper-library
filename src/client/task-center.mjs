@@ -61,10 +61,12 @@ export function installPaperTaskCenter(ctx, { window, openLibrary }) {
   const slots = ctx.slots
   if (!slots?.inject || !slots?.register) return null
   const store = createTaskCenterStore()
-  const strings = {
-    title: '后台任务进度', activePrefix: '后台任务', activeSuffix: '项进行中',
-    view: '打开文献库', dismiss: '收起任务提示',
-  }
+  const t = ctx.locale?.bind ? ctx.locale.bind('paperLibrary') : undefined
+  const tr = (key, zh) => { const v = typeof t === 'function' ? t(key) : undefined; return !v || v === key ? zh : v }
+  const currentStrings = () => ({
+    title: tr('task.title', '后台任务进度'), activePrefix: tr('task.activePrefix', '后台任务'), activeSuffix: tr('task.activeSuffix', '项进行中'),
+    view: tr('task.view', '打开文献库'), dismiss: tr('task.dismiss', '收起任务提示'),
+  })
   const onMessage = event => {
     if (event.origin !== window.location.origin || event.data?.version !== 1 || event.data?.type !== 'paper-library:task-summary') return
     // Only accept from a Paper Library iframe window.
@@ -81,14 +83,14 @@ export function installPaperTaskCenter(ctx, { window, openLibrary }) {
     return () => window.removeEventListener('message', onMessage)
   }, 'paper-library: task center bridge')
   ctx.effect(() => slots.inject('shell.overlay', () => slots.register({
-    name: 'shell.overlay', id: '@mappedinfo/dsh-paper-library/task-center', order: 60,
+    name: 'shell.overlay', id: '@mappedinfo/dsh-paper-library/task-center', order: 60, locale: 'paperLibrary',
   }, () => {
     const state = useSyncExternalStore(cb => store.subscribe(cb), () => store.getSnapshot())
     return renderTaskCenterElement(createElement, state, {
       toggleExpanded: () => store.toggleExpanded(),
       dismiss: () => store.dismiss(),
       openLibrary: () => { try { openLibrary ? openLibrary() : ctx.sidebarRight?.openTab?.('paper-library') } catch { /* Sidebar unavailable. */ } },
-    }, strings)
+    }, currentStrings())
   })), 'paper-library: native task center shell')
   return { store }
 }

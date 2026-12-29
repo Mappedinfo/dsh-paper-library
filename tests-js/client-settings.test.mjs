@@ -135,7 +135,7 @@ test('native card exposes flat grouped labelled controls, no fieldset cards, and
   assert.equal(nodes.filter(node => node.type === 'fieldset').length, 0, 'reading distribution is no longer a boxed fieldset')
   const isControl = node => (['input', 'select'].includes(node.type) || node.type?.name === 'DraftInput') && String(node.props?.id || '').startsWith('paper-library-setting-')
   const controls = nodes.filter(isControl)
-  assert.equal(controls.length, 21)
+  assert.equal(controls.length, 22)
   for (const control of controls) {
     assert.equal(control.props.disabled, true)
     assert.ok(nodes.some(node => node.type === 'label' && node.props.htmlFor === control.props.id), control.props.id)

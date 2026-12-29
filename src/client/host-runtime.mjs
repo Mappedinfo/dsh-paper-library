@@ -67,25 +67,45 @@ export function textMatchScore(candidateText, needle) {
   return 20
 }
 
-export function buildQuickCommands({ openTabKind, quickOpen }) {
+function quickTranslate(t) {
+  return (key, zh, params) => {
+    const raw = typeof t === 'function' ? t(key, params) : undefined
+    const template = !raw || raw === key ? zh : raw
+    return template.replace(/\{(\w+)\}/g, (m, name) => params && Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : m)
+  }
+}
+
+export function buildQuickCommands({ openTabKind, quickOpen, t }) {
+  const tr = quickTranslate(t)
   const rows = [
-    ['paperLibrary.openLibrary', 'KeyL', '打开文献库', 'Paper Library 文献检索', ['library', 'papers', 'paper library', '文献库', '文献'], 'paper-library'],
-    ['paperLibrary.openWhiteboard', 'KeyB', '打开画板', '自由画布与证据关联', ['whiteboard', 'canvas', 'board', '画板', '白板'], 'paper-library-whiteboard'],
-    ['paperLibrary.openLatex', 'KeyT', '打开 LaTeX 工作台', '本地 LaTeX 写作与编译', ['latex', 'tex', '写作', '编译'], 'paper-library-latex'],
-    ['paperLibrary.openSlides', 'KeyS', '打开 Slides 工作台', 'PlainDeck 演示文稿', ['slides', 'presentation', '幻灯片', '演示文稿'], 'paper-library-slides'],
-    ['paperLibrary.openLanguage', 'KeyD', '打开百科与词典', '词典、词组、百科与翻译', ['dictionary', 'encyclopedia', 'translate', '词典', '百科', '翻译'], 'paper-library-language'],
+    ['paperLibrary.openLibrary', 'KeyL', 'openLibrary', '打开文献库', 'Paper Library 文献检索', ['library', 'papers', 'paper library', '文献库', '文献'], 'paper-library'],
+    ['paperLibrary.openWhiteboard', 'KeyB', 'openWhiteboard', '打开画板', '自由画布与证据关联', ['whiteboard', 'canvas', 'board', '画板', '白板'], 'paper-library-whiteboard'],
+    ['paperLibrary.openLatex', 'KeyT', 'openLatex', '打开 LaTeX 工作台', '本地 LaTeX 写作与编译', ['latex', 'tex', '写作', '编译'], 'paper-library-latex'],
+    ['paperLibrary.openSlides', 'KeyS', 'openSlides', '打开 Slides 工作台', 'PlainDeck 演示文稿', ['slides', 'presentation', '幻灯片', '演示文稿'], 'paper-library-slides'],
+    ['paperLibrary.openLanguage', 'KeyD', 'openLanguage', '打开百科与词典', '词典、词组、百科与翻译', ['dictionary', 'encyclopedia', 'translate', '词典', '百科', '翻译'], 'paper-library-language'],
   ]
-  const commands = rows.map(([id, code, label, description, keywords, kind]) => ({
-    id, label, description, keywords,
+  const commands = rows.map(([id, code, key, zhLabel, zhDesc, keywords, kind]) => ({
+    id,
+    get label() { return tr('cmd.' + key, zhLabel) },
+    get description() { return tr('cmd.' + key + 'Desc', zhDesc) },
+    keywords: [...keywords, tr('cmd.' + key, zhLabel), tr('cmd.' + key + 'Desc', zhDesc)],
     hint: shortcutHintLabel(bindingDefaults(code)['web:windows']),
     run: () => openTabKind(kind),
   }))
-  commands.push({ id: 'paperLibrary.quickOpen', label: '快速打开文献与命令', description: '打开本快速选择器', keywords: ['quick open', 'palette', 'command palette', '命令面板', '快速打开'], hint: shortcutHintLabel(bindingDefaults('KeyP')['web:windows']), run: () => quickOpen.open() })
+  commands.push({
+    id: 'paperLibrary.quickOpen',
+    get label() { return tr('cmd.quickOpen', '快速打开文献与命令') },
+    get description() { return tr('cmd.quickOpenDesc', '打开本快速选择器') },
+    keywords: ['quick open', 'palette', 'command palette', '命令面板', '快速打开'],
+    hint: shortcutHintLabel(bindingDefaults('KeyP')['web:windows']),
+    run: () => quickOpen.open(),
+  })
   return commands
 }
 
 /** Pure state machine behind the shell.overlay quick picker. */
-export function createQuickOpenController({ paperReferences, commands, openPaper, bridge = null, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = id => clearTimeout(id) }) {
+export function createQuickOpenController({ paperReferences, commands, openPaper, bridge = null, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = id => clearTimeout(id), t }) {
+  const tr = quickTranslate(t)
   const listeners = new Set()
   let state = { open: false, query: '', items: [], activeIndex: 0, loading: false, error: '' }
   let timer = null, inflight = null, ticket = 0
@@ -98,8 +118,23 @@ export function createQuickOpenController({ paperReferences, commands, openPaper
       .filter(row => row.score > 0).sort((a, b) => b.score - a.score)
       .map(({ command }) => ({ type: 'command', id: command.id, label: command.label, detail: command.description, hint: command.hint, command }))
   }
+  const helpKeys = {
+      'help->': ['cmdLabel', 'cmdDetail'],
+      'help-@': ['atLabel', 'atDetail'],
+      'help-:': ['colonLabel', 'colonDetail'],
+      'help-mixed': ['titleLabel', 'titleDetail'],
+      'help-shortcuts': ['kbdLabel', 'kbdDetail'],
+    }
   function helpItems(query) {
-    return QUICK_HELP_ITEMS.filter(item => !query || `${item.label} ${item.detail}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+    const q = String(query || '').trim().toLocaleLowerCase()
+    return QUICK_HELP_ITEMS.map(item => {
+      const [lk, dk] = helpKeys[item.id] || []
+      const zhLabel = item.label, zhDetail = item.detail
+      const localizedLabel = lk ? tr('quick.help.' + lk, zhLabel) : zhLabel
+      const localizedDetail = dk ? tr('quick.help.' + dk, zhDetail) : zhDetail
+      const hay = `${localizedLabel} ${localizedDetail} ${zhLabel} ${zhDetail}`.toLocaleLowerCase()
+      return { ...item, label: localizedLabel, detail: localizedDetail, _match: hay }
+    }).filter(item => !q || item._match.includes(q)).map(({ _match, ...item }) => item)
   }
   async function refresh() {
     const parsed = parseQuickQuery(state.query), current = ++ticket
@@ -114,7 +149,7 @@ export function createQuickOpenController({ paperReferences, commands, openPaper
         if (current !== ticket) return
         publish({
           items: symbols.map(s => ({ type: 'symbol', id: String(s.id), symbolId: String(s.id), label: s.label, detail: s.detail || s.kind || '', hint: s.kind || '符号' })),
-          loading: false, error: symbols.length ? '' : (bridge?.listSymbols ? '当前工作台没有匹配的大纲项' : '快速选择器桥接未就绪'), activeIndex: 0,
+          loading: false, error: symbols.length ? '' : (bridge?.listSymbols ? tr('quick.noOutline', '当前工作台没有匹配的大纲项') : tr('quick.noBridge', '快速选择器桥接未就绪')), activeIndex: 0,
         })
       } catch (error) {
         if (current !== ticket) return
@@ -127,12 +162,12 @@ export function createQuickOpenController({ paperReferences, commands, openPaper
       const kind = bridge?.getContextKind ? await bridge.getContextKind() : 'library'
       if (current !== ticket) return
       const raw = parsed.query.trim(), numeric = /^\d+$/.test(raw) || /^.+?:\d+$/.test(raw)
-      const label = kind === 'latex' ? `跳到源码第 ${raw || '?'} 行` : `跳到 PDF 第 ${raw || '?'} 页`
+      const label = kind === 'latex' ? tr('quick.jumpLineLabel', '跳到源码第 {line} 行', { line: raw || '?' }) : tr('quick.jumpPdfLabel', '跳到 PDF 第 {page} 页', { page: raw || '?' })
       publish({
         loading: false, error: '',
         items: numeric
-          ? [{ type: 'jump', id: 'jump-main', label, query: raw, detail: kind === 'latex' ? '在 LaTeX 编辑器中定位并选中该行' : '在 PDF 阅读器中跳到该页', hint: 'Enter' }]
-          : [{ type: 'info', id: 'jump-hint', label: '输入页码或行号后按 Enter', detail: kind === 'latex' ? '示例 :38 或 :main.tex:38' : '示例 :42（需先打开 PDF 阅读页或 LaTeX 源码）', hint: '' }],
+          ? [{ type: 'jump', id: 'jump-main', label, query: raw, detail: kind === 'latex' ? tr('quick.jumpLineDetail', '在 LaTeX 编辑器中定位并选中该行') : tr('quick.jumpPdfDetail', '在 PDF 阅读器中跳到该页'), hint: 'Enter' }]
+          : [{ type: 'info', id: 'jump-hint', label: tr('quick.jumpHintLabel', '输入页码或行号后按 Enter'), detail: kind === 'latex' ? tr('quick.jumpHintLine', '示例 :38 或 :main.tex:38') : tr('quick.jumpHintPdf', '示例 :42（需先打开 PDF 阅读页或 LaTeX 源码）'), hint: '' }],
         activeIndex: 0,
       })
       return
@@ -171,6 +206,7 @@ export function createQuickOpenController({ paperReferences, commands, openPaper
       void refresh()
     },
     close,
+    refreshNow() { if (state.open) void refresh() },
     setQuery(query) { publish({ query: String(query).slice(0, 500), activeIndex: 0 }); scheduleRefresh() },
     move(delta) {
       const length = state.items.length
@@ -184,10 +220,10 @@ export function createQuickOpenController({ paperReferences, commands, openPaper
       if (item.type === 'prefix') { this.setQuery(item.prefix); return true }
       if (item.type === 'info') return false
       if (item.type === 'jump') {
-        if (!bridge?.jumpLocation) { publish({ error: '桥接未就绪' }); return false }
+        if (!bridge?.jumpLocation) { publish({ error: tr('quick.noBridgeShort', '桥接未就绪') }); return false }
         try {
           const res = await bridge.jumpLocation(item.query)
-          if (res && res.ok === false) { publish({ error: res.message || '跳转失败' }); return false }
+          if (res && res.ok === false) { publish({ error: res.message || tr('quick.jumpFailed', '跳转失败') }); return false }
           close(); return true
         } catch (error) { publish({ error: error instanceof Error ? error.message : String(error) }); return false }
       }

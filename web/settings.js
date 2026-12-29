@@ -72,6 +72,9 @@ window.PaperLibrarySettings = (() => {
     for(let size=12;size<=24;size++){const option=make('option','',`${size} px${size===14?'（默认）':''}`);option.value=String(size);fontSize.append(option);}
     fontRow.append(make('span','','批注字号'),fontSize);controls.append(fontRow,make('p','small','用于批注原文、备注与 AI 回复。修改后自动保存，下次打开仍生效。'));inputs.set('annotation_font_size',fontSize);fontSize.addEventListener('change',()=>void save({annotation_font_size:Number(fontSize.value)}));
     for(const [key,label,help] of fields){const row=make('label','settings-option'),input=make('input');input.type='checkbox';input.setAttribute('role','switch');input.id=`setting-${key}`;const copy=make('span');copy.append(make('strong','',label),make('small','',help));row.append(input,copy);controls.append(row);inputs.set(key,input);input.addEventListener('change',()=>void save({[key]:input.checked}));}
+    const uiLangRow=make('label','settings-side'),uiLang=make('select');uiLang.id='setting-ui_language';uiLang.setAttribute('aria-label','界面语言');
+    for(const [value,label]of[['system','跟随 DSH'],['zh','中文'],['en','English']]){const option=make('option','',label);option.value=value;uiLang.append(option);}
+    uiLangRow.append(make('span','','界面语言'),uiLang);controls.append(uiLangRow);inputs.set('ui_language',uiLang);uiLang.addEventListener('change',()=>void save({ui_language:uiLang.value}));
     const sideRow=make('label','settings-side'),side=make('select');side.id='setting-reading-panel-side';side.setAttribute('aria-label','阅读侧栏位置');for(const [value,label]of[['left','左侧'],['right','右侧']]){const option=make('option','',label);option.value=value;side.append(option);}sideRow.append(make('span','','阅读侧栏'),side);controls.append(sideRow);inputs.set('reading-panel-side',side);side.addEventListener('change',()=>void save({'reading-panel-side':side.value}));
     const syncRow=make('label','settings-option settings-text-field'),syncInput=make('input');syncInput.type='text';syncInput.id='setting-sync_config';syncInput.placeholder='/absolute/path/to/sync-service/config.json';syncInput.autocomplete='off';syncInput.spellcheck=false;
     const syncCopy=make('span');syncCopy.append(make('strong','','数据同步服务配置（可选）'),make('small','','指向另一个同步/备份插件自己的 JSON 配置；论文仓库只读其中的目录列表，把它当作外部文献源按符号链接纳入。留空表示不启用，插件不依赖它。'));
@@ -147,7 +150,8 @@ window.PaperLibrarySettings = (() => {
       const shown={...distributionDefaults,...snapshot?.value,...pendingPatch};
       paletteControls.disabled=busy||!snapshot?.writable;
       for(const [value,{input,row}]of paletteInputs){input.checked=value===(shown.ui_palette||'system');row.classList.toggle('is-selected',input.checked);}
-      for(const[key,input]of inputs){if(input.type==='text'&&document.activeElement===input)continue;if(input.type==='checkbox')input.checked=shown[key]===true;else if(input.tagName==='SELECT'||input===fontSize||input===distributionMode||input===smoothing)input.value=String(shown[key]??(key==='annotation_font_size'?14:'left'));else input.value=shown[key]??'';}
+      for(const[key,input]of inputs){if(input.type==='text'&&document.activeElement===input)continue;if(input.type==='checkbox')input.checked=shown[key]===true;else if(input.tagName==='SELECT'||input===fontSize||input===distributionMode||input===smoothing)input.value=String(shown[key]??(key==='ui_language'?'system':key==='annotation_font_size'?14:'left'));else input.value=shown[key]??'';}
+      uiLang.value=shown.ui_language||'system';
       path.textContent=`资料库：${getLibrary()||'正在读取…'}`;
       description.textContent=snapshot?.backend==='dsh'&&snapshot.available===false?'设置由 DSH 管理。请在 DSH 的 Paper Library 面板或「设置 → Paper Library」中修改。':snapshot?.backend==='local'?'独立运行：设置保存在本机。安装到 DSH 后，插件设置会接入 DSH 的统一设置。':'DSH 中的入口：设置 → Paper Library（也保留插件配置入口）。两个入口共享同一份主机设置。';
     }

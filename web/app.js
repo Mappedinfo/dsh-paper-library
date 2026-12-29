@@ -2552,6 +2552,7 @@ settingsUI = window.PaperLibrarySettings?.create({onLanguageSettings:()=>languag
   if(descriptor.available!==false)organizationUI?.applyPreferences(value);
   documentElementsUI?.applyResources(descriptor.resource_policy);
   window.PaperLibraryTheme?.setPalette(value.ui_palette);
+  window.PaperI18n?.applySettings(value);
   readingShell?.setAnnotationPalette?.(value.ui_palette);
   const annotationSize=value.annotation_font_size;
   document.documentElement.style.setProperty('--annotation-font-size',`${Number.isInteger(annotationSize)&&annotationSize>=12&&annotationSize<=24?annotationSize:14}px`);

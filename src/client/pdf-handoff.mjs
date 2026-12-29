@@ -41,13 +41,14 @@ async function postImport(fetchImpl, path, signal) {
   throw new Error('文献库正忙，请稍后重试')
 }
 
-export function createPdfHandoffOpener({ fetchImpl, openResource, notify }) {
+export function createPdfHandoffOpener({ fetchImpl, openResource, notify, t }) {
+  const tr = (key, zh) => { const v = typeof t === "function" ? t(key) : undefined; return !v || v === key ? zh : v }
   const doFetch = fetchImpl || ((...args) => window.fetch(...args))
   return async function openPdfPath(absolutePath, signal) {
     const result = await postImport(doFetch, absolutePath, signal)
     const { paperId, title, duplicate } = extractImportedPaper(result)
     openResource(paperTabAddress(paperId), { kind: paperTabKind, ...(title ? { params: { title: String(title).slice(0, 200) } } : {}) })
-    notify?.(duplicate ? '该 PDF 已在文献库中，已打开并批注' : '已复制到文献库（原文件保持不变）并打开批注', true)
+    notify?.(duplicate ? tr('pdfOpen.openedExisting', '该 PDF 已在文献库中，已打开并批注') : tr('pdfOpen.imported', '已复制到文献库（原文件保持不变）并打开批注'), true)
     return { paperId, duplicate }
   }
 }
@@ -59,10 +60,11 @@ const handoffButtonStyle = {
   fontSize: '12px', lineHeight: 1.4, cursor: 'pointer', whiteSpace: 'nowrap',
 }
 
-export function PdfPreviewHandoffAction({ absolutePath, hostId, openPdfPath, labels }) {
+export function PdfPreviewHandoffAction({ absolutePath, hostId, openPdfPath, labels, t }) {
+  const tr = (key, zh) => { const v = typeof t === 'function' ? t(key) : undefined; return !v || v === key ? zh : v }
   const [busy, setBusy] = useState(false)
   if (!isLocalPdfPath(absolutePath, hostId) || typeof openPdfPath !== 'function') return null
-  const label = labels?.label || '用 Paper Library 打开批注'
+  const label = tr('pdfOpen.label', labels?.label || '用 Paper Library 打开批注')
   const onClick = async () => {
     if (busy) return
     setBusy(true)
@@ -70,11 +72,12 @@ export function PdfPreviewHandoffAction({ absolutePath, hostId, openPdfPath, lab
   }
   return createElement('button', {
     type: 'button', 'data-paper-library-pdf-handoff': 'true', style: handoffButtonStyle,
-    disabled: busy, title: labels?.hint || label, onClick,
-  }, busy ? (labels?.busy || '正在打开…') : label)
+    disabled: busy, title: tr('pdfOpen.hint', labels?.hint || label), onClick,
+  }, busy ? tr('pdfOpen.busy', labels?.busy || '正在打开…') : label)
 }
 
 export function installPdfPreviewHandoff(ctx, { window } = {}) {
+  const t = ctx.locale?.bind ? ctx.locale.bind('paperLibrary') : undefined
   const labels = {
     label: '用 Paper Library 打开批注',
     busy: '正在打开…',
@@ -84,18 +87,19 @@ export function installPdfPreviewHandoff(ctx, { window } = {}) {
   try { menus = (typeof ctx.get === 'function' ? ctx.get('contextMenus') : undefined) ?? ctx.contextMenus } catch { menus = ctx.contextMenus }
   const opener = createPdfHandoffOpener({
     fetchImpl: (...args) => (window || globalThis).fetch(...args),
+    t,
     openResource: (address, options) => ctx.sidebarRight.openResource(address, options),
     notify: (text, ok) => {
       try { menus?.notify?.(text, ok !== false) } catch { /* notification seat optional */ }
     },
   })
-  const injectProps = () => ({ openPdfPath: opener, labels })
+  const injectProps = () => ({ openPdfPath: opener, labels, t })
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document.actions', () => ctx.slots.register({
-    name: 'sidebar.right.tab.document.actions', id: 'paper-library-pdf-handoff', order: 30,
+    name: 'sidebar.right.tab.document.actions', id: 'paper-library-pdf-handoff', order: 30, locale: 'paperLibrary',
     inject: injectProps,
   }, PdfPreviewHandoffAction)), 'paper-library: document preview PDF handoff')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document.unpreviewable', () => ctx.slots.register({
-    name: 'sidebar.right.tab.document.unpreviewable', id: 'paper-library-pdf-handoff', order: 30,
+    name: 'sidebar.right.tab.document.unpreviewable', id: 'paper-library-pdf-handoff', order: 30, locale: 'paperLibrary',
     inject: injectProps,
   }, PdfPreviewHandoffAction)), 'paper-library: unpreviewable PDF handoff')
 }

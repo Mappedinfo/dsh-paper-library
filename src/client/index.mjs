@@ -1,6 +1,7 @@
 import { createElement, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { bindModelContext } from './model-context.mjs'
 import { bindThemeContext } from './theme-context.mjs'
+import { bindLocaleContext } from './locale-context.mjs'
 import { createConversationBridge } from './conversation-context.mjs'
 import { createAnnotationReferences, draftAnnotationReferences } from './annotation-references.mjs'
 import { createBoardReferences } from './board-references.mjs'
@@ -75,7 +76,7 @@ export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'm
  *  (`?view=board`), or the LaTeX workbench alone (`?view=latex`). A library tab may
  *  carry a target paper (`?paper=`), which is how several papers stay open in split
  *  panes; the bridge keys each tab's reading snapshot by its stable tab id. */
-export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailable, conversationBridge, bindTheme, bindSettings, sidebarRight, view = 'library', ctx }) {
+export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailable, conversationBridge, bindTheme, bindLocale, bindSettings, sidebarRight, view = 'library', ctx }) {
   const canvas = view === 'board'
   const latex = view === 'latex'
   const slides = view === 'slides'
@@ -126,6 +127,10 @@ export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailabl
     if (!tab.visible || !frame.current?.contentWindow) return undefined
     return bindTheme(frame.current.contentWindow)
   }, [bindTheme, tab.visible])
+  useEffect(() => {
+    if ((!tab.visible && !paperTab) || !frame.current?.contentWindow || !bindLocale) return undefined
+    return bindLocale(frame.current.contentWindow)
+  }, [bindLocale, tab.visible, paperTab])
   useEffect(() => {
     if (!tab.visible || !frame.current?.contentWindow) return undefined
     return bindSettings(frame.current.contentWindow)
@@ -261,6 +266,11 @@ export function apply(ctx) {
   let annotationReferences
   let boardReferences
   const { bind: bindSettings } = registerPaperLibrarySettings(ctx, window)
+  const bindLocale = target => bindLocaleContext({
+    window, target,
+    getLocale: () => ctx.locale?.getSnapshot?.().active || ctx.locale?.getLocale?.().active || 'zh',
+    subscribe: listener => typeof ctx.locale?.subscribe === 'function' ? ctx.locale.subscribe(listener) : undefined,
+  })
   const bindTheme = target => bindThemeContext({
     window, target,
     getTheme: () => ctx.get('theme')?.getTheme(),
@@ -292,8 +302,32 @@ export function apply(ctx) {
   ctx.effect(() => ctx.inputTriggers.registerSource(annotationReferences.source), 'paper-library: annotation references')
   ctx.effect(() => ctx.inputTriggers.registerSource(boardReferences.source), 'paper-library: board references')
   ctx.effect(() => ctx.locale.register(NS, {
-    zh: { 'slides.title': 'Slides 工作台', 'slides.description': '使用 PlainDeck 制作、编辑与导出本地演示文稿', title: '文献库', description: '检索、引用、PDF 批注与论文对话', 'canvas.title': '画板', 'canvas.description': '自由画布、连线与自动排版；可关联论文与阅读项目', 'latex.title': 'LaTeX 工作台', 'latex.description': '管理、编辑并编译本地 LaTeX 项目，与文献库并排写作', 'language.title': '百科/词典', 'language.description': '无需打开论文，查词典与词组、浏览百科、翻译或优化文本', 'reference.title': '论文批注引用', 'reference.preview': '查看引用', 'reference.close': '收起', 'reference.loading': '正在读取引用快照…', 'reference.frozen': '发送材料快照', 'reference.notes': '条批注', 'reference.page': '第', 'reference.morePages': '其他页数：', 'board.title': '画板引用', 'board.close': '收起', 'board.loading': '正在读取画板快照…', 'board.frozen': '画板材料快照', 'quick.title': '快速打开文献与命令', 'quick.close': '关闭', 'quick.hint': '题名搜文献；> 命令 · @ 大纲 · : 页码/行号 · ? 帮助。↑↓ 选择，Enter 执行，Esc 关闭。', 'quick.placeholder': '搜索文献，或输入 > 命令 / @ 大纲 / : 跳转…', 'quick.empty': '没有匹配的项目', 'quick.commandBadge': '命令', 'quick.paperBadge': '文献' },
-    en: { 'slides.title': 'Slides Workbench', 'slides.description': 'Create, edit and export local presentations with PlainDeck', title: 'Paper Library', description: 'Search, cite, annotate PDFs and discuss each paper', 'canvas.title': 'Whiteboard', 'canvas.description': 'A free canvas with connectors and automatic layout; link papers and reading projects', 'latex.title': 'LaTeX Workbench', 'latex.description': 'Manage, edit and compile local LaTeX projects beside the library', 'language.title': 'Dictionary & Encyclopedia', 'language.description': 'Look up words and phrases, browse encyclopedia entries, translate or polish text without opening a paper', 'reference.title': 'Paper annotation references', 'reference.preview': 'Inspect reference', 'reference.close': 'Close', 'reference.loading': 'Loading reference snapshot…', 'reference.frozen': 'Frozen reference material', 'reference.notes': 'annotations', 'reference.page': 'Page', 'reference.morePages': 'More pages:', 'board.title': 'Whiteboard references', 'board.close': 'Close', 'board.loading': 'Loading whiteboard snapshot…', 'board.frozen': 'Frozen whiteboard material', 'quick.title': 'Quick Open Papers & Commands', 'quick.close': 'Close', 'quick.hint': 'Search papers; > commands · @ outline · : line/page · ? help. Arrows select, Enter runs, Esc closes.', 'quick.placeholder': 'Search papers, or > command / @ outline / : jump…', 'quick.empty': 'No matching items', 'quick.commandBadge': 'Cmd', 'quick.paperBadge': 'Paper' },
+    zh: { 'slides.title': 'Slides 工作台', 'slides.description': '使用 PlainDeck 制作、编辑与导出本地演示文稿', title: '文献库', description: '检索、引用、PDF 批注与论文对话', 'canvas.title': '画板', 'canvas.description': '自由画布、连线与自动排版；可关联论文与阅读项目', 'latex.title': 'LaTeX 工作台', 'latex.description': '管理、编辑并编译本地 LaTeX 项目，与文献库并排写作', 'language.title': '百科/词典', 'language.description': '无需打开论文，查词典与词组、浏览百科、翻译或优化文本', 'reference.title': '论文批注引用', 'reference.preview': '查看引用', 'reference.close': '收起', 'reference.loading': '正在读取引用快照…', 'reference.frozen': '发送材料快照', 'reference.notes': '条批注', 'reference.page': '第', 'reference.morePages': '其他页数：', 'board.title': '画板引用', 'board.close': '收起', 'board.loading': '正在读取画板快照…', 'board.frozen': '画板材料快照', 'quick.title': '快速打开文献与命令', 'quick.close': '关闭', 'quick.hint': '题名搜文献；> 命令 · @ 大纲 · : 页码/行号 · ? 帮助。↑↓ 选择，Enter 执行，Esc 关闭。', 'quick.placeholder': '搜索文献，或输入 > 命令 / @ 大纲 / : 跳转…', 'quick.empty': '没有匹配的项目', 'quick.commandBadge': '命令', 'quick.paperBadge': '文献',
+    'cmd.openLibrary': '打开文献库', 'cmd.openWhiteboard': '打开画板', 'cmd.openLatex': '打开 LaTeX 工作台', 'cmd.openSlides': '打开 Slides 工作台', 'cmd.openLanguage': '打开百科与词典', 'cmd.quickOpen': '快速打开文献与命令',
+    'cmd.openLibraryDesc': 'Paper Library 文献检索', 'cmd.openWhiteboardDesc': '自由画布与证据关联', 'cmd.openLatexDesc': '本地 LaTeX 写作与编译', 'cmd.openSlidesDesc': 'PlainDeck 演示文稿', 'cmd.openLanguageDesc': '词典、词组、百科与翻译', 'cmd.quickOpenDesc': '打开本快速选择器',
+    'slash.papers.label': '文献检索', 'slash.papers.description': '搜索 Paper Library 文献并在右侧栏打开', 'slash.papers.placeholder': '输入题名、作者或年份筛选…', 'slash.papers.empty': '文献库中暂无文献', 'slash.papers.noResults': '没有匹配的文献', 'slash.papers.openMain': '打开文献库主面板', 'slash.papers.openMainDetail': '查看全部文献、筛选与批量管理', 'slash.papers.group': '快捷操作', 'slash.badgeLib': '库', 'slash.missingPaper': '缺少文献标识',
+    'slash.cite.label': '引用文献到对话', 'slash.cite.description': '把 Paper Library 文献作为引用 chip 插入当前输入框', 'slash.cite.placeholder': '搜索要引用的文献…', 'slash.citeBusy': '当前输入框正在处理命令或消息，无法插入引用；草稿未改动',
+    'slash.open.label': '打开文献库', 'slash.open.description': '在右侧栏打开 Paper Library',
+    'quick.noOutline': '当前工作台没有匹配的大纲项', 'quick.noBridge': '快速选择器桥接未就绪', 'quick.noBridgeShort': '桥接未就绪', 'quick.jumpFailed': '跳转失败',
+    'quick.jumpPdfLabel': '跳到 PDF 第 {page} 页', 'quick.jumpLineLabel': '跳到源码第 {line} 行', 'quick.jumpPdfDetail': '在 PDF 阅读器中跳到该页', 'quick.jumpLineDetail': '在 LaTeX 编辑器中定位并选中该行', 'quick.jumpHintLabel': '输入页码或行号后按 Enter', 'quick.jumpHintPdf': '示例 :42（需先打开 PDF 阅读页或 LaTeX 源码）', 'quick.jumpHintLine': '示例 :38 或 :main.tex:38',
+    'quick.help.cmdLabel': '> 命令', 'quick.help.cmdDetail': '只搜索工作台命令（打开 LaTeX、画板、文献库等），右侧显示快捷键', 'quick.help.atLabel': '@ 当前文档大纲 / 符号', 'quick.help.atDetail': '当前 LaTeX 章节（含加粗标题辅助导航）或 PDF 大纲，回车跳转', 'quick.help.colonLabel': ': 跳页码或源码行号', 'quick.help.colonDetail': '在阅读器跳 PDF 页码（如 :42），在 LaTeX 跳源码行（如 :38 或 main.tex:38）', 'quick.help.titleLabel': '直接输入题名：搜索文献库论文与命令', 'quick.help.titleDetail': 'Enter 在右侧打开论文；Shift 浏览器右键可在列表内保留原生浏览器菜单', 'quick.help.kbdLabel': '全部快捷键查阅：按 Ctrl+/（macOS ⌘/）打开 DSH 原生快捷键参考', 'quick.help.kbdDetail': '所有快捷键已注册到宿主，可在 DSH 设置中改绑',
+    'menu.openPaper': '在右侧栏打开这篇论文', 'menu.openSplit': '在分栏中并排打开', 'menu.openLibrary': '打开文献库', 'menu.citePaper': '引用这篇论文到当前对话', 'menu.citeFailed': '引用插入失败', 'menu.citeNoInput': '当前输入框暂不可插入引用', 'menu.fullscreen': '全屏展开 / 退出全屏右侧栏',
+    'common.paper': '论文', 'common.undo': '撤销', 'common.undoFailed': '撤销失败，请重试',
+    'pdfOpen.label': '用 Paper Library 打开批注', 'pdfOpen.hint': '若未入库会先复制进文献库（幂等去重、不改原文件），再在论文资源页打开', 'pdfOpen.busy': '正在打开…', 'pdfOpen.openedExisting': '该 PDF 已在文献库中，已打开并批注', 'pdfOpen.imported': '已复制到文献库（原文件保持不变）并打开批注',
+    'task.title': '后台任务进度', 'task.activePrefix': '后台任务', 'task.activeSuffix': '项进行中', 'task.view': '打开文献库', 'task.dismiss': '收起任务提示' },
+    en: { 'slides.title': 'Slides Workbench', 'slides.description': 'Create, edit and export local presentations with PlainDeck', title: 'Paper Library', description: 'Search, cite, annotate PDFs and discuss each paper', 'canvas.title': 'Whiteboard', 'canvas.description': 'A free canvas with connectors and automatic layout; link papers and reading projects', 'latex.title': 'LaTeX Workbench', 'latex.description': 'Manage, edit and compile local LaTeX projects beside the library', 'language.title': 'Dictionary & Encyclopedia', 'language.description': 'Look up words and phrases, browse encyclopedia entries, translate or polish text without opening a paper', 'reference.title': 'Paper annotation references', 'reference.preview': 'Inspect reference', 'reference.close': 'Close', 'reference.loading': 'Loading reference snapshot…', 'reference.frozen': 'Frozen reference material', 'reference.notes': 'annotations', 'reference.page': 'Page', 'reference.morePages': 'More pages:', 'board.title': 'Whiteboard references', 'board.close': 'Close', 'board.loading': 'Loading whiteboard snapshot…', 'board.frozen': 'Frozen whiteboard material', 'quick.title': 'Quick Open Papers & Commands', 'quick.close': 'Close', 'quick.hint': 'Search papers; > commands · @ outline · : line/page · ? help. Arrows select, Enter runs, Esc closes.', 'quick.placeholder': 'Search papers, or > command / @ outline / : jump…', 'quick.empty': 'No matching items', 'quick.commandBadge': 'Cmd', 'quick.paperBadge': 'Paper',
+    'cmd.openLibrary': 'Open Paper Library', 'cmd.openWhiteboard': 'Open Whiteboard', 'cmd.openLatex': 'Open LaTeX Workbench', 'cmd.openSlides': 'Open Slides Workbench', 'cmd.openLanguage': 'Open Dictionary & Wiki', 'cmd.quickOpen': 'Quick Open Papers & Commands',
+    'cmd.openLibraryDesc': 'Search Paper Library papers', 'cmd.openWhiteboardDesc': 'Freeform canvas & evidence links', 'cmd.openLatexDesc': 'Local LaTeX writing and compiling', 'cmd.openSlidesDesc': 'PlainDeck presentations', 'cmd.openLanguageDesc': 'Dictionary, phrases, wiki & translation', 'cmd.quickOpenDesc': 'Open this quick picker',
+    'slash.papers.label': 'Search papers', 'slash.papers.description': 'Search Paper Library papers and open in the right sidebar', 'slash.papers.placeholder': 'Filter by title, author or year…', 'slash.papers.empty': 'No papers in the library', 'slash.papers.noResults': 'No matching papers', 'slash.papers.openMain': 'Open Paper Library main panel', 'slash.papers.openMainDetail': 'Browse all papers, filter and batch manage', 'slash.papers.group': 'Quick actions', 'slash.badgeLib': 'Lib', 'slash.missingPaper': 'Missing paper ID',
+    'slash.cite.label': 'Cite paper to chat', 'slash.cite.description': 'Insert a Paper Library paper as a reference chip into the current draft', 'slash.cite.placeholder': 'Search papers to cite…', 'slash.citeBusy': 'The composer is busy processing a command or message; citation not inserted and draft unchanged',
+    'slash.open.label': 'Open Paper Library', 'slash.open.description': 'Open Paper Library in the right sidebar',
+    'quick.noOutline': 'No matching outline items in the current view', 'quick.noBridge': 'Quick picker bridge is not ready', 'quick.noBridgeShort': 'Bridge not ready', 'quick.jumpFailed': 'Jump failed',
+    'quick.jumpPdfLabel': 'Go to PDF page {page}', 'quick.jumpLineLabel': 'Go to source line {line}', 'quick.jumpPdfDetail': 'Jump to this page in the PDF reader', 'quick.jumpLineDetail': 'Locate and highlight this line in the LaTeX editor', 'quick.jumpHintLabel': 'Type a page or line number and press Enter', 'quick.jumpHintPdf': 'Example :42 (open a PDF page or LaTeX source first)', 'quick.jumpHintLine': 'Example :38 or :main.tex:38',
+    'quick.help.cmdLabel': '> Commands', 'quick.help.cmdDetail': 'Search workbench commands only (LaTeX, board, library…), with shortcut hints on the right', 'quick.help.atLabel': '@ Current outline / symbols', 'quick.help.atDetail': 'LaTeX sections (incl. bold-heading navigation) or PDF outline; press Enter to jump', 'quick.help.colonLabel': ': Go to page or source line', 'quick.help.colonDetail': 'Jump to a PDF page (e.g. :42) or source line in LaTeX (e.g. :38 or main.tex:38)', 'quick.help.titleLabel': 'Type a title directly: search library papers & commands', 'quick.help.titleDetail': 'Enter opens the paper on the right; Shift+right-click keeps the native browser menu in lists', 'quick.help.kbdLabel': 'All shortcuts: press Ctrl+/ (⌘/ on macOS) for DSH shortcut reference', 'quick.help.kbdDetail': 'All shortcuts are registered with the host and rebindable in DSH settings',
+    'menu.openPaper': 'Open this paper in the right sidebar', 'menu.openSplit': 'Open side by side in split pane', 'menu.openLibrary': 'Open Paper Library', 'menu.citePaper': 'Cite this paper in current chat', 'menu.citeFailed': 'Citation insert failed', 'menu.citeNoInput': 'The current composer cannot accept references right now', 'menu.fullscreen': 'Toggle right sidebar fullscreen',
+    'common.paper': 'Paper', 'common.undo': 'Undo', 'common.undoFailed': 'Undo failed, please retry',
+    'pdfOpen.label': 'Open in Paper Library', 'pdfOpen.hint': 'Copies into the library first if not already present (deduplicated, original untouched), then opens in a paper tab', 'pdfOpen.busy': 'Opening…', 'pdfOpen.openedExisting': 'Already in the library — opened for annotation', 'pdfOpen.imported': 'Copied into the library (original unchanged) and opened',
+    'task.title': 'Background task progress', 'task.activePrefix': 'Background tasks:', 'task.activeSuffix': '', 'task.view': 'Open library', 'task.dismiss': 'Dismiss task notice' },
   }), 'paper-library: locale')
   if (annotationReferences && boardReferences) installPaperHostFeatures(ctx, { window, annotationReferences, boardReferences })
   installPaperTaskCenter(ctx, { window, openLibrary: () => ctx.sidebarRight.openTab('paper-library') })
@@ -360,6 +394,7 @@ export function apply(ctx) {
     ctx,
     conversationBridge,
     bindTheme,
+    bindLocale,
     bindSettings,
     sidebarRight: ctx.sidebarRight,
     directory: ctx.modelDirectories.directoryFor(sessionId),

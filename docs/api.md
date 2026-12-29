@@ -579,7 +579,7 @@ The audit (`paper-library-bibliography-audit.v1`) reports totals, per-field miss
 
 `settings_get` returns `{namespace, backend, available, writable, revision, value, base, user, native_revision}`. The namespace is `paper-library`. The HTTP revision is an opaque 64-character digest; it is distinct from the numeric revision used by DSH's native settings scope.
 
-`ui_palette` 为 `jade`（默认墨绿铜金）、`navy`（深海蓝灰）或 `system`（跟随 DSH），由同一设置接口保存；非法值拒绝写入。功能色、明暗模式与 PDF 原色的关系见 [设置](guide.md#设置)。
+`ui_palette` 为 `jade`（默认墨绿铜金）、`navy`（深海蓝灰）或 `system`（跟随 DSH），由同一设置接口保存；非法值拒绝写入。功能色、明暗模式与 PDF 原色的关系见 [设置](guide.md#设置)。 `ui_language` 控制工作台界面语言，可取 `system`（默认，跟随 DSH 宿主语言）、`zh`（中文）或 `en`（English），由同一设置接口保存并实时应用到已打开的视图；非法值同样拒绝写入。
 
 `settings_update` 接收 `{patch, expected_revision}`；`settings_reset` 接收 `{expected_revision}`。可编辑项包括阅读自动化与侧栏偏好、`sync_config`／`external_sources` 外部源配置，以及 `latex_*` 工作台偏好；完整字段、默认值及校验以 [settings.mjs](../src/harness/settings.mjs) 为准。更新只覆盖提交的字段；未知字段和过期修订在写入前拒绝。HTTP 恢复默认会清除全部这些用户覆盖，包括外部源与 LaTeX 偏好，因此新原生阅读设置页不展示该重置按钮。模型、凭据与执行权限不通过此接口设置；语言模型及提示词使用独立的语言设置接口。
 
