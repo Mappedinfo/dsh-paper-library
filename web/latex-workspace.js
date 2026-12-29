@@ -339,18 +339,24 @@ window.PaperLatexWorkspace = (() => {
 
     const menu = make('div', 'latex-menu'); menu.id = 'latex-menu'; menu.setAttribute('aria-label', '项目与设置'); menu.hidden = true;
     const navigationActions = make('div'); navigationActions.id = 'latex-navigation-actions'; menu.append(navigationActions);
-    const entryRow = make('div', 'latex-menu-section');
+    const entryRow = make('div', 'latex-menu-section'); entryRow.id = 'latex-entry-row';
     const entryLabel = make('label', 'latex-menu-label', '编译主文件'); entryLabel.htmlFor = 'latex-entry';
-    entryRow.append(entryLabel, mainSelect);
-    const locationRow = make('div', 'latex-menu-section');
-    locationRow.append(make('span', 'latex-menu-label', '修改当前项目位置'));
-    const locationRoot = make('input'); locationRoot.id = 'latex-location-root'; locationRoot.type = 'text'; locationRoot.placeholder = '项目文件夹的绝对路径'; locationRoot.autocomplete = 'off'; locationRoot.spellcheck = false; locationRoot.setAttribute('aria-label', '当前项目文件夹');
-    const locationPick = make('button', 'button subtle', '选择…'); locationPick.id = 'latex-location-pick'; locationPick.type = 'button'; locationPick.title = '选择项目文件夹';
-    const locationMain = make('input'); locationMain.id = 'latex-location-main'; locationMain.type = 'text'; locationMain.placeholder = '主文件路径，例如 review/main.tex'; locationMain.autocomplete = 'off'; locationMain.spellcheck = false; locationMain.setAttribute('aria-label', '当前项目主文件路径');
-    const locationMainPick = make('button', 'button subtle', '选择主文件…'); locationMainPick.id = 'latex-location-main-pick'; locationMainPick.type = 'button';
+    const entryHint = make('p', 'latex-menu-hint', '路径相对上方项目文件夹；下拉选择后立即保存并打开该文件。日常切换主文件只需在这里选。');
+    entryRow.append(entryLabel, mainSelect, entryHint);
+    const locationRow = make('div', 'latex-menu-section'); locationRow.id = 'latex-location-row';
+    locationRow.append(make('span', 'latex-menu-label', '项目位置（文件夹）'));
+    const locationRoot = make('input'); locationRoot.id = 'latex-location-root'; locationRoot.type = 'text'; locationRoot.placeholder = '粘贴或输入项目文件夹绝对路径'; locationRoot.autocomplete = 'off'; locationRoot.spellcheck = false; locationRoot.setAttribute('aria-label', '当前项目文件夹路径（可直接粘贴）');
+    const locationPick = make('button', 'button subtle', '选择文件夹…'); locationPick.id = 'latex-location-pick'; locationPick.type = 'button'; locationPick.title = '打开系统文件夹对话框选择项目文件夹';
     const locationSave = make('button', 'button primary', '保存项目位置'); locationSave.id = 'latex-location-save'; locationSave.type = 'button';
-    const locationLine = make('div', 'latex-menu-row'); locationLine.append(locationRoot, locationPick, locationMain, locationMainPick, locationSave);
-    locationRow.append(locationLine, make('p', 'latex-menu-hint', '主文件需位于项目文件夹内，可填绝对路径或相对路径；修改登记不会移动或覆盖文件。'));
+    const locationLine = make('div', 'latex-menu-row latex-location-line'); locationLine.append(locationRoot, locationPick, locationSave);
+    const locationAdvanced = make('details', 'latex-location-advanced'); locationAdvanced.id = 'latex-location-advanced';
+    const locationAdvancedSummary = make('summary', '', '新文件夹里主文件不同？展开指定（平时不用改）');
+    locationAdvancedSummary.title = '默认沿用当前主文件的相对路径；只有搬目录后主文件换了位置或名字时才需要改';
+    const locationMain = make('input'); locationMain.id = 'latex-location-main'; locationMain.type = 'text'; locationMain.placeholder = '主文件路径（相对项目文件夹或绝对路径），例如 review/main.tex'; locationMain.autocomplete = 'off'; locationMain.spellcheck = false; locationMain.setAttribute('aria-label', '新位置的主文件路径');
+    const locationMainPick = make('button', 'button subtle', '选择 .tex…'); locationMainPick.id = 'latex-location-main-pick'; locationMainPick.type = 'button';
+    const locationMainLine = make('div', 'latex-menu-row latex-location-main-line'); locationMainLine.append(locationMain, locationMainPick);
+    locationAdvanced.append(locationAdvancedSummary, locationMainLine);
+    locationRow.append(locationLine, locationAdvanced, make('p', 'latex-menu-hint', '可直接复制粘贴文件夹路径（Windows「复制为路径」带的引号或 file:// 链接会自动去掉），也可点「选择文件夹…」；点「保存项目位置」后才生效，只改登记位置，不移动或覆盖文件。'));
     const readingRow = make('div', 'latex-menu-section');
     const readingLabel = make('label', 'latex-menu-label', '版本所属的阅读项目'); readingLabel.htmlFor = 'latex-reading-project';
     const readingSelect = make('select'); readingSelect.id = 'latex-reading-project'; readingSelect.setAttribute('aria-label', '版本所属的阅读项目');
@@ -451,7 +457,7 @@ window.PaperLatexWorkspace = (() => {
     const syncAttach = make('button', 'button subtle', '纳入同步'); syncAttach.id = 'latex-sync-attach'; syncAttach.type = 'button';
     const rootLine = make('div', 'latex-menu-row'); rootLine.append(rootPath, syncState, syncAttach);
     rootRow.append(rootLine, make('p', 'latex-menu-hint', '论文目录由插件维护；数据同步服务会把它作为一个独立源备份（只新增，不删改其他源）。'));
-    menu.append(appearanceRow, entryRow, locationRow, readingRow, createRow, registerRow, compareRow, settingRow, writingModelSettings, retrievalSettings, translateSettings, rootRow);
+    menu.append(locationRow, entryRow, readingRow, appearanceRow, createRow, registerRow, compareRow, settingRow, writingModelSettings, retrievalSettings, translateSettings, rootRow);
 
     // ---- body: source | divider | (pdf | dsh | versions) ----
     const content = make('div', 'latex-content');
@@ -1504,6 +1510,7 @@ window.PaperLatexWorkspace = (() => {
     function syncLocationFields() {
       locationRoot.value = project?.root || '';
       locationMain.value = project?.main_path || '';
+      locationRoot.title = locationRoot.value; locationMain.title = locationMain.value;
       locationRoot.disabled = locationMain.disabled = locationPick.disabled = locationMainPick.disabled = locationSave.disabled = !project || switching;
     }
 
@@ -3344,7 +3351,7 @@ window.PaperLatexWorkspace = (() => {
         const picked = await api('latex_ws_pick_folder', {});
         if (id !== project?.id || epoch !== generation || disposed) return;
         if (picked.cancelled) say('没有选择文件夹。');
-        else { locationRoot.value = picked.path; locationRoot.focus(); }
+        else { locationRoot.value = cleanPastedPath(picked.path); locationRoot.title = locationRoot.value; locationRoot.focus(); }
       } catch (error) { if (id === project?.id && epoch === generation) say(`无法打开文件夹选择对话框：${error.message}`, true); }
       finally { locationPick.disabled = !project; }
     });
@@ -3356,14 +3363,19 @@ window.PaperLatexWorkspace = (() => {
         const picked = await api('latex_ws_pick_tex', {});
         if (disposed || (boundProject && (id !== project?.id || epoch !== generation))) return;
         if (picked.cancelled) say('没有选择主文件。');
-        else { input.value = picked.path; input.focus(); }
+        else { input.value = cleanPastedPath(picked.path); input.title = input.value; input.focus(); }
       } catch (error) { if (!disposed && (!boundProject || id === project?.id && epoch === generation)) say(`无法打开主文件选择对话框：${error.message}`, true); }
       finally { button.disabled = boundProject && !project; }
     }
     locationMainPick.addEventListener('click', () => void pickMainFile(locationMain, locationMainPick, true));
     newMainPick.addEventListener('click', () => void pickMainFile(newMain, newMainPick));
+    locationRoot.addEventListener('input', () => { locationRoot.title = locationRoot.value; });
+    locationRoot.addEventListener('change', () => { locationRoot.value = cleanPastedPath(locationRoot.value); locationRoot.title = locationRoot.value; });
+    locationMain.addEventListener('input', () => { locationMain.title = locationMain.value; });
+    locationMain.addEventListener('change', () => { locationMain.value = cleanPastedPath(locationMain.value); locationMain.title = locationMain.value; });
     locationSave.addEventListener('click', async () => {
-      const root = locationRoot.value.trim(), main = locationMain.value.trim(), id = project?.id;
+      const root = cleanPastedPath(locationRoot.value), main = cleanPastedPath(locationMain.value) || cleanPastedPath(project?.main_path || ''), id = project?.id;
+      locationRoot.value = root; locationMain.value = main; locationRoot.title = root; locationMain.title = main;
       if (!id || switching || compiling || gitBusy) return;
       if (!root || !main) { say('请填写项目文件夹和主文件路径。', true); return; }
       if (ai.busy || ai.proposal) { say('DSH 写作正在运行或有待处理的修改提案；请先完成或放弃。', true); return; }
@@ -3872,5 +3884,19 @@ window.PaperLatexWorkspace = (() => {
     dispose() { unfloatCompileOptionsMenu();void rememberProject();clearTimeout(memoryTimer);disposed = true; view.removeEventListener('keydown', onWorkspaceShortcut); document.removeEventListener('keydown', onWorkspaceShortcut); if (termDialog.open) termDialog.close(); resetCitationDialog(); cancelAiRun({ quiet: true }); clearPublicRetrieval(); cancelTranslation(); reviewer?.dispose(); writingTools?.dispose(); formulas?.destroy(); sourceEditor?.destroy(); cancelReads(); clearRendered(); if (mediaUrl) URL.revokeObjectURL(mediaUrl); resizeObserver?.disconnect(); window.removeEventListener('resize', requestResize); window.removeEventListener('beforeunload', protectDraft);document.removeEventListener('visibilitychange',saveHiddenPosition);window.removeEventListener('pagehide',saveLeavingPosition); document.removeEventListener('selectionchange', pdfSelectionChanged); clearTimeout(timer); clearTimeout(compileTimer); clearTimeout(spellTimer); view.hidden = true; document.body.classList.remove('latex-focused'); },
     };
   }
-  return { create, extractBoldHeadingLines };
+
+  function cleanPastedPath(value) {
+    let text = String(value ?? '').trim()
+    while (text.length >= 2 && ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))) text = text.slice(1, -1).trim()
+    if (/^file:\/\//i.test(text)) {
+      let rest = text.replace(/^file:\/\//i, '')
+      try { rest = decodeURIComponent(rest) } catch { /* keep undecoded path */ }
+      if (/^\/[A-Za-z]:/.test(rest)) rest = rest.slice(1)
+      else if (!rest.startsWith('/')) rest = '//' + rest
+      text = rest
+    }
+    return text
+  }
+
+  return { create, extractBoldHeadingLines, cleanPastedPath };
 })();

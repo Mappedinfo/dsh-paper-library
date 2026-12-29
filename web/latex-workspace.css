@@ -174,7 +174,7 @@ body > #latex-view { height: 100dvh; }
 .latex-menu {
   position: absolute; top: 100%; right: 8px; z-index: 8;
   display: flex; flex-direction: column; gap: 10px;
-  min-width: min(420px, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: 70vh; overflow: auto;
+  min-width: min(560px, calc(100vw - 24px)); width: max-content; max-width: min(860px, calc(100vw - 24px)); max-height: 72vh; overflow: auto;
   padding: 12px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--paper); color: var(--ink); box-shadow: var(--shadow);
 }
@@ -752,3 +752,14 @@ body > #latex-view { height: 100dvh; }
 .latex-toolbar .latex-project-favorite{font-size:20px;width:30px;min-width:30px;padding:0;line-height:1}
 .latex-project-favorite[aria-pressed=true]{color:var(--latex-active-marker);background:var(--latex-active-bg)}
 #latex-project-memory-retry{font-size:11px}
+
+.latex-location-line #latex-location-root { flex: 1 1 280px; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.latex-location-line .button { flex: 0 0 auto; white-space: nowrap; }
+.latex-location-advanced { border-top: 1px dashed var(--line); padding-top: 4px; margin-top: 2px; }
+.latex-location-advanced > summary { cursor: pointer; font-size: 11px; color: var(--muted); list-style-position: outside; margin-left: 2px; user-select: none; }
+.latex-location-advanced[open] > summary { color: var(--ink); margin-bottom: 4px; }
+.latex-location-main-line { margin-top: 2px; }
+.latex-location-main-line #latex-location-main { flex: 1 1 240px; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.latex-location-main-line .button { flex: 0 0 auto; white-space: nowrap; }
+.latex-menu .latex-menu-section { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--ink) 2%, var(--paper)); }
+.latex-menu .latex-menu-label { color: var(--ink); font-weight: 600; font-size: 12px; letter-spacing: 0; }

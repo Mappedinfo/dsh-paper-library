@@ -2213,3 +2213,22 @@ test('standard section headings keep normal outline without bold fallback', asyn
   assert.equal(outline.querySelector('.latex-outline-fallback-note'), null);
   f.ui.dispose();
 });
+
+test("LaTeX menu orders folder location before main file and cleans pasted paths", async () => {
+  const f = await fixture();
+  const menu = f.ids.get("latex-menu");
+  const order = menu.children.map(c => c.id);
+  const iLoc = order.indexOf("latex-location-row"), iEntry = order.indexOf("latex-entry-row"), iAppear = order.indexOf("latex-appearance");
+  assert.ok(iLoc > 0 && iLoc < iEntry && iEntry < iAppear, JSON.stringify(order.slice(0, 6)));
+  const line = f.ids.get("latex-location-root").parentElement;
+  assert.deepEqual(line.children.map(c => c.id), ["latex-location-root", "latex-location-pick", "latex-location-save"]);
+  const clean = f.window.PaperLatexWorkspace.cleanPastedPath;
+  assert.equal(clean('"E:\papers\my paper"'), 'E:\papers\my paper');
+  assert.equal(clean("file:///C:/Users/me/paper%20folder"), "C:/Users/me/paper folder");
+  assert.equal(clean("file:///Users/admin/tex"), "/Users/admin/tex");
+  const rootInput = f.ids.get("latex-location-root");
+  rootInput.value = '"E:\new-papers\review"';
+  await rootInput.dispatch("change");
+  assert.equal(rootInput.value, "E:\new-papers\review");
+  f.ui.dispose();
+});
