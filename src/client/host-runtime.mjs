@@ -39,8 +39,19 @@ export function registerShortcutsSafely(shortcuts, commands) {
 export function parseQuickQuery(query) {
   const raw = String(query || '')
   if (raw.startsWith('>')) return { mode: 'commands', query: raw.slice(1).replace(/^\s+/, '').slice(0, 300) }
+  if (raw.startsWith('@')) return { mode: 'symbols', query: raw.slice(1).replace(/^\s+/, '').slice(0, 300) }
+  if (raw.startsWith(':')) return { mode: 'jump', query: raw.slice(1).replace(/^\s+/, '').slice(0, 200) }
+  if (raw.startsWith('?')) return { mode: 'help', query: raw.slice(1).replace(/^\s+/, '').slice(0, 100) }
   return { mode: 'mixed', query: raw.replace(/^\s+/, '').slice(0, 500) }
 }
+
+export const QUICK_HELP_ITEMS = [
+  { type: 'prefix', prefix: '>', id: 'help->', label: '> 命令', detail: '只搜索工作台命令（打开 LaTeX、画板、文献库等），右侧显示快捷键' },
+  { type: 'prefix', prefix: '@', id: 'help-@', label: '@ 当前文档大纲 / 符号', detail: '当前 LaTeX 章节（含加粗标题辅助导航）或 PDF 大纲，回车跳转' },
+  { type: 'prefix', prefix: ':', id: 'help-:', label: ': 跳页码或源码行号', detail: '在阅读器跳 PDF 页码（如 :42），在 LaTeX 跳源码行（如 :38 或 main.tex:38）' },
+  { type: 'info', id: 'help-mixed', label: '直接输入题名：搜索文献库论文与命令', detail: 'Enter 在右侧打开论文；Shift 浏览器右键可在列表内保留原生浏览器菜单' },
+  { type: 'info', id: 'help-shortcuts', label: '全部快捷键查阅：按 Ctrl+/（macOS ⌘/）打开 DSH 原生快捷键参考', detail: '所有快捷键已注册到宿主，可在 DSH 设置中改绑' },
+]
 
 export function textMatchScore(candidateText, needle) {
   const text = String(candidateText || '').toLocaleLowerCase(), query = String(needle || '').trim().toLocaleLowerCase()
@@ -74,7 +85,7 @@ export function buildQuickCommands({ openTabKind, quickOpen }) {
 }
 
 /** Pure state machine behind the shell.overlay quick picker. */
-export function createQuickOpenController({ paperReferences, commands, openPaper, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = id => clearTimeout(id) }) {
+export function createQuickOpenController({ paperReferences, commands, openPaper, bridge = null, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = id => clearTimeout(id) }) {
   const listeners = new Set()
   let state = { open: false, query: '', items: [], activeIndex: 0, loading: false, error: '' }
   let timer = null, inflight = null, ticket = 0
@@ -87,11 +98,45 @@ export function createQuickOpenController({ paperReferences, commands, openPaper
       .filter(row => row.score > 0).sort((a, b) => b.score - a.score)
       .map(({ command }) => ({ type: 'command', id: command.id, label: command.label, detail: command.description, hint: command.hint, command }))
   }
+  function helpItems(query) {
+    return QUICK_HELP_ITEMS.filter(item => !query || `${item.label} ${item.detail}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+  }
   async function refresh() {
     const parsed = parseQuickQuery(state.query), current = ++ticket
     inflight?.abort()
     inflight = null
     if (parsed.mode === 'commands') { publish({ items: commandItems(parsed.query), loading: false, error: '' }); return }
+    if (parsed.mode === 'help') { publish({ items: helpItems(parsed.query), loading: false, error: '' }); return }
+    if (parsed.mode === 'symbols') {
+      publish({ items: [], loading: true, error: '' })
+      try {
+        const symbols = bridge?.listSymbols ? await bridge.listSymbols(parsed.query) : []
+        if (current !== ticket) return
+        publish({
+          items: symbols.map(s => ({ type: 'symbol', id: String(s.id), symbolId: String(s.id), label: s.label, detail: s.detail || s.kind || '', hint: s.kind || '符号' })),
+          loading: false, error: symbols.length ? '' : (bridge?.listSymbols ? '当前工作台没有匹配的大纲项' : '快速选择器桥接未就绪'), activeIndex: 0,
+        })
+      } catch (error) {
+        if (current !== ticket) return
+        publish({ items: [], loading: false, error: error instanceof Error ? error.message : String(error) })
+      }
+      return
+    }
+    if (parsed.mode === 'jump') {
+      publish({ loading: true, error: '' })
+      const kind = bridge?.getContextKind ? await bridge.getContextKind() : 'library'
+      if (current !== ticket) return
+      const raw = parsed.query.trim(), numeric = /^\d+$/.test(raw) || /^.+?:\d+$/.test(raw)
+      const label = kind === 'latex' ? `跳到源码第 ${raw || '?'} 行` : `跳到 PDF 第 ${raw || '?'} 页`
+      publish({
+        loading: false, error: '',
+        items: numeric
+          ? [{ type: 'jump', id: 'jump-main', label, query: raw, detail: kind === 'latex' ? '在 LaTeX 编辑器中定位并选中该行' : '在 PDF 阅读器中跳到该页', hint: 'Enter' }]
+          : [{ type: 'info', id: 'jump-hint', label: '输入页码或行号后按 Enter', detail: kind === 'latex' ? '示例 :38 或 :main.tex:38' : '示例 :42（需先打开 PDF 阅读页或 LaTeX 源码）', hint: '' }],
+        activeIndex: 0,
+      })
+      return
+    }
     publish({ items: commandItems(parsed.query).slice(0, 4), loading: true, error: '' })
     const controller = new AbortController()
     inflight = controller
@@ -136,9 +181,20 @@ export function createQuickOpenController({ paperReferences, commands, openPaper
     async activate(index = state.activeIndex) {
       const item = state.items[index]
       if (!item) return false
+      if (item.type === 'prefix') { this.setQuery(item.prefix); return true }
+      if (item.type === 'info') return false
+      if (item.type === 'jump') {
+        if (!bridge?.jumpLocation) { publish({ error: '桥接未就绪' }); return false }
+        try {
+          const res = await bridge.jumpLocation(item.query)
+          if (res && res.ok === false) { publish({ error: res.message || '跳转失败' }); return false }
+          close(); return true
+        } catch (error) { publish({ error: error instanceof Error ? error.message : String(error) }); return false }
+      }
       close()
       try {
         if (item.type === 'command') item.command.run()
+        else if (item.type === 'symbol') { if (bridge?.jumpSymbol) void bridge.jumpSymbol(item).catch(() => {}) }
         else openPaper(item.paperId, item.label)
       } catch { /* Handled inside shortcut/open wrappers. */ }
       return true

@@ -53,3 +53,27 @@
 
 - 新增检查器 DOM/状态单测与 `@container` 断点类名单测；扩展 `.local/ui-audit/verify-ui.mjs`（或新增合成库 Playwright 脚本）在 380px、640px、960px、1280px 四档宽度断言无横向溢出、检查器分区可达、`A/Y/I` 行内展开可用、`Move To`/`Copy To` 等价右键存在。
 - 定向 `tests-js`（workbench、ui-settings、organization、metadata、annotation-*、reading-panels）全绿。
+
+## 5. 实施收尾记录（2026-12-29 已完成并提交）
+
+### 实际改动文件
+
+- `web/workbench.js` / `web/workbench.css`：非模态统一检查器、命名列预设 + 单个列管理面板、行内 `A/Y/I(N)` 展开、右键项目菜单、容器自适应断点补充（复用 `.library-pane` 的 `@container library-rail`）。
+- `src/client/host-bridge.mjs`（新增）、`web/host-bridge.js`（新增）、`src/client/host-runtime.mjs`、`src/client/host-features.mjs`、`src/client/index.mjs`：iframe↔父页受限桥（校验 origin、`src` 含 `/api/paper-library/`、RPC method 白名单 `context.info`/`outline.list`/`outline.jump`/`jump`、响应绑定请求源 window、超时与 signal 取消）；iframe 行右键捕获阶段桥接父页原生 `contextMenus`（坐标换算 `iframe.getBoundingClientRect()`，Shift 放行浏览器菜单）；Undo Toast 父子双向回传；QuickOpen `@`/`:`/`?` 前缀。
+- `src/http.mjs`：静态白名单补 `script-loader.js`、`host-bridge.js`、`reader-modes.js`、`latex-log-parser.js`（经 3080 重启后实测 HTTP 200）。
+- 测试：`tests-js/b2-inspector.test.mjs`、`tests-js/task-center-bridge.test.mjs`、`tests-js/pdf-handoff.test.mjs` 新增，另更新 `tests-js/script-loader.test.mjs` 等相关测试。
+
+### 实现要点与和原计划的取舍差异
+
+- **检查器不新建独立文件**：直接重构 `#metadata-form` 内部结构，使全部原 `edit-*` 控件 id、`metadata-draft` 自动草稿与未保存离开确认逻辑零迁移保留；所有原字段（作者、年份、citekey、tags、journal、卷期页、出版方、DOI、URL、日期、单位、`ranking-rows`、类型等）均在「题录」等四分区原 id 可达。
+- **CSL 实时引用预览**：通过 `api('cite', { ids, format, prepare_metadata:false })` 拉取真实 CSL 服务格式化（不手写字符串，遵守契约），支持 APA 7 与 BibLaTeX 切换、复制与导出 BibTeX；防抖 + 缓存 + ticket 丢弃迟到响应。
+- **弹窗策略**：按批次 1 确定的约束，客户端不静态引入 `@deepseek-ai/dsh-client-ui-primitives`（仓库 `node_modules` 未安装该包，静态 import 会让直接 import `index.mjs` 的 Node 测试报 `ERR_MODULE_NOT_FOUND`；`scripts/build.mjs` external 仅保留 `react` 与 `react-dom`）。因此弹窗使用原生 `role="dialog"` + `data-shortcut-modal`（宿主能识别为模态作用域、避免快捷键劫持）；`rankDialog` 与 `doiDialog` 改为检查器内 `.show()` 非模态展开卡而非 `showModal()`。
+- **容器查询避免破坏 `position:fixed`**：不给顶层容器新增 `container-type`（避免创建固定定位包含块改变菜单定位），而是复用并扩展 `.library-pane` 已有的 `@container library-rail`。
+- **QuickOpen `@` 大纲真实选择器**：LaTeX 取 `#latex-outline button`（含加粗标题辅助导航按钮）；PDF 取 `#paper-outline .outline-tree button:not(.outline-disclosure)`（排除模式按钮与折叠三角）。桥接桥 iframe 按 `lastActiveWin`（最近 `pointerdown`/`focusin` 活动且矩形可见的插件 iframe）优先路由，避免串到后台隐藏的 keepMounted iframe。
+- **同时补齐 `sidebar.right.tab.document.actions` 与 `.unpreviewable`**：见 `src/client/pdf-handoff.mjs`（独立会话提前完成，显式点击才导入并打开论文资源 tab）。
+
+### 验证证据
+
+- `tests-js/b2-inspector.test.mjs` 等检查器相关单测通过；合并后与本批全部相关单测合计 279 项中 278 通过、0 失败、1 跳过。
+- 自建合成库 Chromium 在 380 / 640 / 960 / 1280px 四档宽度 38/38 断言通过（子代理阶段）+ 合并后 `.local/ui-audit/verify-ui.mjs` **81/81 通过**。
+- 3080 实机（重启宿主加载新 `staticFiles` 后）：iframe 行右键弹出宿主原生菜单（含「在右侧栏打开这篇论文」）且 Esc 正常关闭；检查器 4 分区 `inspector-section-bib/org/files/rel`、常驻头部、`#edit-title` 在 `#metadata-form` 内均确认存在；QuickOpen `?` 帮助项显示正常；LaTeX `@` 列出 8 条真实章节/加粗辅助标题，PDF `@` 列出 43 条 PDF 书签大纲。

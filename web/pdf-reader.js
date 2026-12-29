@@ -478,7 +478,7 @@
   function internalLinkAt(links, x, y) {
     return (links || []).find(({ rect }) => x >= rect[0] && x <= rect[2] && y >= rect[1] && y <= rect[3]) || null;
   }
-  function create({ root, api, getPaper, onActivePage = () => {}, onZoomChange = () => {}, onSelection = () => {}, onStatus: reportStatus = () => {}, onPageNote = () => {}, onRectangle = () => {}, onAnnotationActivate = () => {}, onInkChange = () => {}, onInputChange = () => {}, onFocusChange = () => {}, onInkTrace = () => {} }) {
+  function create({ root, api, getPaper, onActivePage = () => {}, onZoomChange = () => {}, onSelection = () => {}, onStatus: reportStatus = () => {}, onPageNote = () => {}, onRectangle = () => {}, onAnnotationActivate = () => {}, onInkChange = () => {}, onInputChange = () => {}, onFocusChange = () => {}, onInkTrace = () => {}, isLensActive }) {
     if (!root) throw new Error('PDF reader requires a scroll viewport');
     let paperId = null, pages = [], metrics = [], slots = [], active = 1, selection = null, tool = 'select', color = '#ffdb66', generation = 0, jumpTarget = null, frame = null, selectionTimer = null, resizeTimer = null, flashTimer = null, disposed = false, layoutPromise = null, layoutWidth = 0, lastSelection = '', pendingRange = null, transport = Promise.resolve(), zoom = 1, layout = 'single', initialPage = null;
     const renderedScales = new Map(), rasterCaps = new Map(), pageAnnotations = new Map(), pageLinks = new Map();
@@ -786,6 +786,7 @@
       if (Math.abs(x1 - x0) < 2 || Math.abs(y1 - y0) < 2 || Math.abs(x1 - x0) / g.geometry.width * box.width < 4 || Math.abs(y1 - y0) / g.geometry.height * box.height < 4) { g.preview.remove(); return; }
       // 松手后保留透明边框，直到宿主完成保存与页刷新，避免写入期间看似消失。
       // 失败由宿主批注栏保留草稿供重试；阅读器不自行重发写入。
+      if (lensActive()) { g.preview.remove(); onStatus('镜头模式下不写入批注，请划选文字交给镜头面板。'); return; }
       try {
         const completion = onRectangle({ id: paperId, page: g.page, text: '', rects: [[Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)]] }, { intent: 'square', color: g.color, width: g.width });
         if (completion && typeof completion.then === 'function') void Promise.resolve(completion).catch(error => onStatus(`矩形框未保存：${error.message}`, true)).finally(() => g.preview.remove());
@@ -873,6 +874,66 @@
     function request(action, args, valid) { const task = transport.catch(() => {}).then(() => valid() ? api(action, args) : null); transport = task.catch(() => {}); return task; }
     // 显示尺寸跟随阅读区；像素／内存上限由 scaleFor 单独约束。
     const fitWidth = () => Math.max(1, ((root.clientWidth || 664) - PADDING * 2 - (layout === 'spread' ? GAP : 0)) / (layout === 'spread' ? 2 : 1));
+    let lensLocal = null, smartFit = false, smartMargins = null, smartMarginTried = false;
+    const fallbackMargins = () => window.PaperReaderModes?.fallbackSmartMargins?.() || { left: 0.0652, right: 0.0652, scale: 1.15, fallback: true };
+    const smartFactor = () => smartFit ? (smartMargins?.scale || 1.15) : 1;
+    const layoutTargetWidth = () => Math.max(1, fitWidth() * zoom * smartFactor());
+    function lensActive() {
+      if (lensLocal !== null) return lensLocal;
+      try { return Boolean(isLensActive?.()); } catch { return false; }
+    }
+    function setLensActive(value) {
+      lensLocal = value === null || value === undefined ? null : Boolean(value);
+      root.classList.toggle('pdr-lens-mode', lensActive());
+      if (lensActive() && tool !== 'select') setTool('select');
+      return lensActive();
+    }
+    function positionSmartFit() {
+      if (!smartFit || !pages.length) return;
+      const slot = slots[active - 1]?.outer || slots[0]?.outer;
+      if (!slot) return;
+      const ratio = smartMargins || fallbackMargins();
+      const centerInPage = (0.5 + (ratio.left - ratio.right) / 2) * layoutWidth;
+      const slotRect = slot.getBoundingClientRect?.(), rootRect = root.getBoundingClientRect?.();
+      const slotLeftInContent = slotRect && rootRect && slotRect.width ? slotRect.left - rootRect.left + root.scrollLeft : (active - 1) * (layoutWidth + GAP);
+      root.scrollLeft = Math.max(0, Math.round(slotLeftInContent + centerInPage - (root.clientWidth || 664) / 2));
+    }
+    function tryEstimateSmartMargins() {
+      if (!smartFit || smartMarginTried || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+      smartMarginTried = true;
+      for (const slot of slots) {
+        const img = slot.sheet?.querySelector?.('.pdr-page-image');
+        if (!img || !img.naturalWidth || !img.naturalHeight) continue;
+        try {
+          const sw = 120, sh = Math.max(8, Math.min(240, Math.round(sw * img.naturalHeight / img.naturalWidth)));
+          const canvas = document.createElement('canvas'); canvas.width = sw; canvas.height = sh;
+          const ctx = canvas.getContext('2d'); if (!ctx) break;
+          ctx.drawImage(img, 0, 0, sw, sh);
+          const pixels = ctx.getImageData(0, 0, sw, sh).data;
+          const estimate = window.PaperReaderModes?.estimateInkMargins?.(pixels, sw, sh);
+          smartMargins = estimate || fallbackMargins();
+          smartMargins.estimated = Boolean(estimate);
+          if (smartFit) { resize(); positionSmartFit(); }
+          return;
+        } catch { smartMargins = fallbackMargins(); return; }
+      }
+    }
+    function setSmartFit(value) {
+      const next = Boolean(value);
+      if (next === smartFit) return smartFit;
+      smartFit = next;
+      root.classList.toggle('pdr-smart-fit', smartFit);
+      root.setAttribute('data-smart-fit', String(smartFit));
+      smartMarginTried = false;
+      if (!smartFit) { smartMargins = null; resize(); root.scrollLeft = 0; }
+      else {
+        if (!smartMargins) smartMargins = fallbackMargins();
+        tryEstimateSmartMargins();
+        resize(); positionSmartFit();
+      }
+      onZoomChange(zoom);
+      return smartFit;
+    }
     const residentLimit = () => layout === 'spread' ? MAX_SPREAD_RESIDENT : MAX_RESIDENT;
     const wantedPages = priority => visibleWindow(metrics, root.scrollTop, root.clientHeight, priority, layout);
     function scaleFor(page) { const geometry = pages[page - 1]; return Math.min(rasterCaps.get(page) || 8, 8, Math.sqrt(16000000 / (geometry.width * geometry.height)), 8192 / geometry.width, 8192 / geometry.height, Math.max(.2, layoutWidth / geometry.width * Math.min(3, window.devicePixelRatio || 1))); }
@@ -1069,6 +1130,7 @@
         const rasterIds = (result.annotations || []).map(annotation => annotation?.id).filter(value => typeof value === 'string'), retired = overlays.forPage(id, page).filter(batch => rasterIds.includes(batch.annotation_id));
         overlays.confirm(id, page, rasterIds); paintOverlays(page); paintFocus(); paintSelectionDraft(page);
         if (rangeEdit?.page === page) paintRangeEdit();
+        if (smartFit && !smartMarginTried) tryEstimateSmartMargins();
         traceInk('page_install', { paperId: id, page, count: rasterIds.length });
         for (const batch of retired) traceInk('overlay_retire', { paperId: id, page, annotationId: batch.annotation_id, reason: 'raster_confirmed' });
         renderedScales.set(page, Number.isFinite(result.scale) && result.scale > 0 ? result.scale : job.requestedScale);
@@ -1087,7 +1149,8 @@
     });
     function updateWindow(priority) {
       if (!pages.length || disposed || root.clientHeight <= 0) return;
-      const row = pageAt(metrics, root.scrollTop + root.clientHeight * .35);
+      const pinned = Number(priority || jumpTarget);
+      const row = pinned >= 1 && pinned <= metrics.length ? Math.trunc(pinned) : pageAt(metrics, root.scrollTop + root.clientHeight * .35);
       const next = layout === 'spread' && metrics[active - 1]?.rowStart === row ? active : row;
       if (next !== active) { active = next; announce(); }
       const gesture = inkGesture || markupGesture || rectangleGesture || nativeGesture || rangeDrag;
@@ -1099,8 +1162,8 @@
     function scroll() { if (frame !== null) return; frame = window.requestAnimationFrame(() => { frame = null; updateWindow(); }); }
     function resize(anchor) {
       if (!pages.length || root.clientWidth <= 0 || disposed) return;
-      const width = Math.max(1, fitWidth() * zoom);
-      if (Math.abs(width - layoutWidth) < 1) { updateWindow(); return; }
+      const width = layoutTargetWidth();
+      if (Math.abs(width - layoutWidth) < 1) { updateWindow(); if (smartFit) positionSmartFit(); return; }
       if (rectangleGesture) endRectangle(true);
       const oldPage = anchor?.page || pageAt(metrics, root.scrollTop), previous = metrics[oldPage - 1], fraction = anchor?.fraction ?? (previous ? (root.scrollTop - previous.top) / previous.height : 0);
       sizeSlots(width);
@@ -1111,6 +1174,7 @@
         paintBionicLayer(sheet, pages[page - 1]);
       }
       if (previous) root.scrollTop = metrics[oldPage - 1].top + fraction * metrics[oldPage - 1].height;
+      if (smartFit) positionSmartFit();
       updateWindow();
       // Keep fit-width text sharp after expanding the pane, and release an
       // unnecessarily large raster after shrinking. Coalesce sidebar dragging.
@@ -1142,11 +1206,12 @@
       const loading = dom('div', 'pdr-placeholder pdr-initial-loading'); loading.setAttribute('role', 'status'); loading.append(dom('span', 'pdr-spinner'), dom('span', '', '正在准备连续阅读…')); strip.append(loading);
       layoutPromise = (async () => {
         try {
-          const first = await request('page', { id, page: Math.max(1, Math.trunc(Number(page)) || 1), include_layout: true, render_width: Math.max(1, fitWidth() * zoom * Math.min(3, window.devicePixelRatio || 1)) }, () => current(id, ticket)); if (!current(id, ticket)) return false;
+          smartMargins = null; smartMarginTried = false;
+        const first = await request('page', { id, page: Math.max(1, Math.trunc(Number(page)) || 1), include_layout: true, render_width: Math.max(1, layoutTargetWidth() * Math.min(3, window.devicePixelRatio || 1)) }, () => current(id, ticket)); if (!current(id, ticket)) return false;
           pages = validateLayout(first?.layout); initialPage = first;
           slots = pages.map(geometry => { const outer = dom('section', 'pdr-page-slot'); outer.dataset.pdfPage = String(geometry.page); outer.setAttribute('aria-label', `PDF 第 ${geometry.page} 页`); const caption = dom('div', 'pdr-page-caption', `${geometry.page} / ${pages.length}`), sheet = dom('div', 'pdr-sheet'); sheet.dataset.pdfPage = String(geometry.page); outer.append(caption, sheet); return { outer, sheet }; });
           arrangeSlots(); paintInkContext(); for (const geometry of pages) placeholder(geometry.page);
-          sizeSlots(Math.max(1, fitWidth() * zoom));
+          sizeSlots(layoutTargetWidth());
           active = Math.max(1, Math.min(pages.length, Math.trunc(Number(page)) || 1)); root.setAttribute('aria-busy', 'false'); announce(false); return true;
         } catch (error) {
           if (current(id, ticket)) {
@@ -1176,7 +1241,7 @@
       }
       announce(); queue.want(wantedPages(page));
       try { return await queue.ready(page); }
-      finally { if (current(id, ticket) && jumpTarget === page) { jumpTarget = null; updateWindow(); } }
+      finally { if (current(id, ticket) && jumpTarget === page) { jumpTarget = null; updateWindow(page); } }
     }
     function pageVisible(page) { const metric = metrics[page - 1]; return !!metric && metric.top + metric.height > root.scrollTop && metric.top < root.scrollTop + root.clientHeight; }
     function scheduleRefresh(delay = 240) { if (!dirtyPages.size || refreshTimer !== null || disposed) return; refreshTimer = window.setTimeout(() => { refreshTimer = null; flushRefresh(); }, delay); }
@@ -1406,7 +1471,16 @@
       pendingRange = null;
       window.getSelection()?.removeAllRanges();
       paintSelectionDraft();
-      onSelection(selection, { intent: tool, color });
+      const inLens = typeof lensActive === 'function' && lensActive();
+      onSelection(selection, { intent: inLens ? 'select' : tool, color, lens: inLens });
+      if (typeof emitLensSelection === 'function') emitLensSelection(selection);
+    }
+    function emitLensSelection(value) {
+      try {
+        if (typeof lensActive !== 'function' || !lensActive() || !value?.text) return;
+        const EventCtor = window.CustomEvent || (typeof CustomEvent === 'function' ? CustomEvent : null);
+        if (EventCtor && typeof window.dispatchEvent === 'function') window.dispatchEvent(new EventCtor('paper-reader:lens-select', { detail: { selection: value } }));
+      } catch { /* Lens notification never disturbs selection state. */ }
     }
     function editSelectionReview({ remove, restore }) {
       if (!reviewParts.length) return;
@@ -1481,7 +1555,9 @@
         lastSelection = digest;
         selection = { id: paperId, ...result };
         paintSelectionDraft();
-        onSelection(selection, { intent: tool, color });
+        const inLens = typeof lensActive === 'function' && lensActive();
+        onSelection(selection, { intent: inLens ? 'select' : tool, color, lens: inLens });
+        if (typeof emitLensSelection === 'function') emitLensSelection(selection);
       } catch (error) {
         if (reviewParts.length) {
           pendingRange = null;
@@ -1645,7 +1721,7 @@
       if (MARKUP_TOOLS.has(tool)) return;
       if (inkGesture?.pointerId === event.pointerId) { event.preventDefault(); appendInk(event); endInk(); return; }
       if (tool === 'ink') return;
-      if (tool === 'note') {
+      if (tool === 'note' && !lensActive()) {
         const sheet = event.target.closest?.('.pdr-sheet'); if (!sheet || !root.contains(sheet) || sheet.dataset.loaded !== 'true') return;
         const page = Number(sheet.dataset.pdfPage), geometry = pages[page - 1], box = sheet.getBoundingClientRect();
         if (!box.width || !box.height) return;
@@ -1793,7 +1869,7 @@
     root.addEventListener('gesturestart', gestureStart, { passive: false }); root.addEventListener('gesturechange', gestureChange, { passive: false }); root.addEventListener('gestureend', gestureEnd, { passive: false });
     document.addEventListener('selectionchange', selectionChanged); document.addEventListener('pointerup', nativePointerEnded); document.addEventListener('pointercancel', nativePointerEnded);
     function dispose() { clear(); disposed = true; ink.clear(); overlays.clear(); queue.dispose(); resizeObserver.disconnect(); root.removeEventListener('pointerdown', pointerDown); root.removeEventListener('pointermove', pointerMove); root.removeEventListener('pointercancel', pointerCancel); root.removeEventListener('lostpointercapture', pointerCancel); root.removeEventListener('pointerleave', pointerLeave); root.removeEventListener('scroll', scroll); root.removeEventListener('pointerup', pointerUp); root.removeEventListener('keyup', captureSelection); root.removeEventListener('click', click); root.removeEventListener('wheel', wheel); root.removeEventListener('gesturestart', gestureStart); root.removeEventListener('gesturechange', gestureChange); root.removeEventListener('gestureend', gestureEnd); root.removeEventListener('keydown', userNavigate); document.removeEventListener('selectionchange', selectionChanged); document.removeEventListener('pointerup', nativePointerEnded); document.removeEventListener('pointercancel', nativePointerEnded); }
-    return { open, goTo, advance, refresh, clear, dispose, setTool, setZoom, fitToWidth, fitPage, getZoom: () => zoom, setLayout, getLayout: () => layout, setReadingAppearance, getReadingAppearance: () => ({ ...readingAppearance }), resize, revealAnnotation, revealRegion, startRangeEdit, endRangeEdit, lockRangeEdit, editSelectionReview, clearSelectionDraft, returnToReadingPosition, getReadingReturnPosition: () => returnPosition ? { ...returnPosition } : null, setInkOverlays, getInkOverlays: () => overlays.snapshot(), getInkDraft: () => ink.snapshot(), undoInk, clearInk, restoreInkDraft, setInkContext, getInkContext: () => ink.getContext(), setInkEnabled, setPenOnly, getInputInfo: () => input.info(), isInking: () => ink.isDrawing(), getSnapshot: () => ({ paperId, page: active, pageCount: pages.length, zoom, layout, selection: selection ? { ...selection, rects: selection.rects.map(rect => [...rect]) } : null, residentPages: queue.snapshot().residents, inFlightPage: queue.snapshot().inFlight?.page || null }) };
+    return { open, goTo, advance, refresh, clear, dispose, setTool, setLensActive, lensActive, setSmartFit, smartFit: () => smartFit, setZoom, fitToWidth, fitPage, getZoom: () => zoom, setLayout, getLayout: () => layout, setReadingAppearance, getReadingAppearance: () => ({ ...readingAppearance }), resize, revealAnnotation, revealRegion, startRangeEdit, endRangeEdit, lockRangeEdit, editSelectionReview, clearSelectionDraft, returnToReadingPosition, getReadingReturnPosition: () => returnPosition ? { ...returnPosition } : null, setInkOverlays, getInkOverlays: () => overlays.snapshot(), getInkDraft: () => ink.snapshot(), undoInk, clearInk, restoreInkDraft, setInkContext, getInkContext: () => ink.getContext(), setInkEnabled, setPenOnly, getInputInfo: () => input.info(), isInking: () => ink.isDrawing(), getSnapshot: () => ({ paperId, page: active, pageCount: pages.length, zoom, layout, selection: selection ? { ...selection, rects: selection.rects.map(rect => [...rect]) } : null, residentPages: queue.snapshot().residents, inFlightPage: queue.snapshot().inFlight?.page || null }) };
   }
   window.PaperPDFReader = Object.freeze({ create, createPageWindow, validateLayout, pageMetrics, pageAt, visibleWindow, mergeSelection, clipWords, joinSelection, marginLines, skippableMargins, combineSelectionParts, annotationEndpoints, hexTint, annotationTint, inkPoint, createInkBuffer, createInputPolicy, createInkTrace, createInkOverlays, regionRects, minimumScroll, nearestTextPosition, normalizeInternalLinks, internalLinkAt, bionicPrefix });
 })();

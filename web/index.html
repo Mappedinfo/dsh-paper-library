@@ -29,6 +29,7 @@
   <link rel="stylesheet" href="./latex-workspace.css">
   <link rel="stylesheet" href="./floating-windows.css">
   <link rel="stylesheet" href="./theme.css">
+  <template id="paper-script-manifest">
   <script src="./floating-windows.js" defer></script>
   <script src="./board-flow.js" defer></script>
   <script src="./board-source.js" defer></script>
@@ -45,13 +46,14 @@
   <script src="./board.js" defer></script>
   <script src="./settings-models.js" defer></script>
   <script src="./settings.js" defer></script>
-  <script src="./latex-editor.js" defer></script>
-  <script src="./latex-review.js" defer></script>
-  <script src="./latex-versions.js" defer></script>
-  <script src="./latex-writing-tools.js" defer></script>
-  <script src="./latex-formulas.js" defer></script>
-  <script src="./latex-search.js" defer></script>
-  <script src="./latex-workspace.js" defer></script>
+  <script src="./latex-editor.js" defer data-views="library latex"></script>
+  <script src="./latex-review.js" defer data-views="library latex"></script>
+  <script src="./latex-versions.js" defer data-views="library latex"></script>
+  <script src="./latex-writing-tools.js" defer data-views="library latex"></script>
+  <script src="./latex-formulas.js" defer data-views="library latex"></script>
+  <script src="./latex-search.js" defer data-views="library latex"></script>
+  <script src="./latex-log-parser.js" defer data-views="library latex"></script>
+  <script src="./latex-workspace.js" defer data-views="library latex"></script>
   <script src="./challenge-mining.js" defer></script>
   <script src="./annotation-threads.js" defer></script>
   <script src="./paper-analysis.js" defer></script>
@@ -60,6 +62,7 @@
   <script src="./return-to-dsh.js" defer></script>
   <script src="./local-state.js" defer></script>
   <script src="./paper-markdown.js" defer></script>
+  <script src="./reader-modes.js" defer></script>
   <script src="./paper-chat.js" defer></script>
   <script src="./annotation-editor.js" defer></script>
   <script src="./annotation-tags.js" defer></script>
@@ -89,7 +92,9 @@
   <script src="./field-radar-relations.js" defer></script>
   <script src="./field-radar.js" defer></script>
   <script src="./encyclopedia.js" defer></script>
-  <script src="./app.js" defer></script>
+  <script src="./app.js" defer></script><script src="./host-bridge.js" defer></script>
+  </template>
+  <script src="./script-loader.js" defer></script>
 </head>
 <body>
   <header class="topbar">

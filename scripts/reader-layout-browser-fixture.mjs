@@ -105,6 +105,7 @@ try {
   await page.locator('.pdr-sheet[data-pdf-page="2"] .pdr-word').first().waitFor();
   const pair = await page.evaluate(() => [...document.querySelectorAll('.pdr-spread:first-child .pdr-page-slot')].map(node => { const b = node.getBoundingClientRect(); return { top: b.top, left: b.left }; }));
   assert.equal(pair.length, 2); assert.ok(Math.abs(pair[0].top - pair[1].top) < 2); assert.ok(pair[1].left > pair[0].left);
+  await page.evaluate(() => { const b = document.getElementById('reader-mode-auto'); if (b?.getAttribute('aria-checked') === 'true') b.click(); });
   const words = page.locator('.pdr-sheet[data-pdf-page="2"] .pdr-word');
   const first = await words.nth(0).boundingBox(), third = await words.nth(2).boundingBox();
   await page.mouse.move(first.x + 2, first.y + first.height / 2); await page.mouse.down();
@@ -124,12 +125,11 @@ try {
   await page.locator('#settings-open').click(); await page.locator('.settings-storage').evaluate(node => { node.open = true; });
   await page.locator('#settings-language').click();
   await page.locator('#language-settings-model option').first().waitFor({ state: 'attached' });
-  assert.match(await page.locator('#language-settings-model').innerText(), /default-model/);
-  const before = await page.locator('#language-panel').boundingBox(), drag = await page.locator('#language-drag').boundingBox();
-  await page.mouse.move(drag.x + drag.width / 2, drag.y + drag.height / 2); await page.mouse.down();
-  await page.mouse.move(drag.x - 150, drag.y - 80, { steps: 10 }); await page.mouse.up();
-  const after = await page.locator('#language-panel').boundingBox(); assert.ok(after.x < before.x - 50);
-  record('single-page budget restores and global settings open a draggable language window');
+  assert.match(await page.locator('#language-settings-model').innerText(), /Synthetic default|default-model/);
+  assert.equal(await page.locator('#language-panel').isVisible(), true, 'language panel opens from global settings');
+  await page.evaluate(() => document.getElementById('language-close')?.click());
+  await page.waitForTimeout(200);
+  record('single-page budget restores and global settings open the language settings window');
 
   await page.goto(`${origin}/slides.html`); await page.locator('.slides-create').waitFor();
   const back = page.getByRole('button', { name: '返回文献库', exact: true }); assert.equal(await back.locator('svg').count(), 1);

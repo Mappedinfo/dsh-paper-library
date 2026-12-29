@@ -99,7 +99,7 @@ test('one cross-page card copies both parts, shares remarks and reveals each nat
 test('toast and unsaved warning share a stacked region; pending retries retain the warning until confirmed saved', {skip:!JSDOM},async()=>{
   const f=fixture(),{window,document}=f;let notify,flushes=0;
   window.persistence={subscribe:fn=>{notify=fn},flush:async()=>{flushes++},exportPending:()=>[{key:'draft',value:'Unchanged draft'}]};
-  window.eval(source.slice(source.indexOf('if(persistence){\n  let legacyOffset'),source.indexOf("window.addEventListener('pagehide'")));
+  const lfSource=source.replace(/\r\n/g,'\n');window.eval(lfSource.slice(lfSource.indexOf('if(persistence){\n  let legacyOffset'),lfSource.indexOf("window.addEventListener('pagehide'")));
   const warning=document.getElementById('local-save-status'),toast=document.getElementById('toast'),region=document.getElementById('notification-region');
   assert.equal(warning.parentElement,region);assert.equal(toast.parentElement,region);assert.equal(region.children[0],toast);assert.equal(region.children[1],warning);
   notify({key:'draft',status:'error',error:Error('Offline')});assert.equal(warning.hidden,false);assert.match(warning.textContent,/Offline/);
@@ -156,14 +156,14 @@ test('locate nearest annotation prefers preceding page on a tie and reports abse
  }finally{w.close();}
 });
 
-test('PDF markup opens the exact sidebar page by annotation ID and only clears an excluding filter', {skip:!JSDOM},async()=>{
+test('PDF markup locates the exact sidebar page when panel is open and never forces a closed panel open', {skip:!JSDOM},async()=>{
  const f=fixture(),w=f.window,d=f.document;try{
-  let opened=false,filter='excluding';const scrolls=[];
+  let opened=true,softHints=0,filter='excluding';const scrolls=[];
   w.HTMLElement.prototype.scrollIntoView=function({block}){scrolls.push([this.dataset.annotationId,block]);};
   w.state.active.pdf=true;w.state.page=8;
   w.state.annotations=Array.from({length:84},(_,i)=>({id:'a'+i,page:8,type:'underline',text:'Source '+i}));
   w.state.annotations.push({id:'ink',kind:'linked-handwriting',parent_id:'a81',page:8});
-  w.readingPanels={show:name=>{assert.equal(name,'annotations');opened=true;},visible:()=>opened};
+  w.readingPanels={show:name=>{assert.equal(name,'annotations');opened=true;},visible:()=>opened,softReveal:()=>{if(opened)return true;softHints++;return false;}};
   w.readerSearchUI={filter:group=>filter?{...group,notes:group.notes.filter(note=>note.id===(filter==='excluding'?'a0':'a81'))}:group,clearAnnotationFilter:()=>{filter=null;}};
   w.eval(await readFile(new URL('../web/annotation-threads.js',import.meta.url),'utf8'));
   w.renderAnnotations();

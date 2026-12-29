@@ -1019,7 +1019,7 @@ async function locatePdfAnnotation(annotationId) {
   const paperId=state.active?.id;
   if(!paperId||!annotationId)return;
   if(state.annotations.some(note=>note.id===annotationId&&note.kind==='paper-remark')){
-    readingPanels?.show('annotations');
+    if(!readingPanels?.visible('annotations')){readingPanels?.softReveal?.('annotations');return;}
     const panel=$('annotation-list').querySelector('.paper-remark-card');
     if(panel){panel.open=true;panel.scrollIntoView({block:'nearest'});}
     return;
@@ -1052,7 +1052,7 @@ async function locatePdfAnnotation(annotationId) {
   const visibleIndex=visible.notes.findIndex(note=>note.id===cardId);
   if(visibleIndex<0)readerSearchUI?.clearAnnotationFilter();
   const offset=Math.floor((visibleIndex<0?index:visibleIndex)/40)*40;
-  if(!readingPanels?.visible('annotations'))readingPanels?.show('annotations');
+  readingPanels?.softReveal?.('annotations');
   if(visibleIndex>=0&&state.noteOffset===offset&&linkAnnotationCard(cardId)){pendingPdfAnnotationLink=null;return;}
   state.noteOffset=offset;
   request.cardId=cardId;
@@ -2139,6 +2139,7 @@ paperChatUI = window.PaperLibraryChat?.create({ api, toast, persistence, getPape
   beforeSendAnnotations:async(id,ids)=>{for(const annotationId of ids)await annotationEditor?.beforeAsk(id,annotationId);},
   getAnnotations: () => state.annotations, getLibrary: () => state.library,
   navigate: switchTab, navigateReference: (paperId, page) => openReferencedPaper({ paperId, page }), changed: publishReaderState,
+  onShowPanel: () => { readingPanels?.show('chat'); paperChatUI?.visible(true); },
   savedFeedback: async id => { if (state.active?.id !== id) return; await loadFeedback(id); await loadAnnotations(id); if (state.active.pdf) await refreshPage(); },
 });
 readingPanels = window.PaperReadingPanels?.create({persistence,root:$('reading-workspace'),annotationsRoot:$('annotations-tab'),conversationRoot:$('conversation-tab'),metadataRoot:$('metadata-dialog'),libraryRoot:$('reading-sidebar'),sidebarToggle:$('reading-sidebar-toggle'),onAnnotationsRequest:()=>canvasNotesContext?void openCanvasNotes(canvasNotesContext):void switchTab('annotations'),
@@ -2156,6 +2157,7 @@ pdfReader = window.PaperPDFReader?.create({root:$('continuous-reader'),api,getPa
     $('page-number').value=page;$('page-number').max=info.pageCount;$('page-total').textContent=`/ ${info.pageCount}`;publishReaderState();
   },
   onSelection: handlePdfSelection,
+  isLensActive: () => readingShell?.mode?.()?.mode === 'lens',
   onRectangle: (selection,intent) => {if(selection.id===state.active?.id)return openAnnotation('square',null,{selection,color:intent.color,width:intent.width});},
   onPageNote: (selection,intent) => {if(selection.id===state.active?.id)openAnnotation('note',null,{selection,color:intent.color});},
   onAnnotationActivate: annotationId => {void locatePdfAnnotation(annotationId);},
@@ -2164,7 +2166,17 @@ pdfReader = window.PaperPDFReader?.create({root:$('continuous-reader'),api,getPa
   onFocusChange: info => readingShell?.focusChanged(info),
   onStatus: (message,error,options) => readingShell?.status(message,error,options),
 });
-readingShell = window.PaperReadingShell?.create({state,workbench:()=>workbenchUI,panels:()=>readingPanels,reader:()=>pdfReader,navigate:switchTab,toast,persistence,diagnostics:inkDiagnostics,saveInk:saveInkDraft,returnToInk:returnToInkDraft,beforeToolChange:()=>linkedHandwritingUI?.finish()??true,locateAnnotations:locateCurrentPageAnnotations,onAnnotationOrderChange:setAnnotationOrder,showReadingReturn,contextChanged:()=>{readerSearchUI?.sync();resourceUI?.sync();analysisUI?.sync();companionUI?.sync();}});
+readingShell = window.PaperReadingShell?.create({state,workbench:()=>workbenchUI,panels:()=>readingPanels,reader:()=>pdfReader,navigate:switchTab,toast,persistence,diagnostics:inkDiagnostics,saveInk:saveInkDraft,returnToInk:returnToInkDraft,beforeToolChange:()=>linkedHandwritingUI?.finish()??true,locateAnnotations:locateCurrentPageAnnotations,onAnnotationOrderChange:setAnnotationOrder,showReadingReturn,
+  onQuickHighlight:async(sel,opts)=>{return autoMarkup(sel,{intent:opts?.intent||'highlight',color:opts?.color});},
+  onAddSelectionToBoard:async sel=>{
+    if(!boardUI?.isOpen()){toast('请先打开目标画板，再按 D 放上选文（不会自动新建画板）',true);return false;}
+    await autoMarkup(sel,{intent:'highlight',color:readingShell?.tool().color});
+    const label=`「${sel.text}」
+—— p.${sel.page}${state.active?.title?' · '+state.active.title:''}`.slice(0,2000);
+    return boardUI.addGraphNode({kind:'text',label});
+  },
+  onOpenLanguage:()=>{void languageUI?.show('work');},
+  contextChanged:()=>{readerSearchUI?.sync();resourceUI?.sync();analysisUI?.sync();companionUI?.sync();}});
 const rangeEditBar=el('div','annotation-range-edit');rangeEditBar.hidden=true;
 rangeEditBar.dataset.notificationAvoid = 'bottom';
 rangeEditBar.setAttribute('role', 'group');
@@ -2492,6 +2504,7 @@ const wikiUI=window.PaperEncyclopedia.create({api,toast,openReference:openRefere
 });
 const wikiButton=el('button','button subtle','百科/词典');wikiButton.id='ribbon-encyclopedia';wikiButton.type='button';wikiButton.addEventListener('click',()=>wikiUI.show());document.querySelector('.reader-ribbon').insertBefore(wikiButton,$('reader-fullscreen'));
 languageUI=window.PaperLanguageLearning?.create({api,persistence,embedded:true,global:ENTRY_VIEW==='language',onOpen:next=>wikiUI.openLanguage(next),onClose:()=>wikiUI.close(),openVocabulary:()=>wikiUI.show('words'),getPaper:()=>state.active,getSelection:()=>state.selection,toast,openReference:openReferencedPaper,
+  getAnnotations:()=>state.annotations,onAnnotationWritten:async id=>{if(state.active?.id!==id)return;await loadAnnotations(id);if(state.active.pdf)await refreshPage();},
   beforeOpen:()=>readingPanels?.close('chat'),prepareChat:async(text,source)=>{
     if(source?.paperId!==state.active?.id){toast('请先返回这条语言记录所属的论文。',true);return;}
     await switchTab('conversation');
@@ -2527,6 +2540,7 @@ analysisUI = window.PaperAnalysis?.create({state,api,persistence,toast,onOpenGra
 latexUI = window.PaperLatexWorkspace?.create({api,toast,getLibrary:()=>state.library,rail:readingPanels,onContext:workspaceContextChanged,
   onSettingsClose:()=>{workspaceNavigationUI?.closePopovers();closeWorkspaceVersions();},
   onVersionSaved:()=>{void refreshProjects();if($('workspace-versions')?.open)void libraryLatexVersions?.refresh();}});
+window.PaperHostBridgeTargets=Object.assign(window.PaperHostBridgeTargets||{},{latex:()=>latexUI,reader:()=>pdfReader,shell:()=>readingShell,panels:()=>readingPanels});
 if ($('library-latex-versions')) libraryLatexVersions = window.PaperLatexVersions?.create({ root:$('library-latex-versions'), api,
   scope:()=>{const target=workspaceNavigationUI?.state().current;return target?.kind==='latex'?{id:target.id}:null;},
   openVersion:async(version,reviewPdfVersion)=>{if(await latexUI?.open(version.project_id)===false||latexUI?.current()?.id!==version.project_id)return;await latexUI?.showVersion(version.id,reviewPdfVersion);closeWorkspaceVersions();},

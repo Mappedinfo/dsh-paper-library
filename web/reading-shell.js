@@ -15,7 +15,7 @@ window.PaperReadingShell = (() => {
     panel.style.left = `${left}px`;
     panel.style.top = `${(rect.bottom || 0) + 4}px`;
   }
-  function create({state, workbench, panels, reader, navigate, toast, contextChanged, persistence, diagnostics, saveInk, returnToInk, beforeToolChange, locateAnnotations, onAnnotationOrderChange, showReadingReturn}) {
+  function create({state, workbench, panels, reader, navigate, toast, contextChanged, persistence, diagnostics, saveInk, returnToInk, beforeToolChange, locateAnnotations, onAnnotationOrderChange, showReadingReturn, onAddSelectionToBoard, onHighlightWithNote, onQuickHighlight, onOpenLanguage}) {
     const $ = id => document.getElementById(id);
     const node = (tag, text, className) => { const n=document.createElement(tag);if(text)n.textContent=text;if(className)n.className=className;return n; };
     const button = (id, text, action) => {const n=node('button',text,'button subtle');n.type='button';n.id=id;n.addEventListener('click',action);return n;};
@@ -79,8 +79,26 @@ window.PaperReadingShell = (() => {
       return colorOverrides.get(colorPreference(paletteName, style)) ?? defaultColor;
     };
     let autoMarkup=true, autoMarkupTouched=false;
+    const QUICK_COLORS=window.PaperReaderModes?.QUICK_COLORS||[{color:'#ffdb66',name:'金黄'},{color:'#569976',name:'绿色'},{color:'#447dc4',name:'蓝色'},{color:'#df718b',name:'玫瑰'},{color:'#ed9c51',name:'橙色'},{color:'#9274bd',name:'紫色'}];
+    const TOOL_NAMES={highlight:'高亮',underline:'下划线',strikeout:'删除线',note:'便笺',square:'矩形框',ink:'自由笔画',select:'选择'};
+    function fallbackMachine(){
+      const s={mode:'read',lensKind:null,pinned:false,tool:'select'};let color='#ffdb66';
+      const copy=()=>({...s,color});
+      return {get:copy,snapshot:copy,selectTool(t,{lock}={}){if(t==='select'||lock===false){s.mode='read';s.pinned=false;s.lensKind=null;s.tool=nextTool(t);}else{s.mode='locked';s.pinned=true;s.lensKind=null;s.tool=nextTool(t);}return copy();},unlock(){s.mode='read';s.pinned=false;s.lensKind=null;s.tool='select';return copy();},togglePin(){return s.pinned||s.mode==='locked'?this.unlock():this.selectTool(s.tool==='select'?'highlight':s.tool);},enterLens(k='translate'){s.mode='lens';s.lensKind=['translate','explain','ask'].includes(k)?k:'translate';s.pinned=false;s.tool='select';return copy();},lensResultDone:copy,setColor(c){if(typeof c==='string'&&c)color=c;return copy();}};
+      function nextTool(t){return Object.hasOwn(TOOL_NAMES,t)?t:'select';}
+    }
+    const modeMachine=window.PaperReaderModes?.createModeMachine?window.PaperReaderModes.createModeMachine():fallbackMachine();
+    function pillLabel(ms){
+      if(window.PaperReaderModes?.pillText)return window.PaperReaderModes.pillText({...ms,color:annotationColor()});
+      if(ms.mode==='lens'){const l=ms.lensKind==='translate'?'翻译镜头':ms.lensKind==='explain'?'解释镜头':'问 DSH 镜头';return `🔍 ${l}（选文不写入批注 · Esc 退出）`;}
+      const names={'#ffdb66':'黄色','#569976':'绿色','#447dc4':'蓝色','#df718b':'玫瑰','#ed9c51':'橙色','#9274bd':'紫色'},c=annotationColor();
+      return `🔒 ${TOOL_NAMES[ms.tool]||'标注'}已锁定 · ${names[c.toLowerCase()]||c}（Esc 退出）`;
+    }
     let inkBusy=false, inkError='', inkTitle='', linkedSession=null, linkedBusy=false, finishLinked=null, inkRecords=[];
     const applyTool=()=>reader()?.setTool(tool,isPenTool(tool)?{color:annotationColor(),width:inkWidth}:annotationColor());
+    function applyModeSnapshot(next){tool=next.tool;try{reader()?.setLensActive?.(next.mode==='lens');}catch{}applyTool();sync();return next;}
+    function unlockToRead(){if(context==='annotations')context='reader';return applyModeSnapshot(modeMachine.unlock());}
+    function enterLens(kind='translate'){context='reader';return applyModeSnapshot(modeMachine.enterLens(kind));}
     const ribbon=node('nav',null,'reader-ribbon');ribbon.setAttribute('aria-label','文献工作区');
     const projectActions=document.querySelector('.project-actions');
     projectActions?.addEventListener('click',event=>{if(event.target.closest('.project-actions-panel button'))projectActions.open=false;});
@@ -109,7 +127,7 @@ window.PaperReadingShell = (() => {
     handwritingToggle.title='在批注卡片中显示手写按钮';
     annotationTools.id='toolbar-annotation';annotationTools.setAttribute('role','group');annotationTools.setAttribute('aria-label','PDF 批注工具');libraryTools.id='toolbar-library';
     for(const [type,label] of [['select','选择'],['ink','自由笔画'],['square','矩形框'],['highlight','高亮'],['underline','下划线'],['strikeout','删除线'],['note','便笺']]){
-      const b=button(`reader-tool-${type}`,label,async()=>{if(beforeToolChange&&!await beforeToolChange(type))return;tool=type;context='annotations';if(['highlight','underline','strikeout'].includes(type)){markup=type;saveLayoutLater();}applyTool();sync();});b.dataset.readerTool=type;annotationTools.append(b);
+      const b=button(`reader-tool-${type}`,label,async()=>{if(beforeToolChange&&!await beforeToolChange(type))return;if(type!=='select'&&tool===type&&modeMachine.get().mode==='locked'){unlockToRead();return;}tool=type;context='annotations';if(['highlight','underline','strikeout'].includes(type)){markup=type;saveLayoutLater();}applyModeSnapshot(modeMachine.selectTool(type));});b.dataset.readerTool=type;annotationTools.append(b);
     }
     const colorLabel=node('label','颜色','reader-color');const input=node('input');input.type='color';input.id='reader-color';input.value=annotationColor();input.setAttribute('aria-label','批注颜色');
     // Layout preferences share one write queue: overlapping read-modify-write
@@ -146,6 +164,7 @@ window.PaperReadingShell = (() => {
     function setAnnotationColor(value) {
       const key = colorPreference(paletteName, tool);
       colorOverrides.set(key, value);
+      modeMachine.setColor(value);
       void patchLayout({[key]:value});
       applyTool();
       sync();
@@ -179,6 +198,17 @@ window.PaperReadingShell = (() => {
     bindMenu(penSettings,penOptions);
     penSettings.addEventListener('toggle',()=>{if(penSettings.open)inputChanged(reader()?.getInputInfo?.());});
     annotationTools.append(autoToggle,colorLabel);if(presets)annotationTools.append(presetsMenu);annotationTools.append(widthLabel,penSettings);
+    const quickColorGroup=node('div',null,'reader-quick-colors');quickColorGroup.id='reader-quick-colors';quickColorGroup.setAttribute('role','group');quickColorGroup.setAttribute('aria-label','快捷批注颜色（数字键 1–6）');
+    const quickColorButtons=[];
+    QUICK_COLORS.forEach((entry,index)=>{const dot=button('',null,()=>setAnnotationColor(entry.color));dot.className='reader-color-dot';dot.style?.setProperty('--swatch',entry.color);dot.setAttribute('aria-label',`${entry.name}（数字键 ${index+1}）`);dot.title=`${entry.name} · 快捷键 ${index+1}`;dot.dataset.color=entry.color;quickColorButtons.push(dot);quickColorGroup.append(dot);});
+    if(annotationTools.insertBefore)annotationTools.insertBefore(quickColorGroup,colorLabel.nextSibling);else annotationTools.append(quickColorGroup);
+    const pinButton=button('reader-tool-lock','锁定工具',()=>{const next=modeMachine.togglePin();context=next.mode==='locked'?'annotations':'reader';applyModeSnapshot(next);});pinButton.className='button subtle reader-tool-lock';pinButton.setAttribute('role','switch');pinButton.setAttribute('aria-checked','false');pinButton.title='Keep-active 锁定当前颜色高亮；再次点击或按 Esc 回阅读态';
+    const modePill=node('span',null,'reader-mode-pill');modePill.id='reader-mode-pill';modePill.setAttribute('role','status');modePill.setAttribute('aria-live','polite');modePill.hidden=true;
+    const modePillText=node('span',null,'reader-mode-pill-text'),pillClose=button('reader-mode-pill-close','×',()=>unlockToRead());pillClose.className='button subtle reader-mode-pill-close';modePill.append(modePillText,pillClose);
+    const smartFitButton=button('reader-fit-smart','去白边适应',()=>{const pdf=reader();if(!pdf?.setSmartFit)return;const enabled=pdf.setSmartFit(smartFitButton.getAttribute('aria-pressed')!=='true');smartFitButton.setAttribute('aria-pressed',String(Boolean(enabled)));});smartFitButton.setAttribute('aria-pressed',String(Boolean(reader()?.smartFit?.())));smartFitButton.title='裁剪左右页边白边放大正文宽度适应窄栏，不修改 PDF 文件（窄栏也可用 1–6 换色）';
+    const lensTranslateButton=button('reader-lens-translate','翻译',()=>toggleToolbarLens('translate')),lensAskButton=button('reader-lens-ask','问 DSH',()=>toggleToolbarLens('ask'));
+    function toggleToolbarLens(kind){if(modeMachine.get().mode==='lens'&&modeMachine.get().lensKind===kind){unlockToRead();return;}enterLens(kind);const sel=activeSelection();if(sel?.text)deliverLensSelection(sel,kind);}
+    readerTools.append(pinButton,smartFitButton,lensTranslateButton,lensAskButton,modePill);
     // Fit-width default with free zoom: steppers, an explicit percentage and reset.
     let zoom=1, zoomSaveTimer=null;
     const zoomGroup=node('span',null,'reader-zoom');
@@ -224,6 +254,7 @@ window.PaperReadingShell = (() => {
       }
       if(typeof value?.penOnly==='boolean'){penOnly=value.penOnly;penCheck.checked=penOnly;reader()?.setPenOnly?.(penOnly);}
       if(typeof value?.markup==='string'&&['highlight','underline','strikeout'].includes(value.markup))markup=value.markup;
+      const savedDockHeight=Number(value?.dockHeight);if(Number.isFinite(savedDockHeight)&&savedDockHeight>=140&&savedDockHeight<=620)dockBodyHeight=savedDockHeight;
       applyTool();
       if(!autoMarkupTouched&&typeof value?.autoMarkup==='boolean')autoMarkup=value.autoMarkup;
       sync();
@@ -335,6 +366,155 @@ window.PaperReadingShell = (() => {
       if(message.parentNode!==host)host.append(message);
       message.dataset.feedbackScope=options.scope||'';message.textContent=value;message.title=value;message.hidden=!value;message.classList.toggle('error',Boolean(value)&&error);
     }
+    function syncModeUI(){
+      const ms=modeMachine.get();
+      document.body.classList.toggle('reader-lens-active',ms.mode==='lens');
+      document.body.classList.toggle('reader-tool-locked',ms.mode==='locked');
+      $('continuous-reader')?.classList.toggle('pdr-lens-active',ms.mode==='lens');
+      pinButton.setAttribute('aria-checked',String(ms.pinned));pinButton.classList.toggle('active',ms.pinned);
+      pinButton.title=ms.pinned?'已锁定批注工具；点击或按 Esc 解锁回阅读态':'锁定当前颜色高亮工具（Keep-active）；再点或 Esc 解锁';
+      modePill.hidden=ms.mode==='read';modePill.classList.toggle('is-lens',ms.mode==='lens');modePill.classList.toggle('is-locked',ms.mode==='locked');modePill.dataset.mode=ms.mode;
+      modePillText.textContent=pillLabel(ms);pillClose.textContent=ms.mode==='lens'?'结束镜头':'×';pillClose.setAttribute('aria-label',ms.mode==='lens'?'结束镜头（Esc）':'解锁回阅读（Esc）');
+      lensTranslateButton.setAttribute('aria-pressed',String(ms.mode==='lens'&&ms.lensKind==='translate'));
+      lensAskButton.setAttribute('aria-pressed',String(ms.mode==='lens'&&(ms.lensKind==='ask'||ms.lensKind==='explain')));
+      smartFitButton.setAttribute('aria-pressed',String(Boolean(reader()?.smartFit?.())));
+      const current=(input.value||annotationColor()).toLowerCase();
+      for(const dot of quickColorButtons)dot.setAttribute('aria-pressed',String(String(dot.dataset.color).toLowerCase()===current));
+      autoToggle.title=ms.mode==='lens'?'镜头模式下不自动写入高亮或批注':(autoMarkup?'开启后选文自动添加批注，关闭后可临时选文并右键复制':'当前为临时选文；开启自动着色后选文自动高亮');
+    }
+    function activeSelection(){
+      const snap=reader()?.getSnapshot?.(),sel=snap?.selection;
+      if(sel&&typeof sel.text==='string'&&sel.text.trim())return {...sel,id:sel.id||state.active?.id};
+      const bar=$('selection-tools');
+      if(bar&&!bar.hidden){const preview=$('selection-preview')?.textContent||'';if(preview.trim())return {id:state.active?.id,page:Number($('page-number')?.value)||state.page||1,text:preview.trim()};}
+      return null;
+    }
+    function deliverLensSelection(sel,kind){
+      if(!sel?.text?.trim()||typeof window.dispatchEvent!=='function')return;
+      const type=kind==='translate'?'paper-reader:lens-translate':'paper-reader:lens-ask';
+      try{window.dispatchEvent(new CustomEvent(type,{detail:{selection:{page:sel.page,text:sel.text,id:sel.id},lensKind:kind,paperId:sel.id||state.active?.id}}));}catch{}
+    }
+    const onPdfLensSelect=event=>{const ms=modeMachine.get();if(ms.mode!=='lens')return;deliverLensSelection(event?.detail?.selection,ms.lensKind||'ask');};
+    window.addEventListener('paper-reader:lens-select',onPdfLensSelect);
+    async function quickHighlight(sel,color,intent='highlight'){
+      if(!sel?.text?.trim())return false;
+      if(['highlight','underline','strikeout'].includes(intent)){markup=intent;saveLayoutLater();}
+      if(color)setAnnotationColor(color);
+      if(onQuickHighlight&&Array.isArray(sel.rects)&&sel.rects.length){await onQuickHighlight(sel,{intent,color:color||annotationColor()});return true;}
+      $('annotate-selection')?.click();return true;
+    }
+    async function highlightWithNote(sel){
+      if(!sel?.text?.trim())return false;
+      if(onHighlightWithNote)await onHighlightWithNote(sel,{color:annotationColor()});
+      else $('annotate-selection')?.click();
+      $('annotation-comment')?.focus();return true;
+    }
+    async function addSelectionToBoard(sel){
+      if(!sel?.text?.trim())return false;
+      if(typeof onAddSelectionToBoard==='function'){
+        try{const result=await onAddSelectionToBoard({...sel,paperId:sel.id||state.active?.id});if(result===false)toast?.('选文未放上画板：请先打开目标画板。');return result!==false;}
+        catch(error){toast?.(`放上画板未完成：${error.message}`,true);return false;}
+      }
+      toast?.('请先从「画板」入口打开目标画板，再按 D 把选文放上画板；当前未自动新建画板。',true);return false;
+    }
+    const selectionQuick=node('div',null,'selection-quick');selectionQuick.id='selection-quick-actions';
+    for(const [color,name] of [['#ffdb66','黄色'],['#569976','绿色'],['#447dc4','蓝色'],['#df718b','粉色']]){
+      const b=button('',null,()=>void quickHighlight(activeSelection(),color,'highlight'));b.className='selection-color-swatch';b.style?.setProperty('--swatch',color);b.title=`${name}高亮（S 用当前色高亮）`;b.setAttribute('aria-label',`${name}高亮选文`);selectionQuick.append(b);
+    }
+    const selTranslate=button('selection-lens-translate','翻译',()=>{const sel=activeSelection();enterLens('translate');if(sel?.text){deliverLensSelection(sel,'translate');$('clear-selection')?.click();}});selTranslate.title='进入翻译镜头并翻译当前选文（划词只进翻译卡，不写批注）';
+    const selExplain=button('selection-lens-explain','解释',()=>{const sel=activeSelection();enterLens('explain');if(sel?.text){deliverLensSelection(sel,'explain');$('clear-selection')?.click();}});selExplain.title='进入解释镜头：连续划词生成解释草稿（不自动发送）';
+    const selSaveWord=button('selection-save-word','存词',()=>{const sel=activeSelection();if(!sel?.text?.trim()){toast?.('请先划选一个单词或短词组。',true);return;}try{window.dispatchEvent(new CustomEvent('paper-language:save-word',{detail:{term:sel.text,sourceText:sel.text,page:sel.page,paperId:sel.id||state.active?.id}}));}catch{toast?.('一键存词暂不可用',true);}});selSaveWord.title='一键存进生词本（自动带原句和页码，不弹表单）';
+    const selAsk=button('selection-lens-ask','问 DSH',()=>{const sel=activeSelection();enterLens('ask');if(sel?.text){deliverLensSelection(sel,'ask');$('clear-selection')?.click();}else $('paper-chat-input')?.focus();});selAsk.title='进入问 DSH 镜头：选文放入 AI 材料草稿，不自动发送';
+    const selMore=node('details',null,'selection-more'),selMoreSummary=node('summary','⋯','button subtle');selMoreSummary.setAttribute('aria-label','更多选区动作');selMore.append(selMoreSummary);
+    const selMorePanel=node('div',null,'selection-more-panel');
+    selMorePanel.append(button('selection-underline','下划线',()=>void quickHighlight(activeSelection(),annotationColor(),'underline')),button('selection-strikeout','删除线',()=>void quickHighlight(activeSelection(),annotationColor(),'strikeout')));selMore.append(selMorePanel);
+    selectionQuick.append(selTranslate,selExplain,selSaveWord,selAsk,selMore);
+    const selectionBar=$('selection-tools');if(selectionBar){if(selectionBar.insertBefore)selectionBar.insertBefore(selectionQuick,selectionBar.firstChild);else selectionBar.prepend(selectionQuick);}
+
+    // Narrow reading context dock: a flex child of #paper-detail, so its height
+    // reserves space and the PDF area shrinks naturally without DOM re-parenting of PDF nodes.
+    let dockBottom=false,dockStripVisible=true,dockExpanded=false,dockTab=null,dockBodyHeight=null,dockedEntry=null,compactToolbar=false;
+    const paperDetail=$('paper-detail');
+    const dock=node('div',null,'reader-context-dock');dock.id='reader-context-dock';dock.hidden=true;dock.dataset.state='collapsed';
+    const dockBar=node('div',null,'reader-dock-bar');dockBar.setAttribute('role','group');dockBar.setAttribute('aria-label','阅读上下文 Dock');
+    const dockToggle=button('reader-dock-toggle','▴',()=>{if(dockExpanded&&dockTab)dockExpanded=false;else{dockExpanded=true;if(!dockTab)dockTab='annotations';}syncDock();});dockToggle.className='button subtle reader-dock-handle';dockToggle.title='展开或收起上下文 Dock';dockToggle.setAttribute('aria-expanded','false');dockToggle.setAttribute('aria-controls','reader-context-dock-body');
+    const dockTabs=[];
+    for(const [key,label] of [['annotations','批注'],['chat','AI'],['language','翻译'],['metadata','资料']]){
+      const tab=button(`reader-dock-tab-${key}`,label,()=>{if(dockExpanded&&dockTab===key)dockExpanded=false;else{dockExpanded=true;dockTab=key;dockStripVisible=true;}syncDock();});tab.dataset.dockTab=key;tab.setAttribute('role','tab');tab.setAttribute('aria-selected','false');tab.className='button subtle reader-dock-tab';dockTabs.push(tab);
+    }
+    const dockAllClose=button('reader-dock-collapse-all','全收起',()=>{dockExpanded=false;dockStripVisible=false;syncDock();});dockAllClose.className='button subtle reader-dock-close-all';dockAllClose.title='完全收起 Dock，恢复 PDF 全部高度';
+    dockBar.append(dockToggle,...dockTabs,dockAllClose);
+    const dockResizer=node('div',null,'reader-dock-resizer');dockResizer.setAttribute('role','separator');dockResizer.setAttribute('aria-orientation','horizontal');dockResizer.title='拖动调整 Dock 高度';
+    const dockBody=node('div',null,'reader-dock-body');dockBody.id='reader-context-dock-body';
+    dock.append(dockBar,dockResizer,dockBody);
+    const dockReopen=button('reader-dock-reopen','上下文 ▴',()=>{dockStripVisible=true;syncDock();});dockReopen.className='button subtle reader-dock-reopen';dockReopen.hidden=true;
+    if(paperDetail)paperDetail.append(dock);
+    const dockHost=$('reading-workspace')||paperDetail;if(dockHost)dockHost.append(dockReopen);
+    function currentDockBodyPx(){const ph=paperDetail?.clientHeight||paperDetail?.getBoundingClientRect?.().height||0;const base=dockBodyHeight||(ph>0?Math.round(ph*.34):220);return Math.max(140,Math.min(620,base));}
+    function mountDockPanel(key){
+      restoreDockedNode();
+      let el=null,host=null,panelKey=null,wasOpen=false;
+      if(key==='annotations'){panelKey='annotations';wasOpen=Boolean(panels()?.visible?.('annotations'));panels()?.show?.('annotations');el=$('annotations-tab');}
+      else if(key==='chat'){panelKey='chat';wasOpen=Boolean(panels()?.visible?.('chat'));panels()?.show?.('chat');el=$('conversation-tab');host=$('reading-chat-panel');}
+      else if(key==='metadata'){panelKey='metadata';wasOpen=Boolean(panels()?.visible?.('metadata'));panels()?.show?.('metadata');el=$('metadata-dialog');host=$('reading-side-panel');}
+      else if(key==='language'){
+        if(typeof onOpenLanguage==='function'){try{onOpenLanguage();}catch{}}
+        else $('ribbon-vocabulary')?.click?.();
+        el=$('language-panel');const ownerDialog=el?.closest?.('dialog');if(ownerDialog?.open)ownerDialog.close();
+      }
+      if(!el){toast?.('该上下文面板暂不可用',true);return null;}
+      const parent=el.parentNode,anchor=document.createComment(`dock-slot-${key}`);
+      if(parent&&parent.insertBefore)parent.insertBefore(anchor,el);
+      const wasHidden=Boolean(el.hidden);
+      el.classList.add('in-bottom-dock');if(host)host.classList.add('reader-docked-empty-host');dockBody.append(el);
+      if(key==='language')el.hidden=false;
+      dockedEntry={key,element:el,anchor,fallbackParent:parent,host,wasOpen,panelKey,wasHidden};
+      return el;
+    }
+    function restoreDockedNode(){
+      const entry=dockedEntry;if(!entry)return;
+      dockedEntry=null;
+      const {element:el,anchor,fallbackParent,host,panelKey,wasOpen,wasHidden,key}=entry;
+      el.classList.remove('in-bottom-dock');
+      if(anchor.parentNode){anchor.parentNode.insertBefore(el,anchor);anchor.remove();}
+      else if(fallbackParent)fallbackParent.appendChild(el);
+      if(host)host.classList.remove('reader-docked-empty-host');
+      if(key==='language')el.hidden=wasHidden;
+      if(!wasOpen&&panelKey){try{panels()?.close?.(panelKey);}catch{}}
+    }
+    let dockBusy=false;
+    function syncDock(){
+      if(!dock||!paperDetail||dockBusy)return;
+      dockBusy=true;
+      try{
+      const table=Boolean(workbench()?.isTable?.());
+      const eligible=dockBottom&&Boolean(state.active?.pdf)&&!state.active?.archived&&!table&&state.tab!=='graph'&&paperDetail.hidden!==true&&!document.body.classList.contains('board-mode')&&!document.body.classList.contains('latex-focused');
+      paperDetail.classList.toggle('reader-dock-bottom',dockBottom);
+      dock.hidden=!(eligible&&dockStripVisible);dockReopen.hidden=!(eligible&&!dockStripVisible);
+      const open=Boolean(eligible&&dockStripVisible&&dockExpanded&&dockTab);
+      dock.classList.toggle('is-expanded',open);dock.classList.toggle('is-collapsed',!open);dock.dataset.state=dock.hidden?'hidden':open?'expanded':'collapsed';
+      dockToggle.setAttribute('aria-expanded',String(open));dockToggle.textContent=open?'▾':'▴';
+      dock.style.setProperty('--reader-dock-body-height',`${currentDockBodyPx()}px`);
+      for(const tab of dockTabs){const on=open&&tab.dataset.dockTab===dockTab;tab.setAttribute('aria-selected',String(on));tab.classList.toggle('active',on);}
+      if(open&&dockedEntry?.key!==dockTab){if(!mountDockPanel(dockTab)){dockExpanded=false;dock.classList.remove('is-expanded');dock.classList.add('is-collapsed');dock.dataset.state=dock.hidden?'hidden':'collapsed';}}
+      else if(!open)restoreDockedNode();
+      }finally{dockBusy=false;}
+    }
+    let dockDrag=null;
+    dockResizer.addEventListener('pointerdown',event=>{if(!dockExpanded)return;event.preventDefault();dockDrag={startY:event.clientY,startHeight:currentDockBodyPx()};window.addEventListener('pointermove',dockDragMove);window.addEventListener('pointerup',dockDragEnd,{once:true});});
+    function dockDragMove(event){if(!dockDrag)return;const maxH=Math.min(620,Math.round((paperDetail?.clientHeight||700)*.6));dockBodyHeight=Math.max(140,Math.min(maxH,dockDrag.startHeight+(dockDrag.startY-event.clientY)));dock.style.setProperty('--reader-dock-body-height',`${dockBodyHeight}px`);}
+    function dockDragEnd(){window.removeEventListener('pointermove',dockDragMove);if(dockDrag){void patchLayout({dockHeight:dockBodyHeight});dockDrag=null;}}
+    let compactToolbarObserver=null,dockResizeObserver=null;
+    function applyToolbarWidth(width){
+      if(!(width>0))return;
+      const next=width<760;compactToolbar=next;
+      top?.classList.toggle('reader-compact-toolbar',next);$('paper-tools')?.classList.toggle('reader-compact-toolbar',next);annotationTools.classList.toggle('reader-compact-toolbar',next);
+      syncWorkbenchHeight();
+    }
+    if(typeof window.ResizeObserver==='function'&&top){compactToolbarObserver=new window.ResizeObserver(entries=>applyToolbarWidth(entries?.[0]?.contentRect?.width||top.getBoundingClientRect?.().width||0));compactToolbarObserver.observe(top);}
+    const dockMeasureTarget=document.querySelector('.detail-pane')||paperDetail;
+    if(typeof window.ResizeObserver==='function'&&dockMeasureTarget){dockResizeObserver=new window.ResizeObserver(entries=>{const w=entries?.[0]?.contentRect?.width||dockMeasureTarget.getBoundingClientRect?.().width||0;if(w>0){dockBottom=w<760;syncDock();}});dockResizeObserver.observe(dockMeasureTarget);}
+
     function sync(){
       const table=Boolean(workbench()?.isTable()), active=Boolean(state.active&&!state.active.archived&&state.active.resource_kind!=='dataset'), pdf=active&&Boolean(state.active.pdf);
       if((table||state.active?.resource_kind==='dataset')&&focused)leaveFocus();
@@ -363,15 +543,17 @@ window.PaperReadingShell = (() => {
       for(const b of annotationTools.querySelectorAll('[data-reader-tool]'))b.setAttribute('aria-pressed',String(b.dataset.readerTool===tool));
       autoToggle.setAttribute('aria-checked',String(autoMarkup));
       autoToggle.hidden=['ink','square'].includes(tool);widthLabel.hidden=!['ink','square'].includes(tool);
-      $('continuous-reader').classList.toggle('pdr-temporary-selection',!autoMarkup);
+      $('continuous-reader').classList.toggle('pdr-temporary-selection',!autoMarkup||modeMachine.get().mode==='lens');
       input.value=annotationColor();
       presets?.set(input.value);
       resetColor.disabled=!colorOverrides.get(colorPreference(paletteName,tool));
       widthInput.value=String(inkWidth);syncInk();
       if(readerTools.hidden||document.body.classList.contains('board-mode'))status('');
       else if(message.parentNode===annotationTools&&annotationTools.hidden)readerTools.append(message);
+      syncModeUI();
       placeMenus();
       syncWorkbenchHeight();
+      syncDock();
       contextChanged?.();
     }
     function setContext(value){context=value==='conversation'?'reader':value;sync();}
@@ -446,7 +628,28 @@ window.PaperReadingShell = (() => {
       reader()?.resize();
     }
     const fullscreenChange=()=>{if(!document.fullscreenElement&&focused){focused=false;document.body.classList.remove('reader-focused');sync();reader()?.resize();}};
-    const keydown=e=>{if(e.key==='Escape'&&focused&&!document.querySelector('dialog[open]:not(#metadata-dialog)')){void toggleFullscreen();}};
+    const keydown=e=>{
+      if(e.defaultPrevented)return;
+      if(e.key==='Escape'){
+        if(document.querySelector('dialog[open]:not(#metadata-dialog)'))return;
+        if(menus.some(({disclosure})=>disclosure.open)||document.querySelector('details.selection-more[open]'))return;
+        const bar=$('selection-tools');
+        if(bar&&!bar.hidden){$('clear-selection')?.click?.();bar.hidden=true;try{reader()?.clearSelectionDraft?.();}catch{}e.stopPropagation();return;}
+        const ms=modeMachine.get();
+        if(ms.mode!=='read'||tool!=='select'){unlockToRead();e.stopPropagation();return;}
+        if(focused){void toggleFullscreen();}
+        return;
+      }
+      const hasSelection=Boolean(activeSelection()?.text?.trim());
+      const surfaceActive=!workbench()?.isTable?.()&&Boolean(state.active?.pdf)&&(state.tab==='reader'||state.tab==='annotations'||Boolean(document.activeElement?.closest?.('#continuous-reader, #reader-content, #toolbar-annotation, #toolbar-reader')));
+      const action=window.PaperReaderModes?.resolveReaderShortcut?.(e,{doc:document,mode:modeMachine.get().mode,hasSelection,surfaceActive});
+      if(!action)return;
+      if(action.type==='color'){e.preventDefault();setAnnotationColor(action.color);return;}
+      e.preventDefault();
+      if(action.type==='highlight')void quickHighlight(activeSelection(),annotationColor(),'highlight');
+      else if(action.type==='highlight-note')void highlightWithNote(activeSelection());
+      else if(action.type==='highlight-board')void addSelectionToBoard(activeSelection());
+    };
     const closeMenus=e=>{for(const {disclosure} of menus)if(disclosure.open&&!disclosure.contains(e.target))disclosure.open=false;};
     const menuKey=e=>{if(e.key!=='Escape')return;const active=menus.find(({disclosure})=>disclosure.open);if(!active)return;active.disclosure.open=false;active.disclosure.querySelector('summary').focus();e.stopImmediatePropagation();};
     document.addEventListener('click',closeMenus);document.addEventListener('keydown',menuKey,true);
@@ -459,14 +662,17 @@ window.PaperReadingShell = (() => {
     ensureWorkspaceEntryMenu();
     applyTool();
     sync();
-    return {sync,setContext,arrangeControls,status,leaveFocus,inkChanged,inkSaving,inputChanged,queueChanged,focusChanged,zoomChanged,linkedChanged,setInkQueue(value){inkQueue=value;},setTool(value){if(!readerToolsAvailable.has(value))return;tool=value;context='annotations';applyTool();sync();},tool:()=>({type:tool,color:annotationColor(),width:inkWidth,markup}),autoMarkup:()=>autoMarkup,markup:()=>markup,isFocused:()=>focused,
+    return {sync,setContext,arrangeControls,status,leaveFocus,inkChanged,inkSaving,inputChanged,queueChanged,focusChanged,zoomChanged,linkedChanged,setInkQueue(value){inkQueue=value;},setTool(value){if(!readerToolsAvailable.has(value))return;tool=value;context='annotations';applyModeSnapshot(modeMachine.selectTool(value));},tool:()=>({type:tool,color:annotationColor(),width:inkWidth,markup}),autoMarkup:()=>autoMarkup&&modeMachine.get().mode!=='lens',markup:()=>markup,isFocused:()=>focused,
+      mode:()=>({...modeMachine.get()}),unlock:()=>unlockToRead(),enterLens:kind=>enterLens(kind),isLensActive:()=>modeMachine.get().mode==='lens',
+      setSmartFit(value){const enabled=reader()?.setSmartFit?.(value);smartFitButton.setAttribute('aria-pressed',String(Boolean(enabled)));return enabled;},
+      dockState:()=>({bottom:dockBottom,visible:!dock.hidden,expanded:Boolean(dockExpanded&&dockTab),tab:dockTab,panelInDock:Boolean(dockedEntry)}),
       annotationColor, setAnnotationPalette(value) {
         if (!Object.hasOwn(annotationPalettes,value) || value===paletteName) return;
         paletteName=value;
         applyTool();
         sync();
       },
-      dispose(){if(zoomSaveTimer!==null)window.clearTimeout(zoomSaveTimer);for(const {disclosure,update} of organizerDisclosures)disclosure.removeEventListener('toggle',update);for(const {disclosure,toggle} of menus)disclosure.removeEventListener('toggle',toggle);menuObserver?.disconnect();workbenchHeightObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('resize',placeMenus);document.removeEventListener('scroll',placeMenus,true);document.removeEventListener('click',closeMenus);document.removeEventListener('keydown',menuKey,true);document.removeEventListener('fullscreenchange',fullscreenChange);document.removeEventListener('keydown',keydown);}};
+      dispose(){restoreDockedNode();compactToolbarObserver?.disconnect();dockResizeObserver?.disconnect();window.removeEventListener('pointermove',dockDragMove);window.removeEventListener('paper-reader:lens-select',onPdfLensSelect);dock.remove();dockReopen.remove();if(zoomSaveTimer!==null)window.clearTimeout(zoomSaveTimer);for(const {disclosure,update} of organizerDisclosures)disclosure.removeEventListener('toggle',update);for(const {disclosure,toggle} of menus)disclosure.removeEventListener('toggle',toggle);menuObserver?.disconnect();workbenchHeightObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('resize',placeMenus);document.removeEventListener('scroll',placeMenus,true);document.removeEventListener('click',closeMenus);document.removeEventListener('keydown',menuKey,true);document.removeEventListener('fullscreenchange',fullscreenChange);document.removeEventListener('keydown',keydown);}};
   }
   return {create};
 })();

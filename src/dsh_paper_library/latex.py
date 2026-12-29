@@ -46,6 +46,10 @@ HISTORY_BYTES = 512 * 1024
 COMPILE_TIMEOUT = 120
 COMPILE_MAX_TIMEOUT = 600
 LOG_TAIL_CHARACTERS = 32_000
+LOG_EXCERPT_LIMIT = 300_000
+LOG_EXCERPT_HEAD = 150_000
+LOG_EXCERPT_TAIL = 140_000
+LOG_EXCERPT_MARKER = "\n... [log middle truncated] ...\n"
 TEXT_SUFFIXES = {".tex", ".bib", ".cls", ".sty", ".bst", ".cfg", ".def", ".tikz", ".txt", ".md"}
 ASSET_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".svg", ".eps", ".bmp", ".gif", ".webp", ".csv", ".drawio", ".xlsx", ".ipynb"}
 AUX_SUFFIXES = {".aux", ".log", ".out", ".toc", ".lof", ".lot", ".fls", ".fdb_latexmk", ".synctex.gz", ".bbl", ".blg", ".nav", ".snm", ".vrb", ".run.xml", ".bcf", ".idx", ".ilg", ".ind", ".xdv"}
@@ -712,10 +716,65 @@ def _artifact_stamp(path):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def compile_project(library, id=None, engine="xelatex", timeout_seconds=None, include_archived=False, save_version=False, local_web=False):
+def _require_bool(value, name):
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} 必须是布尔值")
+    return value
+
+
+def _build_command(latexmk_bin, engine, target, options=None):
+    """Assemble the latexmk command line; `-f` keeps Overleaf's continue-on-error default."""
+    options = options or {}
+    stop_on_first_error = _require_bool(options.get("stop_on_first_error", False), "stop_on_first_error")
+    draft_mode = _require_bool(options.get("draft_mode", False), "draft_mode")
+    local_web = _require_bool(options.get("local_web", False), "local_web")
+    if engine not in ENGINES:
+        raise ValueError(f"引擎必须是 {', '.join(ENGINES)} 之一")
+    command = [str(latexmk_bin)]
+    if local_web:
+        command.extend(["-norc", "-no-shell-escape"])
+    command.append("-g")
+    if draft_mode:
+        command.append("-draft")
+    command.append(f"-{engine}")
+    command.extend(["-interaction=nonstopmode", "-file-line-error", "-synctex=1"])
+    command.append("-halt-on-error" if stop_on_first_error else "-f")
+    command.append(target)
+    return command
+
+
+def _log_excerpt(output: str, limit: int = LOG_EXCERPT_LIMIT) -> str:
+    """Bounded head + tail so early font/package errors survive alongside the fatal summary."""
+    if len(output) <= limit:
+        return output
+    head = min(LOG_EXCERPT_HEAD, limit // 2)
+    tail = min(LOG_EXCERPT_TAIL, max(0, limit - head - len(LOG_EXCERPT_MARKER)))
+    return output[:head] + LOG_EXCERPT_MARKER + (output[-tail:] if tail else "")
+
+
+def _remove_aux_files(root: Path):
+    removed, kept = [], []
+    for directory, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [name for name in dirnames if name not in SKIP_DIRECTORIES]
+        for name in filenames:
+            full = Path(directory) / name
+            suffix = ".synctex.gz" if full.name.lower().endswith(".synctex.gz") else full.suffix.lower()
+            if suffix in AUX_SUFFIXES and not full.is_symlink():
+                removed.append(full.relative_to(root).as_posix())
+                full.unlink()
+            elif suffix in {".pdf", ".tex", ".bib"}:
+                kept.append(full.relative_to(root).as_posix())
+    return removed, kept
+
+
+def compile_project(library, id=None, engine="xelatex", timeout_seconds=None, include_archived=False, save_version=False, local_web=False,
+                    stop_on_first_error=False, clean_build=False, draft_mode=False):
     row = _project(library, id, include_archived)
     if not isinstance(save_version, bool):
         raise ValueError("save_version 必须是布尔值")
+    _require_bool(stop_on_first_error, "stop_on_first_error")
+    _require_bool(clean_build, "clean_build")
+    _require_bool(draft_mode, "draft_mode")
     if engine not in ENGINES:
         raise ValueError(f"引擎必须是 {', '.join(ENGINES)} 之一")
     root = Path(row["root"])
@@ -728,14 +787,17 @@ def compile_project(library, id=None, engine="xelatex", timeout_seconds=None, in
         raise ValueError(f"超时必须在 5–{COMPILE_MAX_TIMEOUT} 秒之间")
     # A verified PDF/SyncTeX pair must come from this invocation, even when an
     # external editor replaced an output which latexmk's cache considers fresh.
-    command = [_latexmk()]
+    target = f"./{absolute.name}" if local_web else absolute.name
+    command = _build_command(_latexmk(), engine, target, {
+        "stop_on_first_error": stop_on_first_error, "draft_mode": draft_mode, "local_web": bool(local_web),
+    })
+    cleaned_count = 0
+    if clean_build:
+        cleaned_count = len(_remove_aux_files(root)[0])
     env = _compile_env(library)
     if local_web:
         # 浏览器只编译用户选定的本机稿件。跳过 latexmk 配置脚本，关闭引擎 shell escape。
-        command.extend(["-norc", "-no-shell-escape"])
         env["MIKTEX_MPM_AUTOINSTALL"] = "f"
-    command.extend(["-g", f"-{engine}", "-interaction=nonstopmode", "-file-line-error", "-synctex=1",
-                    f"./{absolute.name}" if local_web else absolute.name])
     from .latex_review import source_snapshot, record_build
     version_sources, version_failure = None, None
     if save_version:
@@ -806,6 +868,12 @@ def compile_project(library, id=None, engine="xelatex", timeout_seconds=None, in
                 record_build(library, _project(library, row["id"]), before)
             except (OSError, ValueError) as error:
                 warnings.append(f"编译已完成，自审映射未核验：{error}")
+    pdf_built_at = None
+    if candidate.is_file():
+        try:
+            pdf_built_at = datetime.fromtimestamp(candidate.stat().st_mtime, timezone.utc).isoformat()
+        except OSError:
+            pdf_built_at = None
     result = {
         "id": row["id"],
         "engine": engine,
@@ -816,11 +884,19 @@ def compile_project(library, id=None, engine="xelatex", timeout_seconds=None, in
         "duration_ms": duration_ms,
         "pdf_path": pdf_relative,
         "pages": pages,
+        "pdf_updated": bool(pdf_updated),
+        "pdf_built_at": pdf_built_at,
         "errors": errors[:40],
         "warnings": warnings,
         "log_tail": output[-LOG_TAIL_CHARACTERS:],
+        "log_excerpt": _log_excerpt(output),
+        "log_truncated": len(output) > LOG_EXCERPT_LIMIT,
         "log_characters": len(output),
-        "limits": {"timeout_seconds": timeout, "log_tail_characters": LOG_TAIL_CHARACTERS},
+        "clean_build": clean_build,
+        "cleaned_count": cleaned_count,
+        "stop_on_first_error": stop_on_first_error,
+        "draft_mode": draft_mode,
+        "limits": {"timeout_seconds": timeout, "log_tail_characters": LOG_TAIL_CHARACTERS, "log_excerpt_characters": LOG_EXCERPT_LIMIT},
     }
     if save_version:
         result["version"] = None
@@ -1121,17 +1197,7 @@ def clean(library, id=None, include_archived=False):
     """Remove only well-known build side files; sources, PDFs and bibliography stay."""
     row = _project(library, id, include_archived)
     root = Path(row["root"])
-    removed, kept = [], []
-    for directory, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [name for name in dirnames if name not in SKIP_DIRECTORIES]
-        for name in filenames:
-            full = Path(directory) / name
-            suffix = ".synctex.gz" if full.name.lower().endswith(".synctex.gz") else full.suffix.lower()
-            if suffix in AUX_SUFFIXES and not full.is_symlink():
-                removed.append(full.relative_to(root).as_posix())
-                full.unlink()
-            elif suffix in {".pdf", ".tex", ".bib"}:
-                kept.append(full.relative_to(root).as_posix())
+    removed, kept = _remove_aux_files(root)
     library.db.execute("UPDATE latex_projects SET modified=? WHERE id=?", (now(), row["id"]))
     library.db.commit()
     return {"id": row["id"], "removed": sorted(removed)[:500], "removed_count": len(removed), "kept": sorted(kept)[:200], "limits": {"listed": 500}}
@@ -1182,7 +1248,7 @@ ACTIONS = {
     "latex_pdf_text": (latex_retrieval.pdf_text, ("id", "path", "page", "pages", "expected_root", "expected_binding_generation")),
     "latex_lint": (lint, ("id", "mode", "main_path", "paths", "include_archived")),
     "latex_write": (write, ("id", "path", "content", "expected_revision", "origin", "include_archived")),
-    "latex_compile": (compile_project, ("id", "engine", "timeout_seconds", "include_archived", "save_version", "local_web")),
+    "latex_compile": (compile_project, ("id", "engine", "timeout_seconds", "include_archived", "save_version", "local_web", "stop_on_first_error", "clean_build", "draft_mode")),
     "latex_pdf_pages": (pdf_pages, ("id", "include_archived")),
     "latex_pdf_page": (pdf_page, ("id", "page", "scale", "include_archived")),
     "latex_pdf_search": (latex_pdf_search.search, ("id", "query", "start_page", "expected_version", "version_id", "review_pdf_version")),

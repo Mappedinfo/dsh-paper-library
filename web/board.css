@@ -240,3 +240,67 @@ body:has(#library-return-to-dsh) #board-view:fullscreen.has-paper-flow .board-fl
 body:has(#library-return-to-dsh) #board-view.has-paper-flow .board-flow-host.paper-flow-host-fullscreen .board-flow-host-tools > .return-to-dsh { display: inline-flex; }
 body.board-focused #library-return-to-dsh,
 body:has(#board-view:fullscreen, #board-view.has-paper-flow .board-flow-host.paper-flow-host-fullscreen) #library-return-to-dsh { display: none; }
+
+/* Batch 4: compact bottom context dock + ⋯ tool menu (original buttons move, never duplicate). */
+.board-context-dock{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:6px;max-width:calc(100% - 20px);padding:5px 7px;border:1px solid var(--dsw-alias-border-l1,var(--line));border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-elevated,var(--paper));box-shadow:0 8px 24px rgba(15,25,20,.12)}
+.board-dock-tools,.board-dock-actions{display:flex;align-items:center;gap:3px;flex-wrap:nowrap}
+.board-dock-actions{padding-left:6px;border-left:1px solid var(--dsw-alias-border-l1,var(--line))}
+.board-context-dock .board-tool,.board-context-dock .button{padding:4px 8px;font-size:12px;min-height:28px;white-space:nowrap}
+.board-tools[hidden]{display:none}
+.board-more-panel.board-menu{min-width:min(320px,calc(100vw - 16px));max-width:min(360px,calc(100vw - 16px));max-height:min(560px,calc(100vh - 20px));gap:8px;padding:10px 12px;font-size:12px;border-color:var(--dsw-alias-border-l1,var(--line));border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-elevated,var(--paper));color:var(--dsw-alias-label-primary,var(--ink))}
+.board-more-panel.is-open{display:flex}
+.board-more-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.board-more-heading strong{font-size:13px}
+.board-more-list{display:flex;flex-direction:column;gap:3px}
+.board-more-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--dsw-alias-border-l1,var(--line))}
+.board-more-slot{flex:1;min-width:0;display:flex;align-items:center}
+.board-more-slot .board-tool{width:100%;text-align:left;justify-content:flex-start;padding:4px 8px;font-size:12px;min-height:28px}
+.board-more-current-label{font-size:12px;color:var(--dsw-alias-label-secondary,var(--muted))}
+.board-pin-toggle{font-size:11px;padding:2px 8px;min-height:26px;flex:none}
+.board-pin-toggle[aria-pressed="true"]{border-color:var(--dsw-alias-link);color:var(--dsw-alias-link);background:var(--dsw-alias-interactive-bg-hover)}
+.board-more-secondary{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.board-more-secondary .button{justify-content:flex-start;text-align:left;font-size:12px;padding:4px 8px;min-height:28px}
+.board-more-secondary>[hidden]{display:none}
+.board-link-direction-field{justify-content:space-between;color:var(--dsw-alias-label-secondary,var(--muted));font-size:12px}
+.board-link-direction-field select{padding:4px 8px;font-size:12px}
+.board-more-note{margin:0;line-height:1.5}
+
+/* Board-scoped find bar and delete-undo toast float over the stage without blocking the canvas. */
+.board-find-bar{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:26;display:flex;align-items:center;gap:5px;max-width:calc(100% - 20px);padding:6px 8px;border:1px solid var(--dsw-alias-border-l1,var(--line));border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-elevated,var(--paper));box-shadow:0 8px 22px rgba(15,25,20,.14);font-size:12px}
+.board-find-bar[hidden]{display:none}
+.board-find-bar .board-find-input{width:min(240px,42vw);min-width:100px;padding:4px 8px;font:inherit;font-size:12px;border:1px solid var(--dsw-alias-border-l1,var(--line));border-radius:6px;background:var(--dsw-alias-bg-base,var(--paper));color:var(--dsw-alias-label-primary,var(--ink))}
+.board-find-bar .board-find-count{min-width:40px;text-align:center;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,var(--muted));font-size:11px}
+.board-find-bar .button{font-size:12px;padding:3px 7px;min-height:26px;white-space:nowrap}
+.board-find-bar .board-find-close{min-width:26px;padding:3px 5px}
+.board-delete-undo{position:absolute;bottom:64px;left:50%;transform:translateX(-50%);z-index:26;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px);padding:6px 10px;border:1px solid var(--dsw-alias-border-l1,var(--line));border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-elevated,var(--paper));box-shadow:0 6px 18px rgba(15,25,20,.14);font-size:12px;color:var(--dsw-alias-label-primary,var(--ink));white-space:nowrap}
+.board-delete-undo[hidden]{display:none}
+.board-delete-undo .board-delete-undo-btn{font-size:12px;padding:2px 10px;min-height:26px;color:var(--dsw-alias-link)}
+
+/* Semantic zoom (<30%): keep title/first line, year meta and node tint; drop body lines & handles. */
+.board-semantic-zoom .board-node .board-node-text[data-line]:not([data-line="0"]){display:none}
+.board-semantic-zoom .board-node .board-node-handle,.board-semantic-zoom .board-node .board-node-fold,.board-semantic-zoom .board-edge-label{display:none}
+.board-semantic-zoom .board-node-shape{stroke-width:2.4}
+.board-node.is-find-flash .board-node-shape{stroke:var(--dsw-alias-link);stroke-width:4;animation:board-find-flash 1.3s ease-out}
+@keyframes board-find-flash{0%{stroke-width:7}35%{stroke-width:4}65%{stroke-width:6}100%{stroke-width:2.4}}
+
+#board-view.board-narrow .board-toolbar{gap:4px;padding:6px 8px}
+#board-view.board-narrow .board-toolbar .button,#board-view.board-narrow .board-toolbar .board-tool{padding:4px 7px;font-size:11px;min-height:28px}
+#board-view.board-narrow .board-context-dock{max-width:calc(100% - 16px);bottom:8px;overflow-x:auto;justify-content:flex-start}
+#board-view.board-narrow .board-context-dock .board-tool,#board-view.board-narrow .board-context-dock .button{padding:4px 6px;font-size:11px}
+#board-view.board-narrow .board-find-bar{width:calc(100% - 16px);flex-wrap:wrap}
+#board-view.board-narrow .board-find-bar .board-find-input{flex:1;width:auto}
+
+/* Board canvas gets the full workspace height even when the shared paper rail is open beside it. */
+@media (min-width: 641px) {
+  body.board-mode:not(.board-focused) .workspace,
+  body.board-mode:not(.board-focused) .workspace.shared-sidebar-open { display: grid !important; grid-template-columns: var(--rail-width, 235px) minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
+  body.board-mode:not(.board-focused) .workspace > .library-pane { display: flex !important; grid-column: 1 !important; grid-row: 1 !important; position: relative; width: auto; height: 100%; }
+  body.board-mode:not(.board-focused) .workspace > #board-view { display: flex !important; grid-column: 2 !important; grid-row: 1 !important; width: 100%; height: 100%; }
+  body.board-mode:not(.board-focused) .workspace > .detail-pane,
+  body.board-mode:not(.board-focused) .workspace > .reading-rail-resizer { display: none !important; }
+}
+@media (max-width: 640px) {
+  body.board-mode .workspace, body.board-mode .workspace.shared-sidebar-open { display: flex !important; flex-direction: column !important; }
+  body.board-mode .library-pane { display: none !important; }
+  body.board-mode #board-view { flex: 1 1 auto !important; width: 100% !important; max-width: 100% !important; height: auto !important; min-height: 0 !important; }
+}

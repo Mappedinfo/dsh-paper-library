@@ -120,6 +120,7 @@ window.PaperReadingPanels = (() => {
       render();
     }
     if(sidebarToggle)listen(sidebarToggle,'click',()=>{if(canToggleRail())setRailVisible(!railVisible());});
+    const setAttrIfChanged=(el,name,value)=>{if(el&&el.getAttribute(name)!==String(value))el.setAttribute(name,String(value));};
     function render(emit=true) {
       if(disposed)return;
       root.dataset.readingSide=side;root.classList.toggle('has-reading-sidebar',Boolean(sidebar)&&(!libraryRoot||sidebar==='metadata')&&!aside.classList.contains('paper-floating-positioned'));
@@ -132,7 +133,7 @@ window.PaperReadingPanels = (() => {
       if(sidebarToggle){
         const expanded = railToggleAvailable && railVisible();
         sidebarToggle.hidden=!railToggleAvailable;
-        sidebarToggle.setAttribute('aria-checked',String(expanded));
+        setAttrIfChanged(sidebarToggle,'aria-checked',String(expanded));
         sidebarToggle.title=expanded?'收起侧边栏':'展开侧边栏';
       }
       if(libraryRoot){
@@ -146,14 +147,14 @@ window.PaperReadingPanels = (() => {
         libraryRoot.parentNode.dataset.sidebarSide=(annotationActive||externalActive)?side:'left';
         libraryTab.hidden=externalActive;
         annotationsTab.hidden=externalActive;
-        libraryTab.setAttribute('aria-selected',String(!annotations&&!externalActive&&!selectedExtra));libraryTab.tabIndex=annotations||externalActive||selectedExtra?-1:0;
-        annotationsTab.setAttribute('aria-selected',String(annotations));annotationsTab.tabIndex=annotations?0:-1;annotationsTab.disabled=externalActive||(!annotationContext&&(!paper||paper.archived));
+        setAttrIfChanged(libraryTab,'aria-selected',String(!annotations&&!externalActive&&!selectedExtra));libraryTab.tabIndex=annotations||externalActive||selectedExtra?-1:0;
+        setAttrIfChanged(annotationsTab,'aria-selected',String(annotations));annotationsTab.tabIndex=annotations?0:-1;annotationsTab.disabled=externalActive||(!annotationContext&&(!paper||paper.archived));
         for(const panel of extraPanels.values()){
           const active=selectedExtra===panel.id;
-          panel.tab.hidden=panel.reading?externalActive:!externalActive;panel.tab.disabled=panel.reading&&(!paper||paper.archived);panel.tab.setAttribute('aria-selected',String(active));panel.tab.tabIndex=active?0:-1;
+          panel.tab.hidden=panel.reading?externalActive:!externalActive;panel.tab.disabled=panel.reading&&(!paper||paper.archived);setAttrIfChanged(panel.tab,'aria-selected',String(active));panel.tab.tabIndex=active?0:-1;
           panel.element.hidden=!active;
         }
-        const direction=side==='left'?'移至右侧':'移至左侧';sharedMove.title=direction;sharedMove.setAttribute('aria-label',direction);
+        const direction=side==='left'?'移至右侧':'移至左侧';sharedMove.title=direction;setAttrIfChanged(sharedMove,'aria-label',direction);
       }
       if(resizer)resizer.hidden=!((annotationActive||externalActive)&&sharedOpen);
       if(metadataRoot.tagName==='DIALOG') {
@@ -161,7 +162,7 @@ window.PaperReadingPanels = (() => {
         else if(sidebar!=='metadata'&&metadataRoot.open)metadataRoot.close();
       }
       chat.hidden=!chatOpen;chatBody.hidden=collapsed;conversationRoot.hidden=!chatOpen||collapsed;
-      chat.classList.toggle('is-collapsed',collapsed);collapse.textContent=collapsed?'展开':'收起';collapse.setAttribute('aria-expanded',String(!collapsed));
+      chat.classList.toggle('is-collapsed',collapsed);collapse.textContent=collapsed?'展开':'收起';setAttrIfChanged(collapse,'aria-expanded',String(!collapsed));
       chatTitle.textContent=paper?.title?`论文对话 · ${paper.title}`:'论文对话';chatTitle.title=paper?.title||'';
       if(emit)notify();
     }
@@ -173,8 +174,25 @@ window.PaperReadingPanels = (() => {
       if(floatingChat&&chat.parentNode!==globalHost)globalHost.append(chat);
     }
     function known(name) {const canonical=panelAliases.get(name)||name;if(!names.has(canonical)&&!extraPanels.has(canonical))throw new Error('Unknown reading panel');return canonical;}
-    function show(name) {
+    let softRevealTimer = null;
+    function softReveal(name) {
+      const canonical = panelAliases.get(name) || name;
+      if (disposed || (!names.has(canonical) && !extraPanels.has(canonical))) return false;
+      const open = visible(canonical);
+      if (open) return true;
+      // Zotero 7.0.9 style: clicking a highlight in the PDF never steals the rail tab.
+      // Leave only a quiet badge on the annotations tab; card linking scrolls when open.
+      const tab = canonical === 'annotations' ? annotationsTab : null;
+      if (tab?.classList) {
+        tab.classList.toggle('soft-reveal-pending', true);
+        if (softRevealTimer !== null) window.clearTimeout(softRevealTimer);
+        softRevealTimer = window.setTimeout(() => { softRevealTimer = null; tab.classList.toggle('soft-reveal-pending', false); }, 1800);
+      }
+      return false;
+    }
+    function show(name, options = {}) {
       name=known(name);if(disposed)return false;
+      if (options?.fromPdfClick) return softReveal(name);
       // A panel another surface owns needs no paper: it belongs to that surface, not the reader.
       if(extraPanels.has(name)){const panel=extraPanels.get(name);if(panel.reading&&(!paper||paper.archived))return false;externalActive=!panel.reading;sidebar=name;sharedOpen=true;if(panel.reading)sharedHidden=false;render();panel.onShow?.();return true;}
       if(name!=='metadata'&&!(name==='annotations'&&annotationContext)&&(!paper||paper.archived)){toast?.('请先打开一篇可阅读的文献。',true);return false;}
@@ -237,8 +255,8 @@ window.PaperReadingPanels = (() => {
     for(const panel of [aside,chat])listen(panel,'keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();close(panel===chat?'chat':sidebar);}});
     if(libraryRoot)listen(libraryRoot,'keydown',event=>{if(event.key==='Escape'&&sidebar==='annotations'&&!event.defaultPrevented){event.preventDefault();sharedOpen=false;close('annotations');}});
     render(false);
-    return {toggle,show,close,setSide,paperChanged,setReadingActive,showLibrary,visible,registerPanel,setExternal,setAnnotationContext(value){annotationContext=Boolean(value);if(!annotationContext&&(!paper||paper.archived)&&sidebar==='annotations'){sidebar=null;sharedOpen=false;}render(false);},ready:Promise.all([ready,layoutReady]).then(()=>undefined),dispose(){
-      if(disposed)return;disposed=true;observer?.disconnect();for(const off of listeners)off();
+    return {toggle,show,softReveal,close,setSide,paperChanged,setReadingActive,showLibrary,visible,registerPanel,setExternal,setAnnotationContext(value){annotationContext=Boolean(value);if(!annotationContext&&(!paper||paper.archived)&&sidebar==='annotations'){sidebar=null;sharedOpen=false;}render(false);},ready:Promise.all([ready,layoutReady]).then(()=>undefined),dispose(){
+      if(disposed)return;disposed=true;if(softRevealTimer!==null)window.clearTimeout(softRevealTimer);observer?.disconnect();for(const off of listeners)off();
       if(lastChatVisible)onChatVisibility?.(false);
       for(const {element,parent,next,hidden,open} of originals){
         if(element.tagName==='DIALOG'&&element.open&&!open)element.close();

@@ -4,6 +4,7 @@ import { ANNOTATION_SOURCE } from './annotation-references.mjs'
 import { BOARD_SOURCE } from './board-references.mjs'
 import { createPaperReferences, paperReferenceToken, PAPER_SOURCE } from './paper-references.mjs'
 import { paperTabAddress, paperTabKind, paperTabId } from './paper-tabs.mjs'
+import { createIframeHostBridge } from './host-bridge.mjs'
 import {
   QUICK_MODAL_ID, bindingDefaults, registerShortcutsSafely, buildQuickCommands,
   createQuickOpenController, createPaperUserTextRules, toggleSidebarFullscreen, registerCommandSafely,
@@ -150,7 +151,9 @@ export function installPaperHostFeatures(ctx, { window, annotationReferences, bo
 
   let quickOpen
   const commands = buildQuickCommands({ openTabKind: kind => ctx.sidebarRight.openTab(kind), quickOpen: { open: () => quickOpen.open() } })
-  quickOpen = createQuickOpenController({ paperReferences, commands, openPaper: (id, title) => openPaperWrapped(id, title) })
+  const iframeHostBridge = createIframeHostBridge({ window, contextMenus })
+  quickOpen = createQuickOpenController({ paperReferences, commands, openPaper: (id, title) => openPaperWrapped(id, title), bridge: { listSymbols: (q) => iframeHostBridge.listSymbols(q), getContextKind: () => iframeHostBridge.getContextKind(), jumpSymbol: item => iframeHostBridge.jumpSymbol(item), jumpLocation: q => iframeHostBridge.jumpLocation(q) } })
+  ctx.effect(() => iframeHostBridge.start(), 'paper-library: iframe host bridge')
   ctx.effect(() => () => { quickOpen.dispose(); paperReferences.dispose() }, 'paper-library: host feature stores')
 
   if (shortcuts?.register) {

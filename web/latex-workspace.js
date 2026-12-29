@@ -67,6 +67,15 @@ window.PaperLatexWorkspace = (() => {
     let pageGeometry = []; let syncFlash = null;
     let dirty = false, saving = false, compiling = false, disposed = false, timer = null, compileTimer = null, generation = 0, saveQueue = Promise.resolve();
     let lastBuildOk = null, autoPaused = false, pendingCompile = false;
+    const buildState = { phase: 'idle', exitCode: null, timedOut: false, startedAt: null };
+    const problems = { errors: [], warnings: [], typesetting: [], rawLog: '', parsedAt: null };
+    const pdfState = { status: 'none', pageCount: 0, builtAt: null, stamp: null };
+    let stopOnFirstError = false, draftMode = false, autoFailCount = 0, autoCircuitOpen = false;
+    let recoveryBusy = false, fontHelpOpen = false, problemCursor = -1, problemScope = 'errors', logsFilter = 'all';
+    let lastSuccessfulBuiltAt = null, sourceEditedSinceBuild = false, synctexFailed = false;
+    let focusMode = false, isNarrow = false, narrowSurface = 'source';
+    let lastCompileResult = null;
+    const logParser = () => window.PaperLatexLogParser || null;
     const rendered = new Map();
     const pdfLoads = new Map();
     let pdfWindowKey = '', pdfStages = new Map(), pdfPriority = new Set(), pdfScrollTop = 0, pdfScrollDirection = 1, pdfRenderedWidth = 0;
@@ -123,13 +132,29 @@ window.PaperLatexWorkspace = (() => {
     const projectSelect = make('select'); projectSelect.id = 'latex-project'; projectSelect.setAttribute('aria-label', '选择 LaTeX 项目');
     const favoriteProject=make('button','button subtle latex-project-favorite','☆');favoriteProject.id='latex-project-favorite';favoriteProject.type='button';favoriteProject.setAttribute('aria-label','收藏当前项目');favoriteProject.setAttribute('aria-pressed','false');favoriteProject.disabled=true;
     const memoryRetry=make('button','button subtle','重试保存位置');memoryRetry.id='latex-project-memory-retry';memoryRetry.type='button';memoryRetry.hidden=true;
+    const engineSelect = make('select'); engineSelect.id = 'latex-engine-select'; engineSelect.title = '选择 LaTeX 编译引擎';
+    engineSelect.setAttribute('aria-label', 'LaTeX 编译引擎');
+    for (const [value, label] of [['xelatex', 'XeLaTeX'], ['pdflatex', 'pdfLaTeX'], ['lualatex', 'LuaLaTeX']]) { const option = make('option', '', label); option.value = value; engineSelect.append(option); }
+    engineSelect.value = 'xelatex';
     const compile = make('button', 'button primary', '编译'); compile.id = 'latex-compile'; compile.type = 'button';
+    const compileOptions = make('details', 'latex-compile-options'); compileOptions.id = 'latex-compile-options';
+    const compileOptionsSummary = make('summary', 'button subtle', '编译选项'); compileOptionsSummary.title = '编译选项（遇错即停、草稿模式、清理缓存）';
+    const compileOptionsMenu = make('div', 'latex-compile-options-menu');
+    const optionStopLabel = make('label', 'latex-check'); const optionStop = make('input'); optionStop.type = 'checkbox'; optionStop.id = 'latex-opt-stop-on-error'; optionStopLabel.append(optionStop, make('span', '', '遇错即停（-halt-on-error）'));
+    const optionDraftLabel = make('label', 'latex-check'); const optionDraft = make('input'); optionDraft.type = 'checkbox'; optionDraft.id = 'latex-opt-draft-mode'; optionDraftLabel.append(optionDraft, make('span', '', '草稿模式（不渲染图片）'));
+    const optionAutoLabel = make('label', 'latex-check'); const optionAuto = make('input'); optionAuto.type = 'checkbox'; optionAuto.id = 'latex-opt-auto-compile'; optionAutoLabel.append(optionAuto, make('span', '', '自动编译'));
+    const optionClean = make('button', 'button subtle', '清除缓存并从头编译'); optionClean.type = 'button'; optionClean.id = 'latex-opt-clean-build';
+    compileOptionsMenu.append(optionStopLabel, optionDraftLabel, optionAutoLabel, optionClean);
+    compileOptions.append(compileOptionsSummary, compileOptionsMenu);
+    const stopModeChip = make('button', 'button subtle latex-stop-mode-chip', '遇错即停'); stopModeChip.id = 'latex-stop-mode-chip'; stopModeChip.type = 'button'; stopModeChip.hidden = true;
+    stopModeChip.title = '当前为遇错即停模式；点击切回尽量继续编译（-f）';
     const diagnosticsToggle = make('button', 'button subtle latex-diagnostics-toggle', '编译状态'); diagnosticsToggle.id = 'latex-diagnostics-toggle'; diagnosticsToggle.type = 'button';
     diagnosticsToggle.setAttribute('aria-expanded', 'false'); diagnosticsToggle.setAttribute('aria-controls', 'latex-errors');
     diagnosticsToggle.hidden = true;
     const autoToggle = make('button', 'button subtle paper-switch', '自动编译');
     autoToggle.id = 'latex-auto-state'; autoToggle.type = 'button';
     autoToggle.setAttribute('role', 'switch'); autoToggle.setAttribute('aria-label', '自动编译');
+    const autoResume = make('button', 'button subtle latex-auto-resume', '恢复自动编译'); autoResume.id = 'latex-auto-resume'; autoResume.type = 'button'; autoResume.hidden = true;
     const editorFontControls = make('div', 'latex-editor-font-controls'); editorFontControls.setAttribute('role','group'); editorFontControls.setAttribute('aria-label','写作字体与字号');
     const editorFont = make('select'); editorFont.id='latex-editor-font'; editorFont.setAttribute('aria-label','写作字体'); editorFont.title='源码编辑器字体';
     for (const [value,label] of EDITOR_FONTS) { const option=make('option','',label);option.value=value;editorFont.append(option); }
@@ -162,6 +187,17 @@ window.PaperLatexWorkspace = (() => {
       button.setAttribute('aria-pressed', String(mode === 'split')); button.addEventListener('click', () => setLayout(mode));
       layoutButtons.set(mode, button); layoutControls.append(button);
     }
+    const narrowSwitch = make('div', 'latex-narrow-switch'); narrowSwitch.id = 'latex-narrow-switch'; narrowSwitch.setAttribute('role', 'group'); narrowSwitch.setAttribute('aria-label', '窄屏显示区域');
+    const narrowButtons = new Map(), narrowLogsCount = make('span', 'latex-narrow-badge');
+    narrowLogsCount.hidden = true;
+    for (const [mode, label] of [['source', '代码'], ['pdf', 'PDF'], ['logs', '日志']]) {
+      const button = make('button', 'button subtle latex-narrow-button', label); button.type = 'button'; button.id = `latex-narrow-${mode}`;
+      button.setAttribute('aria-pressed', String(mode === 'source'));
+      if (mode === 'logs') { const text = make('span', '', label); button.textContent = ''; button.append(text, narrowLogsCount); }
+      narrowButtons.set(mode, button); narrowSwitch.append(button);
+    }
+    const focusToggle = make('button', 'button subtle paper-switch latex-focus-toggle', '专注'); focusToggle.id = 'latex-focus-mode-toggle'; focusToggle.type = 'button';
+    focusToggle.setAttribute('aria-pressed', 'false'); focusToggle.title = '专注模式：隐藏导航与排版工具 (Ctrl+Shift+M)';
     const editorModeSelect = make('select'); editorModeSelect.id = 'latex-editor-mode'; editorModeSelect.setAttribute('aria-label', '编辑模式');
     for (const [value, label] of [['source', '源码'], ['visual', '所见即所得']]) { const option = make('option', '', label); option.value = value; editorModeSelect.append(option); }
     editorModeSelect.value = 'source'; editorModeSelect.title = '切换编辑方式；共用同一份 LaTeX 源码和保存记录';
@@ -472,6 +508,7 @@ window.PaperLatexWorkspace = (() => {
     const gutter = make('div', 'latex-gutter'); gutter.id = 'latex-gutter'; gutter.setAttribute('aria-hidden', 'true');
     const editor = make('textarea'); editor.id = 'latex-editor'; editor.spellcheck = false; editor.autocomplete = 'off'; editor.setAttribute('aria-label', 'LaTeX 源文件内容');
     editorWrap.append(gutter, editor);
+    const peekBar = make('div', 'latex-diagnostic-peek'); peekBar.id = 'latex-diagnostic-peek'; peekBar.hidden = true; peekBar.setAttribute('role', 'status');
     let sourceEditor = null;
     try { sourceEditor = window.PaperLatexEditor?.create?.(editor, editorWrap, {
       search: searchLibraryCitation,
@@ -494,7 +531,7 @@ window.PaperLatexWorkspace = (() => {
     swapPanes.addEventListener('click', () => { setPaneOrder(paneOrder === 'source-first' ? 'pdf-first' : 'source-first'); if (layout !== 'split') setLayout('split'); });
     sourceSearch.hidden = !sourceEditor;
     sourceSearch.addEventListener('click', () => sourceEditor?.openSearch());
-    left.append(breadcrumb, formatBar, sourceToolsMenu, formulaHost, spellResults, translateResults, editorWrap);
+    left.append(breadcrumb, formatBar, sourceToolsMenu, formulaHost, spellResults, translateResults, editorWrap, peekBar);
 
     const splitter = make('div', 'latex-splitter'); splitter.id = 'latex-splitter'; splitter.setAttribute('role', 'separator');
     splitter.setAttribute('aria-orientation', 'vertical'); splitter.setAttribute('aria-label', '调整源码与预览宽度'); splitter.tabIndex = 0;
@@ -529,8 +566,9 @@ window.PaperLatexWorkspace = (() => {
     const darkPdfToggle = make('button', 'button subtle latex-layout-button', '深色 PDF'); darkPdfToggle.id = 'latex-pdf-dark'; darkPdfToggle.type = 'button';
     darkPdfToggle.setAttribute('aria-pressed', 'false'); darkPdfToggle.title = '切换 PDF 页面配色';
     pdfDisplay.append(zoomSelect, spreadToggle, darkPdfToggle);
-    toolbar.append(title, projectSelect, favoriteProject, memoryRetry, mainLabel, saveState, compile, editorFontControls, autoToggle, diagnosticsToggle, navToggle, hostFullscreen, aiToggle, reviewToggle, sidebarDivider, editorModeSelect, layoutControls, swapPanes, pdfDisplay);
+    toolbar.append(title, projectSelect, favoriteProject, memoryRetry, mainLabel, saveState, engineSelect, compile, compileOptions, stopModeChip, editorFontControls, autoToggle, autoResume, diagnosticsToggle, navToggle, hostFullscreen, aiToggle, reviewToggle, sidebarDivider, editorModeSelect, narrowSwitch, layoutControls, swapPanes, pdfDisplay, focusToggle);
     const renderState = make('span', 'latex-render-state'); renderState.id = 'latex-render-state'; renderState.setAttribute('role', 'status');
+    const pdfStatusPill = make('span', 'latex-pdf-state-pill'); pdfStatusPill.id = 'latex-pdf-state-pill'; pdfStatusPill.setAttribute('role', 'status'); pdfStatusPill.hidden = true;
     const pdfTools = make('div', 'latex-pdf-tools');
     for (const [mode, label] of [['select', '选择'], ['highlight', '高亮'], ['underline', '下划线'], ['strikeout', '删除线'], ['comment', '批注'], ['note', '区域']]) {
       const button = make('button', 'button subtle', label); button.type = 'button'; button.id = `latex-tool-${mode}`;
@@ -544,7 +582,7 @@ window.PaperLatexWorkspace = (() => {
     const toPdf = make('button', 'button subtle', '跳到 PDF'); toPdf.id = 'latex-synctex-forward'; toPdf.type = 'button';
     toPdf.title = '把编辑器光标所在行定位到 PDF（SyncTeX）；双击 PDF 可反向跳到源码';
     toPdf.setAttribute('aria-label', '从光标行跳到 PDF 对应位置');
-    previewHead.append(pagePrev, pageLabel, pageNext, toPdf, renderState);
+    previewHead.append(pagePrev, pageLabel, pageNext, toPdf, renderState, pdfStatusPill);
     const preview = make('div', 'latex-preview'); preview.id = 'latex-preview';
     const selectionHighlight = make('button', 'button latex-selection-highlight', '添加高亮');
     selectionHighlight.type = 'button'; selectionHighlight.hidden = true;
@@ -557,8 +595,14 @@ window.PaperLatexWorkspace = (() => {
         clearPdfSelection(); window.getSelection()?.removeAllRanges();
       }
     });
-    const errors = make('ul', 'latex-errors'); errors.id = 'latex-errors'; errors.hidden = true;
-    panePdf.append(syncHint, preview);
+    const syncBar = make('div', 'latex-sync-bar');
+    const synctexStaleChip = make('button', 'button subtle latex-synctex-stale', 'SyncTeX 映射可能已过期 · 点击重编');
+    synctexStaleChip.id = 'latex-synctex-stale'; synctexStaleChip.type = 'button'; synctexStaleChip.hidden = true;
+    synctexStaleChip.addEventListener('click', () => void compileOnce('manual'));
+    syncBar.append(syncHint, synctexStaleChip);
+    const errors = make('div', 'latex-errors latex-logs-overlay'); errors.id = 'latex-errors'; errors.hidden = true;
+    errors.setAttribute('role', 'region'); errors.setAttribute('aria-label', '编译日志');
+    panePdf.append(syncBar, preview, errors);
     const paneMedia = make('div', 'latex-pane'); paneMedia.id = 'latex-pane-media'; paneMedia.setAttribute('role', 'tabpanel');
     paneMedia.setAttribute('aria-label', '媒体预览');
     const mediaHead = make('div', 'latex-preview-head');
@@ -640,7 +684,7 @@ window.PaperLatexWorkspace = (() => {
     footer.append(conflictBar, status);
     const topbar = make('div', 'latex-topbar'); topbar.append(toolbar, menu);
     const editorSurface = make('div', 'latex-editor-surface');
-    editorSurface.append(topbar, errors, content, footer);
+    editorSurface.append(topbar, content, footer);
     view.append(navigator, editorSurface);
     let layout = 'split', paneOrder = 'source-first', editorMode = 'source';
     function setPaneOrder(order) {
@@ -671,6 +715,45 @@ window.PaperLatexWorkspace = (() => {
       sourceEditor?.requestMeasure?.();
       scheduleProjectMemory();
     }
+    function setFocusMode(on) {
+      focusMode = Boolean(on);
+      view.classList.toggle('latex-focus-mode', focusMode);
+      focusToggle.setAttribute('aria-pressed', String(focusMode));
+      focusToggle.classList.toggle('active', focusMode);
+      focusToggle.textContent = focusMode ? '退出专注' : '专注';
+      if (focusMode) closeSourceTools();
+    }
+    function applyNarrowSurface() {
+      view.dataset.narrowSurface = narrowSurface;
+      for (const [name, button] of narrowButtons) {
+        const active = name === narrowSurface;
+        button.setAttribute('aria-pressed', String(active));
+        button.classList.toggle('active', active);
+      }
+      const count = problems.errors.length || problems.warnings.length || 0;
+      narrowLogsCount.textContent = count ? String(count) : '';
+      narrowLogsCount.hidden = !count;
+    }
+    function setNarrowSurface(name) {
+      if (!narrowButtons.has(name)) return;
+      narrowSurface = name;
+      if (name === 'logs') { setTab('pdf'); setDiagnosticsOpen(true); }
+      else if (name === 'pdf') setTab('pdf');
+      applyNarrowSurface();
+    }
+    function updateNarrowState() {
+      const width = view.clientWidth || view.getBoundingClientRect?.().width || 0;
+      const nextNarrow = Boolean(width && width < 640);
+      if (nextNarrow !== isNarrow) {
+        isNarrow = nextNarrow;
+        view.classList.toggle('latex-narrow', isNarrow);
+        if (!isNarrow) delete view.dataset.narrowSurface;
+        if (isNarrow && logsFilter === 'all' && !problems.errors.length && narrowSurface === 'logs') narrowSurface = 'source';
+      }
+      if (isNarrow) applyNarrowSurface();
+    }
+    for (const [name, button] of narrowButtons) button.addEventListener('click', () => setNarrowSurface(name));
+    focusToggle.addEventListener('click', () => setFocusMode(!focusMode));
     function setNavigatorVisible(visible) {
       if (navigator.hidden === !visible) return;
       navigator.hidden = !visible;
@@ -740,9 +823,16 @@ window.PaperLatexWorkspace = (() => {
       editor.setSelectionRange(target.selectionStart, target.selectionEnd);
       reviewer.beginSource();
     });
+    function updateSynctexStaleChip() {
+      const hasPdf = Boolean(pageCount || pdfState.builtAt || lastSuccessfulBuiltAt || project?.pdf_present);
+      const show = pdfState.status === 'stale-previous-good' || synctexFailed || (hasPdf && (dirty || sourceEditedSinceBuild));
+      synctexStaleChip.hidden = !show;
+      synctexStaleChip.textContent = synctexFailed ? '重新编译刷新映射' : 'SyncTeX 映射可能已过期 · 点击重编';
+    }
     function updateSyncHint() {
       const position = pageCount ? `${pdfPageLabel()} · ` : '';
       syncHint.textContent = position + (pdfSource.kind === 'version' ? '历史版本只读预览；当前源码不能与此 PDF 同步定位或写入批注。' : (dirty ? '源码有未保存修改；PDF 仍属于上次编译，双击定位暂停。' : (pdfBuild?.reason || '编译后可双击正文定位源码；自审批注保存在审阅副本。')));
+      updateSynctexStaleChip();
     }
 
     function say(text, error = false) { status.textContent = text; status.classList.toggle('error', error); }
@@ -796,6 +886,7 @@ window.PaperLatexWorkspace = (() => {
     preview.addEventListener('scroll',scheduleProjectMemory);
     editor.addEventListener('scroll', () => { gutter.scrollTop = editor.scrollTop; });
     editor.addEventListener('input', () => {
+      sourceEditedSinceBuild = true;
       dirty = true; pendingConflict = null; conflictBar.hidden = true; lineNumbers(); setSaveState('未保存', 'dirty'); scheduleSave();
       projectSearch?.reset('source');
       updateSyncHint(); if (!sourceEditor) updateNavigatorActive(); scheduleSpelling();
@@ -1158,6 +1249,8 @@ window.PaperLatexWorkspace = (() => {
       settingStarter.checked = settings.latex_starter !== false;
       settingAuto.checked = settings.latex_auto_compile !== false;
       settingEngine.value = settings.latex_engine || 'xelatex';
+      engineSelect.value = settingEngine.value;
+      optionAuto.checked = settings.latex_auto_compile !== false;
       settingTheme.value = settings.latex_theme || 'system';
       view.dataset.latexTheme = settingTheme.value;
       const chosenFont=EDITOR_FONTS.find(([id])=>id===settings.latex_editor_font)||EDITOR_FONTS[0];
@@ -1560,6 +1653,7 @@ window.PaperLatexWorkspace = (() => {
       resetPdfSource({ kind: 'current' });
       projectSelect.value = project.id;
       errors.textContent = ''; errors.hidden = true; diagnosticsToggle.hidden = true; diagnosticsToggle.setAttribute('aria-expanded', 'false');
+      resetBuildChannels({ keepPdf: Boolean(project.pdf_present) });
       reviewer?.reset(); pdfBuild = null; updateSyncHint();
       file = null; revision = null; editor.value = ''; editor.disabled = true; lineNumbers();
       pageCount = 0; pageGeometry = []; pdfVersion = ''; resetMedia();
@@ -1621,6 +1715,7 @@ window.PaperLatexWorkspace = (() => {
       outlineList.textContent = ''; mediaList.textContent = ''; mainSelect.textContent = ''; currentFile.textContent = '选择源文件';
       mainLabel.textContent = ''; setSaveState(''); buildInfo.textContent = '';
       errors.hidden = true; diagnosticsToggle.hidden = true; diagnosticsToggle.setAttribute('aria-expanded', 'false');
+      resetBuildChannels();
       lastBuildOk = null; autoPaused = false; updateAutoToggle();
       if (!view.hidden) notifyContext();
     }
@@ -1830,6 +1925,7 @@ window.PaperLatexWorkspace = (() => {
         syncLocationFields();
         resetPdfSource({ kind: 'current' });
         errors.textContent = ''; diagnosticsToggle.hidden = true; setDiagnosticsOpen(false);
+        resetBuildChannels({ keepPdf: Boolean(project.pdf_present) });
         reviewer?.reset(); pdfBuild = null; updateSyncHint();
         file = null; revision = null; editor.value = ''; editor.disabled = true;
         page = 1; pageGeometry = []; setPreviewMessage('读取主入口…');
@@ -1859,9 +1955,12 @@ window.PaperLatexWorkspace = (() => {
         return false;
       } finally { if (ticket === fileRequest) editor.disabled = !file; }
       if (ticket !== fileRequest || epoch !== generation || id !== project?.id || disposed || !isCurrent()) return false;
+      if (file && file !== read.path) closeDiagnosticPeek();
       cancelTranslation(); file = read.path; revision = read.revision; dirty = false;
       editor.disabled = false; currentFile.textContent = file;
       editor.value = read.content; lineNumbers(); editor.scrollTop = 0; gutter.scrollTop = 0;
+      const magicEngine = logParser()?.parseMagicProgram(editor.value);
+      engineSelect.title = magicEngine && file === project?.main_path ? `编译引擎（源码魔术注释建议 ${magicEngine}）` : '选择 LaTeX 编译引擎';
       setEditorMode(editorMode);
       restoreSourcePosition(options.resume,read);
       patchSourceSearch();
@@ -2277,6 +2376,7 @@ window.PaperLatexWorkspace = (() => {
     }
 
     function requestResize() {
+      updateNarrowState();
       syncNarrowNavigator();
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
@@ -2286,6 +2386,7 @@ window.PaperLatexWorkspace = (() => {
     }
     const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(requestResize) : null;
     resizeObserver?.observe(right);
+    resizeObserver?.observe(view);
     window.addEventListener('resize', requestResize);
     zoomSelect.addEventListener('change', () => { zoom = Number(zoomSelect.value); scheduleProjectMemory();void renderPage(page); });
     spreadToggle.addEventListener('click', () => {
@@ -2507,6 +2608,7 @@ window.PaperLatexWorkspace = (() => {
     async function gotoSource(path, line) {
       if ((path !== file || editor.disabled) && !await openFile(path)) return;
       if (layout === 'pdf') setLayout('split');
+      if (isNarrow) setNarrowSurface('source');
       const lines = editor.value.split('\n');
       const target = Math.min(Math.max(1, line), lines.length);
       let offset = 0;
@@ -2541,7 +2643,8 @@ window.PaperLatexWorkspace = (() => {
         if (result.source_revision && revision !== result.source_revision) { say('目标源码已变化；定位暂停，请重新编译。', true); return; }
         await gotoSource(result.path, result.line);
       } catch (error) {
-        say(`SyncTeX 跳转：${error.message}`, true);
+        synctexFailed = true; updateSynctexStaleChip();
+        say(`未能定位源码（映射可能过期或文件路径含特殊字符），可点「重新编译刷新映射」。${error.message || ''}`, true);
       }
     }
 
@@ -2582,9 +2685,11 @@ window.PaperLatexWorkspace = (() => {
         setTab('pdf');
         if (result.page !== page) await renderPage(result.page);
         await highlightPdf(result);
+        synctexFailed = false; updateSynctexStaleChip();
         say(`${file}:${line} → 第 ${result.page} 页`);
       } catch (error) {
-        say(`SyncTeX 跳转：${error.message}`, true);
+        synctexFailed = true; updateSynctexStaleChip();
+        say(`未能定位 PDF（映射可能过期或文件路径含特殊字符），可点「重新编译刷新映射」。${error.message || ''}`, true);
       }
     }
     toPdf.addEventListener('click', () => void jumpToPdf());
@@ -2593,61 +2698,403 @@ window.PaperLatexWorkspace = (() => {
     function setDiagnosticsOpen(open) {
       errors.hidden = !open;
       diagnosticsToggle.setAttribute('aria-expanded', String(open));
+      if (open) renderLogsOverlay();
     }
     diagnosticsToggle.addEventListener('click', () => setDiagnosticsOpen(errors.hidden));
 
-    // Only make a location actionable if the compiler path resolves exactly to a
-    // text file in the current project tree. Unknown or external paths remain text.
-    function diagnosticLocation(line) {
-      const match = /^(.+):(\d+):\s/.exec(line);
-      if (!match) return null;
-      let path = match[1];
-      const root = (tree?.root || '').replace(/\/$/, '');
-      if (root && path.startsWith(`${root}/`)) path = path.slice(root.length + 1);
-      while (path.startsWith('./')) path = path.slice(2);
-      if (!path || path.startsWith('/') || path.split('/').some(part => part === '..' || part === '.')) return null;
-      if (!(tree?.files || []).some(item => item.kind === 'text' && item.path === path)) return null;
-      const targetLine = Number(match[2]);
-      return Number.isSafeInteger(targetLine) && targetLine > 0 ? { path, line: targetLine } : null;
+    function currentEngine() { return engineSelect.value || settings.latex_engine || committedSettings.latex_engine || 'xelatex'; }
+    function projectTexPaths() {
+      const paths = (tree?.files || []).map(item => item?.path).filter(path => typeof path === 'string' && /\.tex$/i.test(path));
+      if (project?.main_path && !paths.includes(project.main_path)) paths.push(project.main_path);
+      return paths;
+    }
+    function basenameOf(path) { return String(path || '').split('/').filter(Boolean).pop() || ''; }
+    function formatHHMM(value) {
+      if (!value) return '--:--';
+      const date = value instanceof Date ? value : new Date(value);
+      if (Number.isNaN(date.getTime())) return '--:--';
+      return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+    }
+    function updateStopModeChip() {
+      stopModeChip.hidden = !stopOnFirstError;
+      optionStop.checked = stopOnFirstError;
+      optionDraft.checked = draftMode;
+      stopModeChip.textContent = '遇错即停 · 点击切回';
+    }
+    function updatePdfStatusPill() {
+      const count = problems.errors.length || (lastCompileResult?.errors?.length || 0);
+      pdfStatusPill.className = 'latex-pdf-state-pill';
+      if (buildState.phase === 'compiling') {
+        pdfStatusPill.hidden = false; pdfStatusPill.textContent = '编译中…'; pdfStatusPill.classList.add('compiling');
+      } else if (pdfState.status === 'built-with-errors') {
+        pdfStatusPill.hidden = false; pdfStatusPill.textContent = `含 ${count} 个错误构建 · 预览可能不完整`; pdfStatusPill.classList.add('warning');
+      } else if (pdfState.status === 'stale-previous-good') {
+        pdfStatusPill.hidden = false; pdfStatusPill.textContent = `上次成功编译 ${formatHHMM(pdfState.builtAt || lastSuccessfulBuiltAt)}（本次未生成新 PDF）`; pdfStatusPill.classList.add('stale');
+      } else {
+        pdfStatusPill.hidden = true; pdfStatusPill.textContent = '';
+      }
+      applyNarrowSurface();
+    }
+
+    function fallbackJumpTarget(entry, files, mainPath, source) {
+      let raw = String(entry.file || '').replace(/\\/g, '/').replace(/^\.\//, '');
+      const root = String(project?.root || tree?.root || '').replace(/\\/g, '/').replace(/\/$/, '');
+      if (root && raw.toLowerCase().startsWith(`${root.toLowerCase()}/`)) raw = raw.slice(root.length + 1);
+      const texFiles = files.filter(path => /\.tex$/i.test(path));
+      if (raw && /\.tex$/i.test(raw) && !raw.split('/').includes('..')) {
+        const lower = raw.toLowerCase();
+        const match = texFiles.find(path => path.toLowerCase() === lower || lower.endsWith(`/${path.toLowerCase()}`));
+        if (match) return { kind: 'source', path: match, line: entry.line || 1, isFallback: false };
+      }
+      let line = entry.line || 1;
+      if (source) {
+        const rows = source.split('\n');
+        const pattern = entry.pkg ? new RegExp(`\\\\usepackage(?:\\[[^\\]]*\\])?\\{[^}]*${entry.pkg}[^}]*\\}`) : /\\(?:setCJKmainfont|usepackage|documentclass)/;
+        const index = rows.findIndex(row => pattern.test(row));
+        if (index >= 0) line = index + 1;
+      }
+      return { kind: 'source', path: mainPath, line, isFallback: true, systemFile: entry.file || null };
+    }
+    function jumpTargetFor(entry, sourceOverride) {
+      const mainPath = project?.main_path || projectTexPaths()[0] || 'main.tex';
+      const source = sourceOverride !== undefined ? sourceOverride : (file === mainPath ? editor.value : '');
+      const parser = logParser();
+      if (parser) return parser.resolveJumpTarget(entry, projectTexPaths(), mainPath, { rootDir: project?.root || tree?.root || '', source });
+      return fallbackJumpTarget(entry, projectTexPaths(), mainPath, source);
+    }
+
+    function collectProblems(result) {
+      const parser = logParser();
+      const rawLog = result.log_excerpt || result.log_tail || '';
+      const backendErrors = Array.isArray(result.errors) ? result.errors.map(String) : [];
+      const backendWarnings = Array.isArray(result.warnings) ? result.warnings.map(String) : [];
+      let errors = [], warnings = [], typesetting = [];
+      if (parser) {
+        const parsed = parser.parseLog(rawLog, { rootDir: project?.root || tree?.root || '' });
+        errors = [...parsed.errors]; warnings = [...parsed.warnings]; typesetting = [...parsed.typesetting];
+        const keyOf = item => `${item.file || ''}|${item.line || ''}|${item.message.toLowerCase().replace(/\s+/g, ' ')}`;
+        const keys = new Set(errors.map(keyOf));
+        for (const text of backendErrors) {
+          const covered = errors.some(item => item.message.toLowerCase() === text.toLowerCase() || item.raw.includes(text) || text.includes(item.message));
+          if (covered) continue;
+          const single = parser.parseLog(text).errors[0] || parser.parseLog(text).warnings[0] || { level: 'error', message: text, line: null, file: null, raw: text };
+          const key = keyOf(single);
+          if (!keys.has(key)) { keys.add(key); errors.push({ ...single, level: 'error' }); }
+        }
+        const warningKeys = new Set(warnings.map(item => item.message.toLowerCase()));
+        for (const text of backendWarnings) {
+          if (warnings.some(item => text.includes(item.message) || item.raw.includes(text)) || warningKeys.has(text.toLowerCase())) continue;
+          warningKeys.add(text.toLowerCase());
+          warnings.push({ level: 'warning', message: text, line: null, file: null, raw: text });
+        }
+        errors.sort((a, b) => { const af = a.file || '', bf = b.file || ''; return af !== bf ? (af < bf ? -1 : 1) : (a.line || 0) - (b.line || 0); });
+      } else {
+        for (const text of backendErrors) {
+          const match = /^(.+?):(\d+):\s*(.*)$/.exec(text);
+          errors.push({ level: 'error', message: match ? match[3] : text, line: match ? Number(match[2]) : null, file: match ? match[1] : null, raw: text });
+        }
+        for (const text of backendWarnings) warnings.push({ level: 'warning', message: text, line: null, file: null, raw: text });
+        if (!rawLog && result.log_excerpt) problems.rawLog = result.log_excerpt;
+      }
+      problems.errors = errors; problems.warnings = warnings; problems.typesetting = typesetting;
+      problems.rawLog = rawLog; problems.parsedAt = Date.now();
+      problemCursor = -1;
+      updatePdfStatusPill();
+    }
+
+    function computeRecoveryActions() {
+      const parser = logParser();
+      const context = { engine: currentEngine(), projectFiles: projectTexPaths(), mainPath: project?.main_path || 'main.tex' };
+      if (parser) return parser.detectRecoveryActions({ errors: problems.errors, warnings: problems.warnings }, context);
+      return [];
+    }
+
+    function libraryFontDirText() {
+      for (const warning of lastCompileResult?.warnings || []) {
+        const match = /字体目录\s+([^\s，。]+)/.exec(String(warning));
+        if (match) return match[1];
+      }
+      let lib = '';
+      try { lib = String(getLibrary?.() || ''); } catch { lib = ''; }
+      return lib ? `${lib.replace(/\\/g, '/').replace(/\/$/, '')}/fonts` : '<资料库目录>/fonts';
+    }
+
+    async function locateFontSetupLine() {
+      if (!project) return;
+      const mainPath = project.main_path || 'main.tex';
+      if (file !== mainPath) await openFile(mainPath);
+      if (file !== mainPath) return;
+      const parser = logParser();
+      const line = parser?.findTriggerLine ? (parser.findTriggerLine(editor.value, { pkg: 'ctex', message: 'fontspec ctex font' }) || 1) : 1;
+      await gotoSource(mainPath, line);
+    }
+
+    async function copyFontsetHint() {
+      const text = 'fontset=windows';
+      try {
+        if (window.navigator?.clipboard?.writeText) await window.navigator.clipboard.writeText(text);
+        say('已复制 fontset=windows；可在主文件 \\usepackage[...]{ctex} 中把 fontset=fandol 改为它后重新编译。');
+      } catch {
+        say(`复制受限，请手动在 \\usepackage[...]{ctex} 中使用 ${text}。`);
+      }
+    }
+
+    function makeProblemCard(entry) {
+      const levelLabel = entry.level === 'error' ? '错误' : entry.level === 'warning' ? '警告' : '排版';
+      const card = make('div', `latex-problem-card ${entry.level}`);
+      card.dataset.level = entry.level;
+      const head = make('div', 'latex-problem-head');
+      head.append(make('span', `latex-problem-badge ${entry.level}`, levelLabel));
+      const details = make('details', 'latex-problem-msg');
+      const firstLine = String(entry.message || '').split('\n')[0] || '(无消息)';
+      details.append(make('summary', 'latex-problem-msg-summary', firstLine.length > 180 ? `${firstLine.slice(0, 180)}…` : firstLine), make('div', 'latex-problem-full', entry.message || ''));
+      head.append(details);
+      const target = jumpTargetFor(entry);
+      if (entry.line || entry.file) {
+        const position = make('button', 'latex-diagnostic-position', `${target.path}:${target.line || 1}‎`); position.type = 'button';
+        position.title = target.isFallback ? `跳转到项目文件 ${target.path}:${target.line || 1}` : `定位 ${target.path}:${target.line || 1}`;
+        position.addEventListener('click', () => void openProblemEntry(entry));
+        head.append(position);
+      }
+      card.append(head);
+      if (target.isFallback && target.systemFile) card.append(make('div', 'latex-fallback-hint', `系统文件 ${target.systemFile} 中的错误已定位到项目源文件相关行`));
+      const raw = make('details', 'latex-raw-log');
+      raw.append(make('summary', '', '原始日志片段'), make('pre', '', entry.raw || entry.message || ''));
+      card.append(raw);
+      return card;
+    }
+
+    function renderLogsOverlay() {
+      if (errors.hidden && problems.parsedAt === null) return;
+      errors.textContent = '';
+      const head = make('div', 'latex-logs-head');
+      head.append(make('strong', 'latex-logs-title', '编译日志'));
+      const filters = make('div', 'latex-logs-filters');
+      const filterSpecs = [
+        ['errors', `错误 ${problems.errors.length}`, 'error'],
+        ['warnings', `警告 ${problems.warnings.length}`, 'warning'],
+        ['typesetting', `排版 ${problems.typesetting.length}`, 'typesetting'],
+        ['all', '全部', 'all'],
+      ];
+      for (const [key, label, tone] of filterSpecs) {
+        const active = logsFilter === key;
+        const button = make('button', `button subtle latex-log-filter ${tone}${active ? ' active' : ''}`, label);
+        button.type = 'button'; button.dataset.filter = key; button.setAttribute('aria-pressed', String(active));
+        button.addEventListener('click', () => { logsFilter = key !== 'all' && logsFilter === key ? 'all' : key; renderLogsOverlay(); });
+        filters.append(button);
+      }
+      const scopeButton = make('button', 'button subtle latex-problem-scope', problemScope === 'all' ? 'F8：含警告' : 'F8：仅错误');
+      scopeButton.id = 'latex-problem-scope'; scopeButton.type = 'button'; scopeButton.title = '切换 F8 循环遍历范围';
+      scopeButton.addEventListener('click', () => { problemScope = problemScope === 'all' ? 'errors' : 'all'; problemCursor = -1; renderLogsOverlay(); });
+      const closeButton = make('button', 'button subtle latex-logs-close', '×'); closeButton.id = 'latex-logs-close'; closeButton.type = 'button';
+      closeButton.setAttribute('aria-label', '关闭编译日志'); closeButton.title = '关闭编译日志';
+      closeButton.addEventListener('click', () => setDiagnosticsOpen(false));
+      head.append(filters, scopeButton, closeButton);
+
+      const bodyEl = make('div', 'latex-logs-body');
+      if (pdfState.status === 'built-with-errors' || pdfState.status === 'stale-previous-good') {
+        bodyEl.append(make('p', 'latex-logs-pdf-note', pdfStatusPill.textContent));
+      }
+
+      const recoveryBox = make('div', 'latex-recovery-list'); recoveryBox.id = 'latex-recovery-actions';
+      if (autoCircuitOpen) {
+        const resume = make('button', 'button latex-recovery-action latex-recovery-resume-auto', '恢复自动编译');
+        resume.type = 'button'; resume.dataset.recoveryKind = 'resume-auto';
+        resume.addEventListener('click', () => resumeAutoCompile());
+        recoveryBox.append(resume);
+      }
+      const actions = computeRecoveryActions();
+      actions.forEach((action, index) => {
+        const item = make('div', 'latex-recovery-item');
+        const cls = `button latex-recovery-action${index === 0 && action.kind !== 'font-help' ? ' primary' : ''}`;
+        const button = make('button', cls, action.label); button.type = 'button';
+        button.dataset.recoveryKind = action.kind; button.disabled = recoveryBusy;
+        button.title = action.detail || '';
+        button.addEventListener('click', () => void runRecoveryAction(action.kind));
+        item.append(button, make('span', 'latex-recovery-detail', action.detail || ''));
+        recoveryBox.append(item);
+      });
+      if (recoveryBusy) recoveryBox.append(make('p', 'latex-recovery-busy', '正在执行恢复操作，请稍候…'));
+      bodyEl.append(recoveryBox);
+
+      const fontHelp = make('div', 'latex-font-help'); fontHelp.id = 'latex-font-help'; fontHelp.hidden = !fontHelpOpen;
+      fontHelp.append(
+        make('p', 'latex-font-help-line', 'Fandol 字体可能已被当前 TeX Live 移除或缺失。Windows 可将 ctex 的 fontset=fandol 改为 fontset=windows（系统字体），或改用 Noto Serif/Sans CJK。'),
+        make('p', 'latex-font-help-line', `资料库字体目录：${libraryFontDirText()} —— 放入 .otf 字体文件后插件会自动加入 OPENTYPEFONTS 搜索路径，无需改系统目录。`),
+        make('p', 'latex-font-help-line', '为避免误改主文件，工作台不会自动替换源码；请用下方按钮定位设置行并预览后手动修改。'),
+      );
+      const fontActions = make('div', 'latex-font-help-actions');
+      const locateBtn = make('button', 'button', '定位 ctex / 字体设置行'); locateBtn.type = 'button'; locateBtn.id = 'latex-font-help-locate';
+      locateBtn.addEventListener('click', () => void locateFontSetupLine());
+      const copyBtn = make('button', 'button subtle', '复制 fontset=windows 参数'); copyBtn.type = 'button'; copyBtn.id = 'latex-font-help-copy';
+      copyBtn.addEventListener('click', () => void copyFontsetHint());
+      fontActions.append(locateBtn, copyBtn);
+      fontHelp.append(fontActions);
+      bodyEl.append(fontHelp);
+
+      const appendSection = (titleText, entries, sectionKey) => {
+        const section = make('div', `latex-problem-section section-${sectionKey}`);
+        section.dataset.section = sectionKey;
+        if (titleText) section.append(make('h4', 'latex-problem-section-title', titleText));
+        const list = make('div', 'latex-problem-cards');
+        for (const entry of entries) list.append(makeProblemCard(entry));
+        section.append(list);
+        bodyEl.append(section);
+      };
+
+      if (logsFilter === 'all' || logsFilter === 'errors') {
+        if (problems.errors.length) {
+          const section = make('div', 'latex-problem-section section-errors'); section.dataset.section = 'errors';
+          const list = make('div', 'latex-problem-cards');
+          for (const entry of problems.errors.slice(0, 3)) list.append(makeProblemCard(entry));
+          section.append(list);
+          if (problems.errors.length > 3) {
+            const cascade = make('details', 'latex-cascade-details');
+            cascade.append(make('summary', '', `其余 ${problems.errors.length - 3} 条级联错误（建议从上往下修）`));
+            const rest = make('div', 'latex-problem-cards');
+            for (const entry of problems.errors.slice(3)) rest.append(makeProblemCard(entry));
+            cascade.append(rest); section.append(cascade);
+          }
+          bodyEl.append(section);
+        } else if (logsFilter === 'errors') bodyEl.append(make('p', 'latex-log-empty', '没有解析到错误。'));
+      }
+      if (logsFilter === 'all' || logsFilter === 'warnings') {
+        if (problems.warnings.length) appendSection(`警告（${problems.warnings.length}）`, problems.warnings, 'warnings');
+        else if (logsFilter === 'warnings') bodyEl.append(make('p', 'latex-log-empty', '没有解析到警告。'));
+      }
+      if ((logsFilter === 'all' || logsFilter === 'typesetting') && problems.typesetting.length) {
+        const group = make('details', 'latex-typesetting-details');
+        group.open = logsFilter === 'typesetting';
+        group.append(make('summary', '', `排版提示 ${problems.typesetting.length}（Overfull / Underfull）`));
+        const wrap = make('div', 'latex-problem-cards');
+        for (const entry of problems.typesetting) wrap.append(makeProblemCard(entry));
+        group.append(wrap); bodyEl.append(group);
+      }
+      if (!problems.errors.length && !problems.warnings.length && !problems.typesetting.length) {
+        bodyEl.append(make('p', 'latex-log-empty', lastCompileResult?.ok ? '本次编译未识别到错误或警告。' : '未解析到结构化错误条目，请展开下方原始日志查看详情。'));
+      }
+      if (problems.rawLog) {
+        const rawBox = make('details', 'latex-log latex-log-tail-box');
+        rawBox.append(make('summary', '', '查看 latexmk 原始日志'), make('pre', '', problems.rawLog));
+        bodyEl.append(rawBox);
+      }
+      errors.append(head, bodyEl);
     }
 
     function renderDiagnostics(result) {
-      errors.textContent = '';
+      lastCompileResult = result;
+      collectProblems(result);
       const lines = Array.isArray(result.errors) ? result.errors : [];
-      for (const line of lines) {
-        const row = make('li', 'latex-diagnostic');
-        const location = diagnosticLocation(line);
-        if (location) {
-          const button = make('button', 'latex-diagnostic-link', line); button.type = 'button';
-          button.title = `定位 ${location.path}:${location.line}`;
-          button.addEventListener('click', () => void gotoSource(location.path, location.line));
-          row.append(button);
-        } else row.textContent = line;
-        errors.append(row);
-      }
-      for (const warning of result.warnings || []) errors.append(make('li', 'latex-diagnostic-warning', warning));
-      if (!result.ok && !lines.length) errors.append(make('li', '', '未识别到可定位的错误；请查看下面的编译日志。'));
-      if (result.log_tail) {
-        const row = make('li', 'latex-log-row');
-        const details = make('details', 'latex-log');
-        details.append(make('summary', '', '查看 latexmk 输出尾部'), make('pre', '', result.log_tail));
-        row.append(details); errors.append(row);
-      }
       diagnosticsToggle.hidden = false;
-      diagnosticsToggle.textContent = result.ok ? `编译成功${result.syncUnverified ? ' · SyncTeX 待核验' : ''}${lines.length ? ` · ${lines.length} 条错误` : ''}` : `编译失败 · ${lines.length} 条错误`;
+      diagnosticsToggle.textContent = result.ok ? `编译成功${result.syncUnverified ? ' · SyncTeX 待核验' : ''}${lines.length ? ` · ${lines.length} 条错误` : ''}` : `编译失败 · ${problems.errors.length} 条错误`;
       setDiagnosticsOpen(!result.ok);
+    }
+
+    function closeDiagnosticPeek(restoreFocus = false) {
+      peekBar.hidden = true; peekBar.textContent = '';
+      if (restoreFocus) editor.focus();
+    }
+
+    async function openProblemEntry(entry) {
+      if (!project) return;
+      const target = jumpTargetFor(entry);
+      await gotoSource(target.path, target.line || 1);
+      if (file !== target.path) return;
+      if (target.isFallback) {
+        const refined = jumpTargetFor(entry, editor.value);
+        if (refined.line && refined.line !== target.line) await gotoSource(refined.path, refined.line);
+      }
+    }
+
+    function openDiagnosticPeek(entry) {
+      peekBar.textContent = ''; peekBar.hidden = false; peekBar.dataset.level = entry.level;
+      const levelLabel = entry.level === 'error' ? '错误' : entry.level === 'warning' ? '警告' : '排版';
+      const badge = make('span', `latex-problem-badge ${entry.level}`, levelLabel);
+      const message = make('span', 'latex-peek-message', entry.message);
+      const prelim = jumpTargetFor(entry);
+      const target = prelim.path === file ? jumpTargetFor(entry, editor.value) : prelim;
+      peekBar.append(badge, message);
+      const posBtn = make('button', 'button subtle latex-peek-location', `${basenameOf(target.path)}:${target.line || 1}`); posBtn.type = 'button';
+      posBtn.title = `${target.path}:${target.line || 1}`;
+      posBtn.addEventListener('click', () => void openProblemEntry(entry));
+      const raw = make('details', 'latex-peek-raw');
+      raw.append(make('summary', 'button subtle', '原始日志'), make('pre', '', entry.raw || entry.message));
+      const closeBtn = make('button', 'button subtle latex-peek-close', '×'); closeBtn.type = 'button'; closeBtn.setAttribute('aria-label', '关闭诊断提示');
+      closeBtn.addEventListener('click', () => closeDiagnosticPeek(true));
+      peekBar.append(posBtn, raw, closeBtn);
+      const parser = logParser();
+      const related = parser ? parser.detectRecoveryActions({ errors: entry.level === 'error' ? [entry] : [], warnings: entry.level === 'warning' ? [entry] : [] }, { engine: currentEngine() }) : [];
+      if (related.length) {
+        const fix = make('button', 'button subtle latex-peek-fix', related[0].label); fix.type = 'button'; fix.dataset.recoveryKind = related[0].kind;
+        fix.addEventListener('click', () => void runRecoveryAction(related[0].kind));
+        peekBar.insertBefore ? peekBar.insertBefore(fix, closeBtn) : peekBar.append(fix);
+      }
+    }
+
+    function problemNavigationList() {
+      if (problemScope === 'all') return [...problems.errors, ...problems.warnings];
+      return problems.errors.length ? problems.errors : problems.warnings;
+    }
+
+    async function nextProblem(dir = 1) {
+      if (!project || view.hidden) return;
+      const list = problemNavigationList();
+      if (!list.length) { say('当前没有可跳转的错误或警告。'); return; }
+      if (problemCursor < 0 || problemCursor >= list.length) problemCursor = dir > 0 ? -1 : 0;
+      problemCursor = (problemCursor + (dir > 0 ? 1 : -1) + list.length) % list.length;
+      const entry = list[problemCursor];
+      await openProblemEntry(entry);
+      openDiagnosticPeek(entry);
+    }
+
+    async function runRecoveryAction(kind) {
+      if (kind === 'font-help') {
+        fontHelpOpen = !fontHelpOpen;
+        if (errors.hidden) setDiagnosticsOpen(true); else renderLogsOverlay();
+        return;
+      }
+      if (kind === 'resume-auto') { resumeAutoCompile(); return; }
+      if (recoveryBusy || compiling) { say('编译或恢复操作正在进行，请稍候。'); return; }
+      recoveryBusy = true;
+      renderLogsOverlay();
+      try {
+        if (kind === 'switch-engine-xelatex') {
+          await saveSetting({ latex_engine: 'xelatex' });
+          engineSelect.value = 'xelatex';
+          await compileOnce('manual', { engine: 'xelatex' });
+        } else if (kind === 'clean-rebuild') {
+          await compileOnce('manual', { cleanBuild: true });
+        } else if (kind === 'stop-on-first-error') {
+          stopOnFirstError = true; updateStopModeChip();
+          await compileOnce('manual', { stopOnFirstError: true });
+        }
+      } finally {
+        recoveryBusy = false;
+        renderLogsOverlay();
+      }
+    }
+
+    function resumeAutoCompile() {
+      autoFailCount = 0; autoCircuitOpen = false; autoPaused = false;
+      if (project?.pdf_present || lastBuildOk === true) lastBuildOk = true;
+      void setAutoCompile(true);
+      updateAutoToggle();
+      if (!errors.hidden) renderLogsOverlay();
     }
 
     function updateAutoToggle() {
       const enabled = settings.latex_auto_compile !== false;
-      autoToggle.setAttribute('aria-checked', String(enabled));
-      autoToggle.textContent = enabled && autoPaused ? '自动编译已暂停' : '自动编译';
-      autoToggle.title = enabled && (autoPaused || lastBuildOk !== true) && project?.exists !== false
-        ? '手动编译成功后，停止输入约 2.5 秒会自动编译'
-        : '自动编译会在停止输入约 2.5 秒后运行';
+      autoToggle.setAttribute('aria-checked', String(enabled && !autoCircuitOpen));
+      autoToggle.textContent = autoCircuitOpen ? '自动编译已暂停（连续失败）' : (enabled && autoPaused ? '自动编译已暂停' : '自动编译');
+      autoToggle.title = autoCircuitOpen ? '自动编译连续失败已熔断；点击「恢复自动编译」或手动编译成功后重试'
+        : enabled && (autoPaused || lastBuildOk !== true) && project?.exists !== false
+          ? '手动编译成功后，停止输入约 2.5 秒会自动编译' : '自动编译会在停止输入约 2.5 秒后运行';
+      autoResume.hidden = !(autoCircuitOpen || autoPaused);
+      optionAuto.checked = enabled;
     }
     function canAutoCompile() {
-      return !!project && project.exists !== false && settings.latex_auto_compile !== false && !autoPaused && lastBuildOk === true;
+      return !!project && project.exists !== false && settings.latex_auto_compile !== false
+        && !autoCircuitOpen && (lastBuildOk === true || autoPaused);
     }
     function scheduleCompile() {
       clearTimeout(compileTimer);
@@ -2655,7 +3102,20 @@ window.PaperLatexWorkspace = (() => {
       compileTimer = setTimeout(() => { void compileOnce('auto'); }, AUTOCOMPILE_MS);
     }
 
-    async function compileOnce(reason = 'manual') {
+    function resetBuildChannels({ keepPdf = false } = {}) {
+      buildState.phase = 'idle'; buildState.exitCode = null; buildState.timedOut = false; buildState.startedAt = null;
+      problems.errors = []; problems.warnings = []; problems.typesetting = []; problems.rawLog = ''; problems.parsedAt = null;
+      pdfState.status = keepPdf ? 'fresh-clean' : 'none';
+      if (!keepPdf) { pdfState.builtAt = null; pdfState.pageCount = 0; }
+      lastSuccessfulBuiltAt = keepPdf ? lastSuccessfulBuiltAt : null;
+      sourceEditedSinceBuild = false; synctexFailed = false;
+      autoFailCount = 0; autoCircuitOpen = false; problemCursor = -1;
+      lastCompileResult = null;
+      pdfStatusPill.hidden = true; pdfStatusPill.textContent = '';
+      closeDiagnosticPeek();
+    }
+
+    async function compileOnce(reason = 'manual', overrides = {}) {
       if (project?.exists === false) { say('项目文件夹已不可用；请先修改项目位置。', true); return; }
       if (!project || switching || compiling) { if (compiling) pendingCompile = true; return; }
       // A new setting may be queued while an earlier save is in flight.
@@ -2663,29 +3123,44 @@ window.PaperLatexWorkspace = (() => {
       let observedTail;
       do { observedTail = settingsTail; await observedTail; } while (observedTail !== settingsTail);
       if (reason === 'auto' && (!canAutoCompile() || committedSettings.latex_auto_compile === false)) return;
-      if (pendingSettings.some(entry => entry.failed && Object.hasOwn(entry.patch, 'latex_engine'))) {
+      if (!overrides.engine && pendingSettings.some(entry => entry.failed && Object.hasOwn(entry.patch, 'latex_engine'))) {
         say('编译引擎设置尚未保存；请先在写作设置中重试。', true); return;
       }
-      const engine = committedSettings.latex_engine || 'xelatex';
+      const engine = overrides.engine || settings.latex_engine || committedSettings.latex_engine || 'xelatex';
       if (!project || switching || compiling) { if (compiling) pendingCompile = true; return; }
       if (!await savedBeforeLeaving(true)) return;
-      if (reason === 'auto' && !canAutoCompile()) return;
+      if (reason === 'auto' && (!canAutoCompile() || committedSettings.latex_auto_compile === false)) return;
       if (!project || switching || compiling) { if (compiling) pendingCompile = true; return; }
+      const stopFirst = overrides.stopOnFirstError ?? stopOnFirstError;
+      const draft = overrides.draftMode ?? draftMode;
+      const clean = overrides.cleanBuild ?? false;
+      if (reason !== 'auto') { autoFailCount = 0; autoCircuitOpen = false; }
+      buildState.phase = 'compiling'; buildState.exitCode = null; buildState.timedOut = false; buildState.startedAt = Date.now();
+      updatePdfStatusPill();
       compiling = true; compile.disabled = true; compile.textContent = '编译中…';
       if (pdfSource.kind === 'current') projectSearch?.reset('pdf');
       errors.textContent = ''; diagnosticsToggle.hidden = true; setDiagnosticsOpen(false); buildInfo.textContent = reason === 'auto' ? '自动编译中…' : '';
       if (reason === 'manual') say(`正在用 latexmk 编译 ${project.main_path || '主文件'}…`);
       const target = { id: project.id, main: project.main_path, generation };
       try {
-        const result = await api('latex_compile', { id: target.id, engine, timeout_seconds: 120, ...(reason === 'manual' ? { save_version: true } : {}) });
+        const result = await api('latex_compile', {
+          id: target.id, engine, timeout_seconds: 120,
+          stop_on_first_error: Boolean(stopFirst), clean_build: Boolean(clean), draft_mode: Boolean(draft),
+          ...(reason === 'manual' ? { save_version: true } : {}),
+        });
         if (target.id !== project?.id || target.main !== project.main_path || target.generation !== generation) { if (result.version) void onVersionSaved(result.version); return; }
+        buildState.exitCode = result.exit_code ?? null; buildState.timedOut = Boolean(result.timed_out);
+        buildState.phase = result.timed_out ? 'timeout' : result.ok ? 'done' : 'stopped';
         buildInfo.dataset.build = String(Date.now());
         buildInfo.textContent = `${result.engine} · ${(result.duration_ms / 1000).toFixed(1)}s · ${result.pages ?? '—'} 页`;
         diagnosticsToggle.title = buildInfo.textContent;
+        const pdfUpdated = typeof result.pdf_updated === 'boolean' ? result.pdf_updated : Boolean(result.ok && result.pdf_path);
         renderDiagnostics(result);
         lastBuildOk = result.ok;
         if (result.ok) {
-          autoPaused = false;
+          autoPaused = false; autoFailCount = 0; autoCircuitOpen = false;
+          pdfState.status = 'fresh-clean'; pdfState.pageCount = result.pages ?? pageCount; pdfState.builtAt = result.pdf_built_at || new Date().toISOString();
+          lastSuccessfulBuiltAt = pdfState.builtAt; sourceEditedSinceBuild = false; synctexFailed = false;
           say(`编译完成：${result.pdf_path}（${result.pages} 页，${result.duration_ms} 毫秒${reason === 'auto' ? '，自动' : ''}）`);
           let syncIssue = '';
           if (pdfSource.kind === 'current' || reason === 'manual') {
@@ -2699,25 +3174,75 @@ window.PaperLatexWorkspace = (() => {
           if (result.version) { project.reading_project_id = result.version.reading_project_id; void versions?.refresh(); void onVersionSaved(result.version); }
           if (syncIssue || result.version_error) say([syncIssue, result.version_error].filter(Boolean).join(' · '), true);
         } else {
-          autoPaused ||= reason === 'auto';
+          if (reason === 'auto') {
+            autoFailCount += 1;
+            autoPaused = true;
+            if (autoFailCount >= 3) autoCircuitOpen = true;
+          }
+          if (pdfUpdated) {
+            pdfState.status = 'built-with-errors';
+            pdfState.builtAt = result.pdf_built_at || new Date().toISOString();
+            pdfState.pageCount = result.pages || pageCount;
+            try {
+              if (pdfSource.kind === 'current' || reason === 'manual') {
+                if (pdfSource.kind !== 'current') resetPdfSource({ kind: 'current' });
+                else clearRendered();
+                if (result.pdf_path || result.pages) await loadLayout();
+                pdfState.pageCount = pageCount || pdfState.pageCount;
+              }
+            } catch (previewError) {
+              warningsAppendPreviewFailure(result, previewError);
+            }
+          } else if (pageCount > 0 || rendered.size > 0 || project.pdf_present) {
+            pdfState.status = 'stale-previous-good';
+            pdfState.builtAt = lastSuccessfulBuiltAt || result.pdf_built_at || pdfState.builtAt;
+            pdfState.pageCount = pdfState.pageCount || pageCount;
+          } else {
+            pdfState.status = 'none';
+            setPreviewMessage('首次编译未生成 PDF。请根据下方编译诊断修正错误后重新编译。');
+          }
           const failure = result.timed_out ? '编译超时，已停止。'
             : result.exit_code === 0 ? (result.warnings?.[0] || '编译未生成新的可读 PDF。')
-            : `编译失败（退出码 ${result.exit_code}）。请看错误与日志尾。`;
-          say(failure + (autoPaused ? ' 自动编译已暂停，手动编译成功后会恢复。' : ''), true);
+            : `编译失败（退出码 ${result.exit_code}）。请看编译日志。`;
+          const pdfNote = pdfState.status === 'built-with-errors' ? ' 已生成部分预览 PDF。' : pdfState.status === 'stale-previous-good' ? ' 保留上次成功编译的 PDF。' : '';
+          const autoNote = autoCircuitOpen ? ' 自动编译连续失败 3 次，已暂停自动编译。' : autoPaused ? ' 自动编译已暂停，可点击「恢复自动编译」。' : '';
+          say(failure + pdfNote + autoNote, true);
         }
       } catch (error) {
+        buildState.phase = 'stopped'; buildState.exitCode = null;
         lastBuildOk = false;
-        autoPaused ||= reason === 'auto';
-        renderDiagnostics({ ok: false, errors: [String(error.message || error)] });
-        say(`编译未完成：${error.message}`, true);
+        if (reason === 'auto') { autoFailCount += 1; autoPaused = true; if (autoFailCount >= 3) autoCircuitOpen = true; }
+        if (pageCount > 0 || rendered.size > 0 || project?.pdf_present) {
+          pdfState.status = 'stale-previous-good'; pdfState.builtAt = lastSuccessfulBuiltAt || resultTimeFallback();
+        } else {
+          pdfState.status = 'none';
+        }
+        renderDiagnostics({ ok: false, errors: [String(error.message || error)], warnings: [], log_tail: '' });
+        say(`编译未完成：${error.message}${pdfState.status === 'stale-previous-good' ? '（保留上次预览 PDF）' : ''}`, true);
       } finally {
         compiling = false; compile.disabled = false; compile.textContent = '编译';
-        updateAutoToggle();
+        updateAutoToggle(); updatePdfStatusPill(); updateSynctexStaleChip();
         if (pendingCompile) { pendingCompile = false; scheduleCompile(); }
       }
     }
-    // A manual compile is also how the reader resumes from a failed automatic one.
+
+    function resultTimeFallback() { return lastSuccessfulBuiltAt || pdfState.builtAt || new Date().toISOString(); }
+    function warningsAppendPreviewFailure(result, error) {
+      problems.warnings.push({ level: 'warning', message: `部分 PDF 预览载入失败：${error.message || error}`, line: null, file: null, raw: String(error) });
+      if (result) renderLogsOverlay();
+    }
+
     compile.addEventListener('click', () => { void compileOnce('manual'); });
+    engineSelect.addEventListener('change', () => {
+      if (!['xelatex', 'pdflatex', 'lualatex'].includes(engineSelect.value)) { engineSelect.value = settings.latex_engine || 'xelatex'; return; }
+      void saveSetting({ latex_engine: engineSelect.value });
+    });
+    optionStop.addEventListener('change', () => { stopOnFirstError = optionStop.checked; updateStopModeChip(); });
+    stopModeChip.addEventListener('click', () => { stopOnFirstError = false; updateStopModeChip(); say('已切回尽量继续编译模式（-f）。'); });
+    optionDraft.addEventListener('change', () => { draftMode = optionDraft.checked; updateStopModeChip(); });
+    optionAuto.addEventListener('change', () => { if (optionAuto.checked && autoCircuitOpen) resumeAutoCompile(); else void setAutoCompile(optionAuto.checked); });
+    optionClean.addEventListener('click', () => { compileOptions.open = false; void compileOnce('manual', { cleanBuild: true }); });
+    autoResume.addEventListener('click', () => resumeAutoCompile());
 
     // ---- versions -----------------------------------------------------------------
     async function showDiff() {
@@ -2793,6 +3318,7 @@ window.PaperLatexWorkspace = (() => {
         changed = true; syncLocationFields(); resetProjectVersions(); resetMedia(); mediaList.textContent = '';
         resetPdfSource({ kind: 'current' });
         errors.textContent = ''; diagnosticsToggle.hidden = true; setDiagnosticsOpen(false);
+        resetBuildChannels({ keepPdf: Boolean(project.pdf_present) });
         reviewer?.reset(); formulas?.clear(); formulas?.close(); pdfBuild = null; updateSyncHint();
         file = null; revision = null; editor.value = ''; editor.disabled = true;
         page = 1; pageGeometry = []; setPreviewMessage('读取项目…');
@@ -2868,11 +3394,16 @@ window.PaperLatexWorkspace = (() => {
     });
     settingAccentColor.addEventListener('change', () => void saveSetting({ latex_accent: settingAccentColor.value }));
     function setAutoCompile(enabled) {
+      if (!enabled) autoCircuitOpen = false;
       void saveSetting({ latex_auto_compile: enabled });
       scheduleCompile();
+      updateAutoToggle();
     }
     settingAuto.addEventListener('change', () => { void setAutoCompile(settingAuto.checked); });
-    autoToggle.addEventListener('click', () => { void setAutoCompile(settings.latex_auto_compile === false); });
+    autoToggle.addEventListener('click', () => {
+      if (autoCircuitOpen || (autoPaused && settings.latex_auto_compile !== false)) resumeAutoCompile();
+      else void setAutoCompile(settings.latex_auto_compile === false);
+    });
 
     // ---- DSH questions and co-writing ----------------------------------------------
     const ai = { available: false, busy: false, models: [], proposal: null, checked: false, lastRoute: null, entries: [] };
@@ -3126,6 +3657,30 @@ window.PaperLatexWorkspace = (() => {
       ai.proposal = null; renderProposal(); say('已放弃这份提案');
     });
 
+    const onWorkspaceShortcut = event => {
+      if (event.__paperLatexShortcut || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (view.hidden || !document.body.classList.contains('latex-focused')) return;
+      const target = event.target;
+      if (document.querySelector?.('dialog[open]') || target?.closest?.('dialog[open]')) return;
+      if (event.key === 'F8') {
+        event.preventDefault(); event.__paperLatexShortcut = true;
+        void nextProblem(event.shiftKey ? -1 : 1);
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && String(event.key || '').toLowerCase() === 'm') {
+        if ((target && target.tagName === 'INPUT') || target?.tagName === 'SELECT') return;
+        event.preventDefault(); event.__paperLatexShortcut = true;
+        setFocusMode(!focusMode);
+        return;
+      }
+      if (event.key === 'Escape') {
+        if (!peekBar.hidden) { closeDiagnosticPeek(true); return; }
+        if (focusMode && errors.hidden && menu.hidden && sourceToolsMenu.hidden) setFocusMode(false);
+      }
+    };
+    view.addEventListener('keydown', onWorkspaceShortcut);
+    document.addEventListener('keydown', onWorkspaceShortcut);
+
     view.addEventListener('keydown', event => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void flush('manual'); }
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && ['i', 't'].includes(event.key.toLowerCase()) && !writingContext().blocked) {
@@ -3220,7 +3775,7 @@ window.PaperLatexWorkspace = (() => {
       /** Used by the acceptance fixture to drive the surface without a real keyboard. */
       testHooks: {
         setProject: id => selectProject(id),
-        type: text => { editor.value = text; dirty = true; lineNumbers(); setSaveState('未保存', 'dirty'); return flush('manual'); },
+        type: text => { sourceEditedSinceBuild = true; editor.value = text; dirty = true; lineNumbers(); setSaveState('未保存', 'dirty'); updateSyncHint(); return flush('manual'); },
         flush: () => flush('manual'),
         openFile,
         gotoSource,
@@ -3228,7 +3783,13 @@ window.PaperLatexWorkspace = (() => {
         renderPage,
         loadOutline,
         reviewer: () => reviewer,
-        compile: reason => compileOnce(reason || 'manual'),
+        compile: (reason, overrides) => compileOnce(reason || 'manual', overrides || {}),
+        nextProblem,
+        setFocusMode,
+        setNarrowSurface,
+        syncNarrow: updateNarrowState,
+        runRecoveryAction,
+        recoveryActions: computeRecoveryActions,
         setTab,
         setEditorMode, setPaneOrder, setLayout,
         showRail,
@@ -3240,11 +3801,13 @@ window.PaperLatexWorkspace = (() => {
         state: () => ({
           project: project?.id || null, file, revision, dirty, pageCount, page, tab, pdfSource: { ...pdfSource }, split: settings.latex_split, editorMode, paneOrder, layout, rail: Boolean(rail), railOpen: tab === 'ai',
           auto: settings.latex_auto_compile !== false, autoPaused, lastBuildOk, root: workspace.root,
+          build: { ...buildState }, pdfState: { ...pdfState }, problems: { errors: problems.errors, warnings: problems.warnings, typesetting: problems.typesetting },
+          autoFailCount, autoCircuitOpen, stopOnFirstError, draftMode, focusMode, narrow: isNarrow, narrowSurface, problemCursor,
           syncCovered: Boolean(workspace.sync?.covered), conflict: Boolean(pendingConflict),
           ai: { available: ai.available, proposal: ai.proposal?.id || null },
         }),
       },
-    dispose() { void rememberProject();clearTimeout(memoryTimer);disposed = true; if (termDialog.open) termDialog.close(); resetCitationDialog(); cancelAiRun({ quiet: true }); clearPublicRetrieval(); cancelTranslation(); reviewer?.dispose(); writingTools?.dispose(); formulas?.destroy(); sourceEditor?.destroy(); cancelReads(); clearRendered(); if (mediaUrl) URL.revokeObjectURL(mediaUrl); resizeObserver?.disconnect(); window.removeEventListener('resize', requestResize); window.removeEventListener('beforeunload', protectDraft);document.removeEventListener('visibilitychange',saveHiddenPosition);window.removeEventListener('pagehide',saveLeavingPosition); document.removeEventListener('selectionchange', pdfSelectionChanged); clearTimeout(timer); clearTimeout(compileTimer); clearTimeout(spellTimer); view.hidden = true; document.body.classList.remove('latex-focused'); },
+    dispose() { void rememberProject();clearTimeout(memoryTimer);disposed = true; view.removeEventListener('keydown', onWorkspaceShortcut); document.removeEventListener('keydown', onWorkspaceShortcut); if (termDialog.open) termDialog.close(); resetCitationDialog(); cancelAiRun({ quiet: true }); clearPublicRetrieval(); cancelTranslation(); reviewer?.dispose(); writingTools?.dispose(); formulas?.destroy(); sourceEditor?.destroy(); cancelReads(); clearRendered(); if (mediaUrl) URL.revokeObjectURL(mediaUrl); resizeObserver?.disconnect(); window.removeEventListener('resize', requestResize); window.removeEventListener('beforeunload', protectDraft);document.removeEventListener('visibilitychange',saveHiddenPosition);window.removeEventListener('pagehide',saveLeavingPosition); document.removeEventListener('selectionchange', pdfSelectionChanged); clearTimeout(timer); clearTimeout(compileTimer); clearTimeout(spellTimer); view.hidden = true; document.body.classList.remove('latex-focused'); },
     };
   }
   return { create, extractBoldHeadingLines };

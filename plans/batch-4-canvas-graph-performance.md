@@ -60,3 +60,31 @@
 - 画板：`Delete` 从画板移除卡片后原论文与库内笔记仍在、Undo 可恢复；开启/关闭「板→文档」联动后点击卡片不抢 PDF 位置符合档位；单字母工具在编辑节点时不触发切工具（批次 1 已防，回归覆盖）；`Ctrl+P` 画板搜索定位相机。
 - 图谱：默认局部 depth=1、库外引用默认隐藏可一键开启、单击节点 PDF 滚动位置不变、双击才开 PDF；`图|表` 数据一致。
 - 拆包：6 类 iframe 表面各自加载脚本数与传输字节显著下降（记录前后网络资源清单对比）；画板、LaTeX、语言全局页、库阅读、Slides 各自浏览器 fixture 与 Pages 测试通过。
+
+## 6. 实施收尾记录（2026-12-29 已完成并提交）
+
+### 实际改动文件
+
+- 画板：`web/board.js` / `web/board.css`（另修宽/窄两档画板网格与 `.detail-pane` 挤压问题，以及菜单 z-index/定位避免盖住画布 ☰ 触发器，`syncMenus` 与 tab `aria-*` 仅值变化时写属性以消除 DOM 写放大）。
+- 图谱与雷达：`web/knowledge-graph.js` / `knowledge-graph.css`、`web/field-radar.js`、`web/reading-panels.js`（tab `aria-*` 仅变化时写入守卫）。
+- 拆包：`web/index.html`（65 个 `<script>` 放入 `<template id="paper-script-manifest">`，8 个 LaTeX 脚本标 `data-views="library latex"`）、`web/script-loader.js`（新增外部脚本，`defer` 阶段按 `?view=` 过滤并 `async=false` 一次性按序插入；无内联脚本，符合 `script-src 'self'` CSP）。
+- 原生 React 与设置外壳：`src/client/task-center.mjs`（新增底部任务中心 store + 纯视图函数 + `shell.overlay` 挂载）、`src/client/settings.mjs`（`settings.section.icon` 与 `plugins.bundle.config`）、`src/client/index.mjs` 与 `src/client/host-features.mjs` 接线。
+- 测试：`tests-js/b4-canvas-graph.test.mjs`、`tests-js/script-loader.test.mjs` 新增；`tests-js/knowledge-graph-dom.test.mjs` 更新（打开库外引用开关后断言）；`scripts/board-browser-fixture.mjs` 同步到现行真实交互。
+
+### 与计划有出入或分阶段实施的说明（诚实记录）
+
+1. **拆包第一阶段保守边界**：本批实现了 `?view=board` 不加载全部 8 个 LaTeX 脚本（`latex-editor.js` 643KB、`latex-workspace.js` 230KB、parser/review/versions/writing-tools/formulas/search）。库主页 `view=library` 与 `view=latex` 加载 LaTeX 模块是刻意保留——因为库主页内嵌「LaTeX 写作」切换入口，不能因拆包丢失库内切换写作功能。画板模块暂不从 LaTeX 视图剥离（画板联动与跨视图放入引用存在依赖）。合成库 Chromium 实测：
+   - `?view=board`：57 个脚本、1,857,660 字节（对比库主页 65 个、2,855,368 字节，减少 8 个脚本 / 997,708 字节约 1.0 MB / 35% JS）；`PaperLatexWorkspace` 在画板未定义，在库/latex 正常加载。
+   - `failedScripts: []`、`pageErrors: []`；保留了 `<script src="./...">` 文本形式使 `scripts/validate.mjs` 的 `web_asset_wiring` 脚本扫描正则兼容（实测 `notServed` 与 `notCopied` 均为空；`theme.js`/`icons.js`/`app.js` 的 `notLoadedBySite` 在 HEAD 基线同样报，属既有提示）。
+2. **原生 React 外壳为「试点落地 + 长期演进」而非整表重写**：本批交付了原生 React 底部任务中心（挂在 `shell.overlay` list 增量槽，不抢 `shell.bottom` 的 single 宿主位；通过 `MutationObserver` 被动观察已有 `.pending-import-chip` 汇报任务摘要，零额外 HTTP 轮询），加上批次 1 的 `src/client` 原生 React QuickOpen 浮层、原生设置页/插件配置卡，以及本批补充的 `settings.section.icon` 与 `plugins.bundle.config` 和 `src/client/pdf-handoff.mjs` React 交接按钮。`app.js` 的文献列表与检查器刻意保留在已充分验证的 DOM 实现里（避免一次性重写破坏 81 项 UI 验收、34 项画板 fixture 与复杂草稿/菜单契约），整表 React 化仍是计划中的长期演进方向。
+3. **`ui-primitives` 仍不静态引入**：原因同批次 1/2 记录（`node_modules` 未安装、测试直接 import 会 `ERR_MODULE_NOT_FOUND`；external 仅 `react`/`react-dom`）。样式全部使用宿主 `--dsw-*` token。
+4. **图谱确定性布局**：知识图谱原有自绘 SVG 无力模拟（也不放假物理滑块），提供「冻结位置/重新整理布局」与客户端 BFS `depth=1` 默认；库外引用以真实后端字段 `node.external_reference === true` 判定，不臆造。
+5. **视觉缩放与持久化分离**：画板视觉缩放下限放宽到 0.1（支持 <30% 语义缩放显示标题），但保存到宿主 schema 前仍 clamp ≥0.2，兼容既有存储校验。
+6. **画板 shelf 与 fixture 基线说明**：`#board-shelf` `<details>` 自早期提交起在 `index.html` 带 `hidden`（行数据与按钮 handler 由 `refreshBoardShelf` 正常驱动），fixture 中改用库视图与真实行按钮 DOM 断言覆盖关联/解除/新建，不删改该容器以保功能只多不少。`scripts/validate.mjs` 的 `web_asset_wiring` 3 项 `notLoadedBySite` 为 HEAD 基线既有现象（`site/index.html` 是独立画板页），未伪造修改独立站模板。
+7. **列为后续可选增强的条目**：Sioyek 文内引用悬停 Overview 小窗与画板摘录「按住预览松开返回」虫洞（batch-3 §2.6 / batch-4 清单中的非阻塞增强）未在本批实现；其余功能保留映射表项全部可用。
+
+### 验证证据
+
+- `tests-js/b4-canvas-graph.test.mjs` 与相关画板/阅读/桥接单测合并前 112/112 通过，合并后相关 13 文件 279 项 278 通过 0 失败 1 跳过。
+- `scripts/board-browser-fixture.mjs` 连续多次运行 exit 0，**34/34 检查通过、errors: []**（包含 Delete 只移板内实例且撤销可恢复、联动方向档位、窄栏画布满宽不弹左栏、60 节点选中 DOM 写次数预算等）。测试回执 `docs/validation/board-browser.json` 已更新。
+- `npm run build:docs && npm run verify:docs-site` 与 `npm run build` 在提交前复跑通过。

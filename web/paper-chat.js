@@ -3,11 +3,26 @@
 // This view projects one native Harness conversation. It never calls a model
 // directly and retains only a bounded recent transcript while the tab is visible.
 window.PaperLibraryChat = {
-  create({ api, toast, getPaper, getContext, getAnnotations, navigate, navigateReference, changed, savedFeedback, getLibrary, persistence, beforeSendAnnotations }) {
+  create({ api, toast, getPaper, getContext, getAnnotations, navigate, navigateReference, changed, savedFeedback, getLibrary, persistence, beforeSendAnnotations, onShowPanel, panels }) {
     const $ = id => document.getElementById(id);
     const chat = { available: false, paperId: null, sessionId: null, visible: false, ticket: 0, notes: [], catalog: [], catalogReady: false, catalogTotal: 0, catalogTruncated: false, catalogPromise: null, offset: 0, selection: null, busy: false, timer: null, historyLoading: false, failed: null, ensure: null, suggestions: new Set(), draftLoading:false, storedDraft:false };
     const drafts = new Map();
     let bulkSelecting=false,bulkBusy=false;
+    let materialBar=null,materialChips=null,budgetBar=null,budgetFill=null,budgetLabel=null,budgetWarning=null,scopeSelect=null,summaryRow=null;
+    let sourceBudget=24000,summaryLevel='standard',materialFlashTimer=null;
+    const PRESET_PROMPTS=[
+      ['贡献','这篇论文的核心贡献是什么？请区分作者主张、创新点与原文证据，并标注对应页码。'],
+      ['方法与实验','请解释这篇论文的方法、关键假设与实验设计，包括数据集、基线比较和评价指标（标注页码）。'],
+      ['主要局限','这篇论文有哪些局限、未解决的问题和潜在失败场景？请区分作者承认的局限与审稿视角的质疑。'],
+      ['审稿式提问','请以严格审稿人视角提出 5 个关键审稿问题，分别指向方法合理性、实验充分性、对比公平性、结论外推与可复现性，并给出对应页码。'],
+      ['生成 Slides 大纲','请根据这篇论文生成一份 10–12 页的组会 Slides 大纲，每页给出标题、3–5 个要点和对应原文页码，并建议适合的图表。'],
+      ['提取对比表','请把本文与文中对比基线方法整理成 Markdown 对比表：方法/模型、核心机制、数据集、关键指标、优缺点与原文页码。'],
+    ];
+    const SUMMARY_PRESETS={
+      brief:{label:'Brief',text:'请用 Brief 简要粒度总结这篇论文：用 3–5 个要点概括研究问题、核心方法和主要结论，标注对应 PDF 页码，不展开细节。'},
+      standard:{label:'标准',text:'请用标准粒度总结这篇论文：研究问题与背景、方法与创新点、关键实验结果、局限性与适用边界，并给出对应页码依据。'},
+      deep:{label:'Deep Dive',text:'请用 Deep Dive 深入精读粒度总结这篇论文：按研究动机、方法推导与关键假设、实验设计与基线对比、消融与证据强度、局限与可复现风险分节分析，关键结论标注 PDF 页码并区分作者主张与证据。'},
+    };
     let settingsWritable=true,autoPreferenceSaving=false,preferenceRevision=0,hostCompanion=false,settingsRevision=null,autoEnabled=false;
     async function writeAutoSetting(requested){
       for(let attempt=0;attempt<2;attempt++){
@@ -27,6 +42,93 @@ window.PaperLibraryChat = {
     const isUserNote = note => !note.ai_generated && note.kind !== 'ai-feedback' && note.type !== 'ai_feedback';
     const status = (text, error = false) => { $('paper-chat-status').textContent = text; $('paper-chat-status').classList.toggle('error', error); };
     const isCurrent = (id, ticket) => id === chat.paperId && ticket === chat.ticket;
+    function sourceCharacterCount() {
+      const selected = new Set(chat.notes.map(ref => ref.id));
+      return chat.catalog.filter(note => selected.has(note.id)).reduce((sum, note) => sum + (Number(note.source_characters) || ((note.text?.length || 0) + (note.comment?.length || 0))), 0) + (chat.selection?.text?.length || 0);
+    }
+    function budgetInfo() {
+      const characters = sourceCharacterCount(), limit = sourceBudget;
+      return { characters, limit, ratio: limit > 0 ? characters / limit : 0, over: characters > limit };
+    }
+    function emitInput(input) {
+      if (typeof input.dispatchEvent === 'function' && typeof Event === 'function') input.dispatchEvent(new Event('input', { bubbles: true }));
+      else if (typeof input.dispatch === 'function') input.dispatch('input');
+      else remember();
+    }
+    function fillDraft(text) {
+      const input = $('paper-chat-input'), current = input.value || '';
+      input.value = current.trim() ? `${current.replace(/\s+$/u, '')}\n${text}` : text;
+      emitInput(input);
+      input.focus();
+      input.setSelectionRange?.(input.value.length, input.value.length);
+      return input.value;
+    }
+    function revealPanel() {
+      try {
+        if (typeof onShowPanel === 'function') onShowPanel();
+        else if (panels && typeof panels.show === 'function') panels.show('chat');
+        else navigate('conversation');
+      } catch { navigate('conversation'); }
+    }
+    function flashMaterialBar() {
+      if (!materialBar) return;
+      materialBar.classList.toggle('is-flash', true);
+      if (materialFlashTimer !== null) clearTimeout(materialFlashTimer);
+      materialFlashTimer = setTimeout(() => { materialFlashTimer = null; materialBar?.classList.toggle('is-flash', false); }, 950);
+    }
+    function makeViewNode(id, tag, cls) {
+      let node = $(id);
+      if (!node) node = element(tag, cls);
+      if (!node.id) node.id = id;
+      if (cls) node.className = cls;
+      return node;
+    }
+    function renderMaterialBar() {
+      if (!materialBar) return;
+      if (scopeSelect?.children) {
+        for (const option of scopeSelect.children) if (option.value === 'selected') option.textContent = `选中批注 ${chat.notes.length} 条`;
+      }
+      const fragment = document.createDocumentFragment();
+      chat.notes.forEach((ref, index) => {
+        const note = chat.catalog.find(item => item.id === ref.id);
+        const page = note?.page, raw = note?.text || note?.comment || '', summary = raw.replace(/\s+/gu, ' ').trim().slice(0, 20);
+        const chip = element('span', 'paper-chat-material-chip'), label = element('span', 'paper-chat-material-chip-label', `${index + 1}. p.${page || '?'} ${summary || ref.id.slice(0, 8)}`);
+        chip.setAttribute('data-ref-id', ref.id);
+        if (raw) chip.setAttribute('title', raw);
+        const remove = element('button', 'button subtle paper-chat-chip-remove', '×');
+        remove.type = 'button'; remove.setAttribute('aria-label', `移除提问材料 ${index + 1}（第 ${page || '?'} 页）`);
+        remove.addEventListener('click', () => removeReference(ref.id));
+        chip.append(label, remove); fragment.append(chip);
+      });
+      if (chat.selection) {
+        const chip = element('span', 'paper-chat-material-chip paper-chat-material-selection-chip'), summary = chat.selection.text.replace(/\s+/gu, ' ').trim().slice(0, 20);
+        chip.setAttribute('data-ref-id', 'selection');
+        const label = element('span', 'paper-chat-material-chip-label', `选文 p.${chat.selection.page} ${summary}`);
+        const remove = element('button', 'button subtle paper-chat-chip-remove', '×');
+        remove.type = 'button'; remove.setAttribute('aria-label', '移除选文提问材料');
+        remove.addEventListener('click', () => { chat.selection = null; contextLabel(); remember(); });
+        chip.append(label, remove); fragment.append(chip);
+      }
+      materialChips.replaceChildren(fragment);
+      materialBar.setAttribute('data-count', String(chat.notes.length));
+      const { characters, limit, over } = budgetInfo();
+      const pct = limit > 0 ? Math.min(100, Math.round(characters / limit * 1000) / 10) : 0;
+      materialBar.setAttribute('data-budget-chars', String(characters));
+      materialBar.setAttribute('data-budget-limit', String(limit));
+      if (budgetLabel) budgetLabel.textContent = `${characters.toLocaleString()} / ${limit.toLocaleString()} 字符`;
+      if (budgetBar) {
+        budgetBar.setAttribute('aria-valuemax', String(limit)); budgetBar.setAttribute('aria-valuenow', String(Math.min(characters, limit)));
+        budgetBar.setAttribute('aria-valuetext', `${characters} / ${limit} 字符`); budgetBar.classList.toggle('over-budget', over);
+      }
+      if (budgetFill) {
+        if (budgetFill.style) budgetFill.style.width = `${pct}%`;
+        budgetFill.setAttribute('data-percent', String(pct)); budgetFill.classList.toggle('over-budget', over);
+      }
+      if (budgetWarning) {
+        budgetWarning.hidden = !over; budgetWarning.classList.toggle('error', over);
+        budgetWarning.textContent = over ? `超出 ${limit.toLocaleString()} 字符预算（24k 预算限制）：不会自动截断，超预算发送将被后端拒绝，请减少选择或分次提问。` : '';
+      }
+    }
     function controls() {
       const unavailable = !chat.available || !chat.sessionId || chat.draftLoading;
       $('paper-chat-input').disabled=chat.draftLoading;
@@ -57,7 +159,7 @@ window.PaperLibraryChat = {
       $('paper-chat-context').hidden = !text;
       const selected = new Map(chat.notes.map(ref => [ref.id, ref.version]));
       const changedRefs = chat.catalogReady ? chat.notes.filter(ref => !chat.catalog.some(note => note.id === ref.id && note.version === ref.version)) : [];
-      const sourceCharacters = chat.catalog.filter(note => selected.has(note.id)).reduce((sum, note) => sum + (Number(note.source_characters) || 0), 0) + (chat.selection?.text.length || 0);
+      const sourceCharacters = sourceCharacterCount();
       $('paper-chat-coverage').textContent = changedRefs.length ? `${changedRefs.length} 条已选批注已更新或删除。请在「本次已选」中核对后发送。` : text ? `已选 ${chat.notes.length} / ${chat.catalogReady ? `${chat.catalogTotal}${chat.catalogTruncated ? '+' : ''}` : '…'} 条用户批注${sourceCharacters ? ` · 原文与评论 ${sourceCharacters.toLocaleString()} 字符` : ''}。发送前核对完整引用长度。` : '可直接追问，也可添加批注；保存与选择不会发送消息。';
       const pendingCount = chat.catalog.filter(note => note.status !== 'sent').length;
       $('paper-chat-new').textContent = `新增与更新 ${pendingCount}${chat.catalogTruncated ? '+' : ''}`;
@@ -66,6 +168,7 @@ window.PaperLibraryChat = {
       $('paper-chat-new-suggestion').hidden = suggestions.length === 0;
       $('paper-chat-new-suggestion-label').textContent = `又新增或更新 ${suggestions.length} 条，当前选择保持不变。`;
       if (!$('paper-reference-drawer').hidden) renderCatalog();
+      renderMaterialBar();
       decorateAnnotations();
     }
     const cardAnnotationIds = card => card.dataset.annotationParts ?
@@ -150,6 +253,8 @@ window.PaperLibraryChat = {
         if (annotations.length > MAX_REFS) throw new Error('批注目录超过界面读取上限，请缩小文献范围。');
         chat.catalog = annotations; chat.catalogReady = true;
         chat.catalogTotal = result.total ?? chat.catalog.length; chat.catalogTruncated = Boolean(result.truncated);
+        const configuredLimit = Number(result.limits?.source_characters);
+        if (Number.isInteger(configuredLimit) && configuredLimit >= 1000 && configuredLimit <= 96000) sourceBudget = configuredLimit;
         contextLabel(); controls();
         return chat.catalog;
       })();
@@ -427,12 +532,52 @@ window.PaperLibraryChat = {
         const notes = await catalog(true); const current = ids.map(id => notes.find(value => value.id === id));
         if (!isCurrent(id, ticket)) return;
         if (current.some(note => !note)) throw new Error('当前引用目录缺少选段，请刷新批注后重试。');
-        if (setReferences(current)) toast(`已选作提问材料 · 共 ${chat.notes.length} 条，尚未发送`);
+        if (setReferences(current)) {
+          revealPanel(); flashMaterialBar();
+          $('paper-chat-input').focus();
+          toast(`已选作提问材料 · 共 ${chat.notes.length} 条，尚未发送`);
+        }
       } catch (error) { toast(error.message, true); }
     }
     const prompts=document.createElement('div');prompts.className='paper-chat-suggestions';prompts.setAttribute('aria-label','常见论文问题');
-    for(const [label,question] of [['主要贡献','这篇论文的主要贡献是什么？请区分作者主张和原文证据。'],['数据集','这篇论文使用了哪些数据集？规模、来源和获取方式是什么？'],['方法','请解释这篇论文的方法和关键假设。'],['实验结果','主要实验结果是什么？与哪些基线比较？'],['局限','这篇论文有哪些局限和尚未解决的问题？']]){const b=document.createElement('button');b.type='button';b.className='button subtle';b.textContent=label;b.addEventListener('click',()=>{$('paper-chat-input').value=question;remember();$('paper-chat-input').focus();});prompts.append(b);}
-    $('paper-chat-form').prepend(prompts);
+    for(const [label,question] of [['主要贡献','这篇论文的主要贡献是什么？请区分作者主张和原文证据。'],['数据集','这篇论文使用了哪些数据集？规模、来源和获取方式是什么？'],['方法','请解释这篇论文的方法和关键假设。'],['实验结果','主要实验结果是什么？与哪些基线比较？'],['局限','这篇论文有哪些局限和尚未解决的问题？']]){const b=document.createElement('button');b.type='button';b.className='button subtle';b.textContent=label;b.addEventListener('click',()=>fillDraft(question));prompts.append(b);}
+
+    materialBar=makeViewNode('paper-chat-material-bar','div','paper-chat-material-bar');
+    const scopeRow=element('div','paper-chat-scope-row');
+    const scopeLabel=element('label','small','作用域 ');scopeSelect=makeViewNode('paper-chat-scope-select','select');scopeSelect.setAttribute('aria-label','提问材料作用域');
+    for(const [value,label] of [['default','当前 PDF · 当前材料'],['page','当前页批注（筛选本页）'],['selected','选中批注 0 条']]){const option=element('option','',label);option.value=value;scopeSelect.append(option);}
+    scopeSelect.value='default';scopeLabel.append(scopeSelect);
+    const snapshotBadge=element('span','paper-chat-snapshot-badge small muted','冻结快照发送 · 回复写回 PDF 批注');
+    scopeRow.append(scopeLabel,snapshotBadge);
+    materialChips=makeViewNode('paper-chat-material-chips','div','paper-chat-material-chips');materialChips.setAttribute('aria-label','已选提问材料');
+    const budgetRow=element('div','paper-chat-budget-row');
+    budgetLabel=makeViewNode('paper-chat-budget-label','span','small');budgetLabel.classList.toggle('small',true);
+    budgetBar=makeViewNode('paper-chat-budget-bar','div','paper-chat-budget-track');budgetBar.setAttribute('role','progressbar');budgetBar.setAttribute('aria-label','提问材料字符预算');
+    budgetFill=element('div','paper-chat-budget-fill');budgetBar.append(budgetFill);
+    budgetWarning=makeViewNode('paper-chat-budget-warning','p','small paper-chat-budget-warning');budgetWarning.hidden=true;
+    budgetRow.append(budgetLabel,budgetBar);materialBar.append(scopeRow,materialChips,budgetRow,budgetWarning);
+    scopeSelect.addEventListener('change',()=>{
+      const value=scopeSelect.value,pageFilter=$('paper-reference-page'),scopeFilter=$('paper-reference-scope');
+      if(value==='selected'){scopeFilter.value='selected';pageFilter.value='';}
+      else if(value==='page'){const currentPage=Number($('page-number')?.value)||1;pageFilter.value=String(currentPage);scopeFilter.value='all';}
+      else{pageFilter.value='';scopeFilter.value='all';}
+      if(chat.catalogReady){try{renderCatalog();}catch{}}
+    });
+
+    summaryRow=element('div','paper-chat-summary-row');summaryRow.id='paper-chat-summary-level';summaryRow.setAttribute('role','group');summaryRow.setAttribute('aria-label','摘要粒度预设');
+    summaryRow.append(element('span','small muted','摘要重跑（填草稿，不自动发送）'));
+    const summaryButtons=new Map();
+    for(const [key,preset] of Object.entries(SUMMARY_PRESETS)){
+      const b=element('button','button subtle',preset.label);b.type='button';b.setAttribute('data-level',key);b.title='选择摘要档位并填入可编辑草稿（追加而不发送，历史回复保留）';
+      b.setAttribute('aria-pressed',String(key===summaryLevel));summaryButtons.set(key,b);summaryRow.append(b);
+      b.addEventListener('click',()=>{summaryLevel=key;for(const [k,btn] of summaryButtons)btn.setAttribute('aria-pressed',String(k===summaryLevel));fillDraft(preset.text);});
+    }
+    const presetRow=makeViewNode('paper-chat-preset-chips','div','paper-chat-preset-chips');presetRow.setAttribute('aria-label','Prompt 预设（点击填草稿，不发送）');
+    for(const [label,text] of PRESET_PROMPTS){const b=element('button','button subtle paper-chat-preset-chip',label);b.type='button';b.addEventListener('click',()=>fillDraft(text));presetRow.append(b);}
+    const form=$('paper-chat-form');
+    form.prepend(prompts);
+    form.prepend(presetRow,summaryRow,materialBar);
+    renderMaterialBar();
     $('paper-chat-form').addEventListener('submit', event => { event.preventDefault(); void send(); });
     $('paper-chat-input').addEventListener('input', remember);
     $('paper-chat-open').addEventListener('click', () => openMain());
@@ -467,6 +612,18 @@ window.PaperLibraryChat = {
       catch(error){if(preferenceTicket===preferenceRevision){autoEnabled=previous;$('paper-chat-auto').checked=settingsWritable&&previous;}toast(`自动发送偏好尚未保存：${error.message}`,true);}
       finally{autoPreferenceSaving=false;controls();}
     });
+    const onLensSelection = event => {
+      const selection = event?.detail?.selection, kind = event?.detail?.lensKind || 'ask';
+      if (!selection?.text) return;
+      if (selection.text.length > 8000) { toast('选文超过 8,000 字符，请缩小选择；尚未添加引用。', true); return; }
+      chat.selection = { page: selection.page, text: selection.text }; contextLabel(); remember();
+      revealPanel();
+      if (kind !== 'ask') navigate('conversation');
+      if (kind === 'explain') fillDraft(`请解释第 ${selection.page} 页选文中的关键概念、公式与上下文逻辑。`);
+      else $('paper-chat-input').focus();
+      flashMaterialBar();
+    };
+    window.addEventListener('paper-reader:lens-ask', onLensSelection);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stopTimer(); else if (chat.visible) void history(); });
     controls();
     return {
@@ -498,6 +655,10 @@ window.PaperLibraryChat = {
       },
       draft: () => $('paper-chat-input').value.slice(0, 12000),
       context: () => ({ annotationRefs: chat.notes.map(ref => ({ ...ref })), ...(chat.selection ? { selection: { ...chat.selection } } : {}) }),
+      budget: () => budgetInfo(),
+      summaryLevel: () => summaryLevel,
+      fillDraft,
+      showPanel: revealPanel,
       restoreContext(value) {
         chat.notes = validRefs(value?.annotationRefs);
         chat.selection = value?.selection && Number.isInteger(value.selection.page) && value.selection.page > 0 && typeof value.selection.text === 'string' ? { page: value.selection.page, text: value.selection.text.slice(0, 8000) } : null;
@@ -508,7 +669,7 @@ window.PaperLibraryChat = {
         if (!chat.paperId || chat.draftLoading) throw new Error('论文对话草稿尚未恢复。');
         if (persistence) await persistence.put(`chat:${chat.paperId}`, { draft:$('paper-chat-input').value, annotationRefs:chat.notes.map(ref=>({...ref})), selection:chat.selection, failed:chat.failed });
       },
-      dispose() { remember(false);stopTimer(); for (const request of pending.values()) { clearTimeout(request.timer); request.reject(new Error('阅读面板已关闭。')); } pending.clear(); },
+      dispose() { remember(false);stopTimer(); if(materialFlashTimer!==null)clearTimeout(materialFlashTimer); window.removeEventListener?.('paper-reader:lens-ask', onLensSelection); for (const request of pending.values()) { clearTimeout(request.timer); request.reject(new Error('阅读面板已关闭。')); } pending.clear(); },
     };
   },
 };

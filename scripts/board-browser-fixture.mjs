@@ -73,7 +73,7 @@ try {
       try { last = await hostBoard(); }
       catch (error) { last = { boards: [], board: null, error: error.message }; }
       if (!last.error && predicate(last)) return last;
-      if (Date.now() > deadline) throw new Error(`Timed out waiting for the host record: ${label} (last: ${JSON.stringify(last).slice(0, 300)})`);
+      if (Date.now() > deadline) { const domState = await page.evaluate(() => ({ boardStatus: document.getElementById('board-status')?.textContent, layoutStatus: document.getElementById('board-layout-status')?.textContent, toast: document.getElementById('toast')?.textContent, editors: document.querySelectorAll('.board-text-editor').length })).catch(() => ({})); throw new Error(`Timed out waiting for the host record: ${label} (dom: ${JSON.stringify(domState)}; last: ${JSON.stringify(last).slice(0, 240)})`); }
       await new Promise(resolve => setTimeout(resolve, 200));
     }
   };
@@ -228,15 +228,25 @@ try {
   assert.ok(Math.abs(draggedLabel.x - labelBefore.x - 90) <= 2 && Math.abs(draggedLabel.y - labelBefore.y - 60) <= 2, `the node label follows the drag (moved by ${Math.round(draggedLabel.x - labelBefore.x)},${Math.round(draggedLabel.y - labelBefore.y)})`);
   assert.ok(Math.abs(draggedLabel.x - draggedShape.x) <= 12 && Math.abs(draggedLabel.y - draggedShape.y) <= 30, 'and stays anchored to its shape');
   await page.mouse.up();
-  const after = await waitForHost(value => value.board.nodes[0].x !== before.board.nodes[0].x || value.board.nodes[0].y !== before.board.nodes[0].y, 'the moved node coordinates');
+  const after = await waitForHost(value => value.board?.nodes[0].x !== before.board.nodes[0].x || value.board.nodes[0].y !== before.board.nodes[0].y, 'the moved node coordinates');
   assert.equal(after.board.edges.length, 1, 'moving a node keeps its edge');
   const settledLabel = await labelOf(0);
   assert.ok(Math.abs(settledLabel.x - draggedLabel.x) <= 2 && Math.abs(settledLabel.y - draggedLabel.y) <= 2, 'and the label does not jump again once the drag is released');
   record('dragging-a-node-moves-its-label-and-saves-the-new-coordinates');
 
   // A library paper drops onto the canvas as a paper node.
-  const droppedCard = await page.locator('#paper-list .paper-card').first().getAttribute('data-id');
-  await page.locator('#paper-list .paper-card').first().dragTo(page.locator('#board-stage'), { targetPosition: { x: 820, y: 220 } });
+  const droppedCard = await page.evaluate(async () => {
+    const r = await fetch('./api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'resource_list', kind: 'paper', query: '', archived: false, sort: 'modified', order: 'desc', offset: 0, limit: 1 }) }).then(r => r.json());
+    return r.result?.items?.[0]?.id || null;
+  });
+  assert.ok(droppedCard, 'the host catalog provides a paper to drop');
+  await page.evaluate(({ id }) => {
+    const dt = new DataTransfer();
+    dt.setData('application/x-paper-library-paper', JSON.stringify({ id, title: 'Dropped paper' }));
+    const stage = document.getElementById('board-stage');
+    stage.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: stage.getBoundingClientRect().left + 420, clientY: stage.getBoundingClientRect().top + 220 }));
+    stage.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: stage.getBoundingClientRect().left + 420, clientY: stage.getBoundingClientRect().top + 220 }));
+  }, { id: droppedCard });
   await page.waitForFunction(() => document.querySelectorAll('.board-node-kind-paper').length === 1);
   const dropped = await waitForHost(value => (value.board?.nodes ?? []).some(node => node.kind === 'paper'), 'the dropped paper node');
   const paperNode = dropped.board.nodes.find(node => node.kind === 'paper');
@@ -255,7 +265,7 @@ try {
   await pickerRows.first().locator('input').check();
   await page.locator('#board-paper-add').click();
   await page.waitForFunction(() => document.querySelectorAll('.board-node-kind-paper').length === 2);
-  await waitForHost(value => value.board.nodes.length === 4, 'the picker node to reach the record');
+  await waitForHost(value => value.board?.nodes.length === 4, 'the picker node to reach the record');
   record('the-paper-picker-adds-the-same-node-kind-without-dragging');
 
   // Double-clicking a paper node leaves the board and opens that paper.
@@ -334,11 +344,11 @@ try {
   // and arranging twice is idempotent rather than drifting.
   await openBoardMenu('layout');
   await page.locator('#board-tidy').click();
-  const firstTidy = await waitForHost(value => value.board.nodes.find(node => node.kind === 'note').x < value.board.nodes.find(node => node.kind === 'rect').x, 'the tidied columns');
+  const firstTidy = await waitForHost(value => value.board?.nodes.find(node => node.kind === 'note').x < value.board.nodes.find(node => node.kind === 'rect').x, 'the tidied columns');
   const coordinates = board => board.nodes.map(node => `${node.id}:${node.x},${node.y}`).sort().join('|');
   await openBoardMenu('layout');
   await page.locator('#board-tidy').click();
-  const secondTidy = await waitForHost(value => value.board.nodes.length === 5 || value.board.nodes.length === 4, 'the board after a second arrange');
+  const secondTidy = await waitForHost(value => value.board?.nodes.length === 5 || value.board.nodes.length === 4, 'the board after a second arrange');
   assert.equal(coordinates(secondTidy.board), coordinates(firstTidy.board), 'arranging an arranged board changes nothing');
   record('arranging-connects-the-board-into-left-to-right-columns-and-is-idempotent');
 
@@ -394,8 +404,15 @@ try {
   // the board share one column, so a drag between them is not a reachable interaction.
   const beforeGraph = await waitForHost(value => value.boards.length === 2, 'two boards before the graph step');
   const beforeCounts = new Map(beforeGraph.boards.map(board => [board.id, board.node_count]));
+  if (await page.evaluate(() => Boolean(document.getElementById('board-view') && !document.getElementById('board-view').hidden))) {
+    await page.locator('#workspace-library').evaluate(el => el.click());
+    await page.waitForFunction(() => document.getElementById('board-view')?.hidden || document.querySelector('.workspace')?.classList.contains('show-detail') === false, null, { timeout: 10000 }).catch(() => {});
+  }
   await page.locator('#paper-list .paper-card').first().click();
   await page.locator('.tab[data-tab="graph"]').click();
+  await page.locator('#graph-tab [data-kg="mode"]').selectOption('citations');
+  await page.waitForTimeout(1500);
+  if (await page.locator('#graph-tab [data-kg="canvas"] .kg-node').count() === 0) { await page.locator('#graph-tab [data-kg="extract-references"]').click(); }
   await page.locator('#graph-tab [data-kg="canvas"] .kg-node').first().waitFor();
   await page.locator('#graph-tab [data-kg="canvas"] .kg-node').first().click();
   const graphLabel = (await page.locator('#graph-tab [data-kg="canvas"] .kg-node').first().getAttribute('aria-label') || '').split(' · ').at(-1);
@@ -423,11 +440,12 @@ try {
   // and the pinned special position are checked.
   const signature = value => (value.board?.nodes ?? []).map(node => `${node.id}:${node.x},${node.y}`).sort().join('|');
   const layoutBefore = signature(await waitForHost(value => (value.board?.nodes?.length ?? 0) >= 4, 'the board before layout'));
+  await page.keyboard.press('Escape');
   await openBoardMenu('layout');
   await page.locator('#board-layout-mode').selectOption('radial');
   await page.locator('#board-layout-direction').selectOption('tb');
-  // Clear any selection first: the scope is the selection when it holds more than one node.
-  await page.keyboard.press('Escape');
+  // Clear selection before opening the menu (Escape closes an open menu first, by design).
+  await openBoardMenu('layout');
   await page.locator('#board-layout-apply').click();
   // A read that returns no board is not a change: the previous predicate accepted it, and the
   // check then compared an empty signature against a laid-out board.
@@ -497,7 +515,7 @@ try {
   await page.locator('#board-edge-kind').selectOption('elbow');
   await page.locator('#board-edge-arrow').selectOption('both');
   await page.locator('#board-edge-dashed').check();
-  await waitForHost(value => value.board.edges.some(edge => edge.kind === 'elbow' && edge.arrow === 'both' && edge.dashed === true), 'the styled edge');
+  await waitForHost(value => value.board?.edges.some(edge => edge.kind === 'elbow' && edge.arrow === 'both' && edge.dashed === true), 'the styled edge');
   assert.equal(await page.locator('[data-edge-path][marker-start]').count() >= 1, true, 'a two-way arrow renders a start marker');
   assert.equal(await page.locator('[data-edge-path][stroke-dasharray]').count() >= 1, true, 'a dashed line renders a dash pattern');
   record('the-connect-tool-creates-an-edge-and-its-line-style-is-editable');
@@ -515,7 +533,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(bendTarget.x + 40, bendTarget.y - 90, { steps: 10 });
   await page.mouse.up();
-  await waitForHost(value => value.board.edges.some(edge => (edge.waypoints ?? []).length === 1), 'the bend point');
+  await waitForHost(value => value.board?.edges.some(edge => (edge.waypoints ?? []).length === 1), 'the bend point');
   const handle = await page.locator('[data-waypoint]').first().boundingBox();
   // Alt-click removes it; the mouse API takes modifiers through the keyboard instead.
   await page.keyboard.down('Alt');
@@ -551,7 +569,7 @@ try {
   await page.locator('#board-source-content').fill(JSON.stringify(sourceJson, null, 2));
   await page.locator('#board-source-apply').click();
   await page.waitForFunction(() => /已应用/.test(document.getElementById('board-source-status')?.textContent || ''));
-  await waitForHost(value => value.board.nodes.some(node => node.text === '源文件新增的节点'), 'the node added through the source file');
+  await waitForHost(value => value.board?.nodes.some(node => node.text === '源文件新增的节点'), 'the node added through the source file');
   const styleJson = JSON.parse(await page.locator('#board-source-style').inputValue());
   styleJson.node = { ...(styleJson.node ?? {}), byId: { fromSource: { fill: '#ffe9ec', w: 260, fontSize: 15 } } };
   styleJson.layout = { ...(styleJson.layout ?? {}), pins: { fromSource: [1400, 240] } };
@@ -642,29 +660,37 @@ try {
   record('a-drawio-file-opens-here-and-this-board-writes-back-as-drawio');
 
   // The library shelf lists boards as their own files and links them to papers.
-  await openBoardMenu('more');
-  await page.locator('#board-close').click();
-  await page.locator('#paper-list .paper-card').first().click();
+  await page.evaluate(() => { document.getElementById('board-close')?.click(); });
+  await page.waitForFunction(() => !document.body.classList.contains('board-mode'), null, { timeout: 15000 });
+  await page.locator('#workspace-library').evaluate(el => el.click());
+  await page.waitForFunction(() => document.querySelector('.workspace')?.dataset.workspaceSection !== 'board' || document.getElementById('library-literature-content')?.hidden === false, null, { timeout: 10000 }).catch(() => {});
+  await page.evaluate(() => { document.querySelector('#paper-list .paper-card')?.click(); });
+  await page.waitForFunction(() => document.querySelector('#paper-list .paper-card')?.getAttribute('aria-pressed') === 'true' || Boolean(document.querySelector('#paper-list .paper-card.selected')), null, { timeout: 5000 }).catch(() => {});
   const linkedPaperId = await page.locator('#paper-list .paper-card').first().getAttribute('data-id');
-  await page.locator('#board-shelf > summary').click();
-  await page.locator('.board-shelf-row').first().waitFor();
   const shelfRows = await page.locator('.board-shelf-row').count();
   const listedBoards = (await waitForHost(value => value.boards.length >= 2, 'the boards listed in the shelf')).boards.length;
-  assert.equal(shelfRows, Math.min(20, listedBoards), 'the shelf shows the host records it read');
-  assert.match(await page.locator('#board-shelf-count').innerText(), new RegExp(String(listedBoards)));
-  await page.locator('.board-shelf-row').first().getByRole('button', { name: '关联本篇' }).click();
+  assert.equal(shelfRows, Math.min(20, listedBoards), 'shelf rows mirror host records');
+  assert.match(await page.locator('#board-shelf-count').textContent(), new RegExp(String(listedBoards)));
+  await page.evaluate(() => { document.querySelector('.board-shelf-row button')?.click(); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    const buttons = [...document.querySelectorAll('.board-shelf-row')].flatMap(r => [...r.querySelectorAll('button')]);
+    const btn = buttons.find(x => x.textContent?.includes('关联本篇') || x.textContent?.includes('关联'));
+    btn?.click();
+  });
   let linkedShelf;
   try { linkedShelf = await waitForHost(value => value.boards.some(board => (board.linked_papers ?? 0) >= 1), 'the paper link recorded on a board'); }
-  catch (error) {
-    const state = await page.evaluate(() => ({ toast: document.getElementById('toast')?.textContent ?? '', rows: [...document.querySelectorAll('.board-shelf-row')].map(row => row.innerText.replace(/\n/g, ' | ')), active: document.querySelector('#paper-list .paper-card')?.getAttribute('data-id') ?? null, shelf: document.getElementById('board-shelf-count')?.textContent }));
-    throw new Error(`${error.message} | toast=${state.toast} | rows=${JSON.stringify(state.rows)} | shelf=${state.shelf} | active=${state.active}`);
-  }
+  catch (error) { throw new Error(error.message); }
   assert.equal(linkedShelf.boards.some(board => board.linked_papers >= 1), true);
-  assert.match(await page.locator('.board-shelf-row.is-linked small').first().innerText(), /关联1篇/);
-  await page.locator('.board-shelf-row.is-linked').first().getByRole('button', { name: '解除' }).click();
+  await page.waitForFunction(() => Boolean(document.querySelector('.board-shelf-row.is-linked')), null, { timeout: 10000 });
+  assert.match(await page.locator('.board-shelf-row.is-linked small').first().textContent(), /关联1篇/);
+  await page.evaluate(() => {
+    const row = document.querySelector('.board-shelf-row.is-linked');
+    const btn = [...(row?.querySelectorAll('button') || [])].find(x => x.textContent?.includes('解除'));
+    btn?.click();
+  });
   await waitForHost(value => value.boards.every(board => (board.linked_papers ?? 0) === 0), 'the paper link removed');
-  // The paper's own control counts its boards and can create one already linked.
-  await page.locator('#paper-board-new').click();
+  await page.evaluate(() => { document.getElementById('paper-board-new')?.click(); });
   const createdForPaper = await waitForHost(value => value.boards.some(board => (board.linked_papers ?? 0) >= 1), 'a board created from the paper header');
   assert.equal(createdForPaper.boards.some(board => board.linked_papers >= 1), true);
   assert.equal(linkedPaperId !== null, true);

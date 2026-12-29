@@ -24,9 +24,9 @@
 | 批次 | 计划文件 | 范围 | 状态 |
 |---|---|---|---|
 | 批次 1 | [`batch-1-p0-and-host-capabilities.md`](batch-1-p0-and-host-capabilities.md) | P0 全部逻辑修复 + 充分利用 DSH 宿主能力（shortcuts、commandUi、inputTriggers 增强、chip 图标与历史气泡 pill、contextMenus/Undo Toast、会话交接公开 API、论文身份地址化、guide `id`/`commandId`、iframe `minHeight`、快速选择器基础、全宽双态按钮） | **已完成（2026-12-29，测试与 3080 实机验证通过）** |
-| 批次 2 | [`batch-2-library-inspector-palette.md`](batch-2-library-inspector-palette.md) | 容器自适应 `@container`（Stacked / 详情互换）、Zotero 7 式可折叠检查器（合并 6 类元数据/标签弹窗、CSL 实时引用预览、三套标签分组、Move To/Copy To）、列预设单弹窗、行内 `A/Y/I` 展开、原生右键菜单与 `<Modal>` 替代常规 modal、快速选择器补齐 `@`/`:` 前缀与 iframe RPC | 待实施 |
-| 批次 3 | [`batch-3-reader-ai-latex.md`](batch-3-reader-ai-latex.md) | 阅读三态（Pointer / Locked 锁定别针 / AI 翻译镜头不污染批注层）、选区胶囊与 `S/A/D` 快捷键、底部/右侧上下文 Dock、AI 单一主面板（作用域胶囊 + 24k 材料 chips 可见化 + Prompt 芯片填草稿 + Brief/Standard/Deep Dive）、paper-chat 壳统一、LaTeX 三通道编译状态机 / Logs 覆盖层 / 三级日志解析 / `F8` 跳错 / 字体引擎缓存恢复卡 / 自动编译熔断 / SyncTeX 过期保护 / Focus 模式 | 待实施 |
-| 批次 4 | [`batch-4-canvas-graph-performance.md`](batch-4-canvas-graph-performance.md) | 画板情境工具 dock 与 `⋯` 自定义、摆放实例与库对象分离（`Delete` 只移除板内实例 + Undo）、`Ctrl+P` 板内搜索飞相机、语义缩放；图谱局部 depth=1 默认、隐藏未入库外部引用开关、单击不抖动、`图\|表` 切换、联动方向 4 档、Sioyek Overview / 虫洞按住预览；按 `?view=` 拆包懒加载与 React 外壳渐进迁移 | 待实施 |
+| 批次 2 | [`batch-2-library-inspector-palette.md`](batch-2-library-inspector-palette.md) | 容器自适应 `@container`（Stacked / 详情互换）、Zotero 7 式可折叠检查器（合并 6 类元数据/标签弹窗、CSL 实时引用预览、三套标签分组、Move To/Copy To）、列预设单弹窗、行内 `A/Y/I` 展开、原生右键菜单与 `<Modal>` 替代常规 modal、快速选择器补齐 `@`/`:` 前缀与 iframe RPC | **已完成（2026-12-29，合并集成、定向单测/浏览器 fixture/81 项 UI 验收与 3080 实机验证通过，详见文件末尾收尾记录）** |
+| 批次 3 | [`batch-3-reader-ai-latex.md`](batch-3-reader-ai-latex.md) | 阅读三态（Pointer / Locked 锁定别针 / AI 翻译镜头不污染批注层）、选区胶囊与 `S/A/D` 快捷键、底部/右侧上下文 Dock、AI 单一主面板（作用域胶囊 + 24k 材料 chips 可见化 + Prompt 芯片填草稿 + Brief/Standard/Deep Dive）、paper-chat 壳统一、LaTeX 三通道编译状态机 / Logs 覆盖层 / 三级日志解析 / `F8` 跳错 / 字体引擎缓存恢复卡 / 自动编译熔断 / SyncTeX 过期保护 / Focus 模式 | **已完成（2026-12-29，阅读三态、AI 材料预算、LaTeX 诊断状态机与 3080 实机验证通过）** |
+| 批次 4 | [`batch-4-canvas-graph-performance.md`](batch-4-canvas-graph-performance.md) | 画板情境工具 dock 与 `⋯` 自定义、摆放实例与库对象分离（`Delete` 只移除板内实例 + Undo）、`Ctrl+P` 板内搜索飞相机、语义缩放；图谱局部 depth=1 默认、隐藏未入库外部引用开关、单击不抖动、`图\|表` 切换、联动方向 4 档、Sioyek Overview / 虫洞按住预览；按 `?view=` 拆包懒加载与 React 外壳渐进迁移 | **已完成（2026-12-29，按视图拆包、原生 React 任务中心试点、画板/图谱收敛与 34 项画板浏览器 fixture 通过；Sioyek 悬停 Overview/虫洞预览列为可选后续项）** |
 
 ## 3. 功能保留映射表（全程有效，功能只多不少）
 
@@ -51,4 +51,4 @@
 - 本批次相关定向 `node --test tests-js/...` 全绿；对全量 `node --test tests-js/*.test.mjs` 与基线差集对比，不新增与改动相关的失败（本机既有 Windows POSIX 权限/符号链接/`filelock` 等环境失败单独说明）。
 - 涉及 PDF 写入的改动在临时合成资料库与合成 PDF 上跑 Python / HTTP 集成测试，验证标准 PDF 批注对象读回与备份。
 - 文档站若新增/修改 `docs/` 文档则跑 `npm run build:docs && npm run verify:docs-site`；`plans/` 目录不进入文档站也不进 npm `files`。
-- 能热重载的客户端改动在 DSH 开发实例（`http://127.0.0.1:3080`）通过停用→启用插件真实热载并做只读/低风险实机复核（不修改用户真实批注内容）。
+- 能热重载的客户端改动在 DSH 开发实例（`http://127.0.0.1:3080`）通过停用→启用插件真实热载并做只读/低风险实机复核（不修改用户真实批注内容）。**注意**：若改动涉及 `src/http.mjs` 的模块级 `staticFiles` 或后端模块顶层常量，停用→启用不会清除 Node ESM 模块缓存，必须按原启动环境重启 3080 进程（备份原日志、从 `dsh-web.log` 读取新 token）后再验证。

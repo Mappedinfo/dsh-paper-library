@@ -10,7 +10,8 @@
   const source = () => window.PaperBoardSource ?? null;
   const LIMITS = Object.freeze({
     ...sourceApi().LIMITS,
-    undo: 50, zoomMin: 0.2, zoomMax: 4, saveDelay: 700, handle: 9, hit: 10,
+    // Local overview zoom can reach 10%; persisted view.zoom is clamped to the host store's 0.2–4.
+    undo: 50, zoomMin: 0.1, zoomMax: 4, saveDelay: 700, handle: 9, hit: 10,
   });
   // Vocabulary: types, limits, sizes and the edge angle come from the source module (the single
   // owner); everything below is presentation the panel alone cares about.
@@ -314,6 +315,64 @@
 
   const emptyBoard = () => ({ schema: 1, title: '未命名画板', origin: 'user', status: 'saved', view: { x: 0, y: 0, zoom: 1 }, nodes: [], edges: [] });
 
+  // ── Pure toolbar, link-direction and navigation helpers (also unit-tested in Node) ──
+  const TOOL_PIN_LABELS = Object.freeze({
+    select: '选择', pan: '平移', text: '文字', note: '便签', rect: '矩形', ellipse: '椭圆', diamond: '菱形', connect: '连线',
+  });
+  const DEFAULT_PINNED_TOOLS = Object.freeze(['select', 'note', 'text', 'connect', 'rect', 'ellipse']);
+  const TOOL_KEY_HINTS = Object.freeze({ select: 'V', pan: 'H', text: 'T', note: 'N', rect: 'R', ellipse: 'O', diamond: 'D', connect: 'C' });
+  const LINK_DIRECTIONS = Object.freeze(['off', 'doc-to-board', 'board-to-doc', 'both']);
+  const PINNED_STORAGE_KEY = 'paper-library:board-pinned-tools:v1';
+  const LINK_DIRECTION_STORAGE_KEY = 'paper-library:board-link-direction:v1';
+
+  function normalizePinnedTools(value, allowed = Object.values(TOOL_KEYS), fallback = DEFAULT_PINNED_TOOLS) {
+    const allowedSet = new Set(allowed);
+    if (!Array.isArray(value)) return [...fallback].filter(id => allowedSet.has(id));
+    const seen = new Set(), result = [];
+    for (const id of value) {
+      if (typeof id !== 'string' || !allowedSet.has(id) || seen.has(id)) continue;
+      seen.add(id); result.push(id);
+    }
+    return result;
+  }
+  function togglePinnedTool(pinned, tool, allowed = Object.values(TOOL_KEYS)) {
+    const current = normalizePinnedTools(pinned, allowed, []);
+    if (typeof tool !== 'string' || !allowed.includes(tool)) return current;
+    if (current.includes(tool)) return current.filter(id => id !== tool);
+    return allowed.filter(id => id === tool || current.includes(id));
+  }
+  function normalizeLinkDirection(value) {
+    let raw = value;
+    if (typeof raw === 'string' && raw.startsWith('"')) { try { raw = JSON.parse(raw); } catch { /* keep raw */ } }
+    return LINK_DIRECTIONS.includes(raw) ? raw : 'both';
+  }
+  /** direction is 'doc-to-board' or 'board-to-doc'; 'both' allows both and 'off' allows neither. */
+  function linkDirectionAllows(mode, direction) {
+    const normalized = normalizeLinkDirection(mode);
+    return direction === 'both' ? normalized !== 'off' : normalized === 'both' || normalized === direction;
+  }
+  const isSemanticZoomScale = zoom => Number.isFinite(zoom) && zoom < 0.3;
+
+  function boardNodeSearchText(node) {
+    const tags = Array.isArray(node?.tags) ? node.tags.join(' ') : (node?.tags || '');
+    return [node?.text, node?.paper?.title, node?.paper?.citekey, node?.label, tags].filter(Boolean).join('\n').toLocaleLowerCase();
+  }
+  function searchBoardNodes(nodes, query) {
+    const needle = String(query ?? '').trim().toLocaleLowerCase();
+    if (!needle) return [];
+    return (nodes || []).filter(node => boardNodeSearchText(node).includes(needle));
+  }
+  /** Ctrl+P belongs to the board only while the board is open and focus/pointer context is inside it. */
+  function boardKeyContextActive({ open, target, root, stage, svg, activeElement, pointerInside = false }) {
+    if (!open) return false;
+    const contains = (parent, child) => Boolean(parent && child && (parent === child || (typeof parent.contains === 'function' && parent.contains(child))));
+    if (contains(root, target) || contains(stage, target) || contains(svg, target)) return true;
+    if (contains(root, activeElement) || contains(stage, activeElement) || (svg && activeElement === svg)) return true;
+    const doc = root?.ownerDocument || null;
+    const isDocTarget = !target || target === doc || target === doc?.body || target.tagName === 'BODY';
+    return Boolean(pointerInside && isDocTarget);
+  }
+
   /** One place decides how an edge is shaped, styled and hit-tested. It is the source module's
    *  implementation, so the drawn output and the exported PNG can never disagree. */
   function geometryFor(edge, from, to) {
@@ -491,6 +550,16 @@
     let live = true;
     const boardList = $('board-select');
     let boardSummaries = [];
+    const allowedToolNames = Object.values(TOOL_KEYS);
+    const readLocalPref = key => { try { const raw = window.localStorage?.getItem(key); return raw == null ? null : JSON.parse(raw); } catch { return null; } };
+    const writeLocalPref = (key, value) => { try { window.localStorage?.setItem(key, JSON.stringify(value)); } catch { /* private mode or static host without storage */ } };
+    let pinnedTools = normalizePinnedTools(readLocalPref(PINNED_STORAGE_KEY), allowedToolNames);
+    let linkDirection = normalizeLinkDirection(readLocalPref(LINK_DIRECTION_STORAGE_KEY) ?? 'both');
+    let linkDirectionSelect = null, dockEl = null, dockToolsEl = null, morePanelEl = null, moreButtonEl = null, moreListEl = null;
+    const movedButtonRefs = new Map();
+    let findBarEl = null, findInputEl = null, findCountEl = null, deleteUndoEl = null, deleteUndoLabelEl = null, originalToolsGroup = null;
+    let findMatches = [], findIndex = -1, findLastQuery = '', findOpen = false, findPositioned = false, findFlight = null;
+    let deleteUndoTimer = null, flashNodeId = null, flashTimer = null, boardPointerInside = false, narrowObserver = null;
 
     /** One element factory for the whole board surface: the panel and board-render.js draw the
      *  same DOM, so they build it the same way. */
@@ -584,13 +653,15 @@
       // Panel chrome that follows a full render: the undo/redo and delete controls and the
       // empty-state hint are the shell's business, not the renderer's.
       // The inline editor is a DOM overlay, so it follows the scene explicitly.
-      onViewApplied: () => syncTextEditor(),
+      onViewApplied: () => { syncTextEditor(); syncSemanticZoom(); },
       onRendered: () => {
         const undo = $('board-undo'), redo = $('board-redo');
         if (undo) undo.disabled = historyIndex <= 0;
         if (redo) redo.disabled = historyIndex >= history.length - 1;
         const del = $('board-delete');
         if (del) del.disabled = !boardId;
+        syncSemanticZoom();
+        applyFlashClass();
       },
     });
     const { applyView, renderNode, renderEdge, render, redrawGeometry, noteFoldPath } = painter;
@@ -612,7 +683,7 @@
       selection = new Set([...selection].filter(id => valid.has(id)));
       render(); scheduleSave();
     }
-    const undo = () => { if (historyIndex > 0) restoreHistory(historyIndex - 1); };
+    const undo = () => { hideDeleteUndo(); if (historyIndex > 0) restoreHistory(historyIndex - 1); };
     const redo = () => { if (historyIndex < history.length - 1) restoreHistory(historyIndex + 1); };
 
     function mutate(apply) {
@@ -771,7 +842,7 @@
       // of sending a second request with the same `expected_revision`, which the host would answer
       // as a conflict the reader never caused.
       if (saving) return;
-      const payload = { ...board, view: { x: view.x, y: view.y, zoom: view.zoom } };
+      const payload = { ...board, view: { x: view.x, y: view.y, zoom: clamp(view.zoom, 0.2, LIMITS.zoomMax) } };
       const sent = localContent(payload);
       pendingSave = false;
       status('正在保存…');
@@ -912,10 +983,19 @@
     }
 
     function deleteSelection() {
-      if (!selection.size) return;
-      mutate(current => model.removeItems(current, [...selection]));
+      if (!selection.size) return false;
+      let removedCount = 0, removedPaperCount = 0;
+      const changed = mutate(current => {
+        const next = model.removeItems(current, [...selection]);
+        removedCount = (current.nodes.length - next.nodes.length) + (current.edges.length - next.edges.length);
+        removedPaperCount = current.nodes.filter(node => selection.has(node.id) && (node.kind === 'paper' || node.paper?.id)).length;
+        return next;
+      });
+      if (!changed || !removedCount) return false;
       selection = new Set();
-      render(); renderInspector();
+      render(); renderInspector(); saveNow();
+      showDeleteUndo(removedCount, removedPaperCount);
+      return true;
     }
 
     function scenePointFromEvent(event) {
@@ -982,9 +1062,19 @@
     const menuEntries = () => MENU_IDS.map(([trigger, panel]) => ({ trigger: $(trigger), panel: $(panel) })).filter(entry => entry.trigger && entry.panel);
     function positionMenus() {
       for (const { trigger, panel } of menuEntries()) if (panel.classList.contains('is-open')) window.PaperFloatingWindows?.placeBelow(trigger, panel);
+      const inspector = $('board-inspector');
+      if (inspector?.classList.contains('is-open') && stage) {
+        const sr = stage.getBoundingClientRect(), iw = Math.min(300, Math.max(140, sr.width - 20));
+        inspector.style.position = 'fixed';
+        inspector.style.top = Math.round(Math.max(8, sr.top + 8)) + 'px';
+        inspector.style.left = Math.round(Math.max(8, sr.right - iw - 8)) + 'px';
+        inspector.style.right = 'auto';
+        inspector.style.maxHeight = Math.max(120, Math.round(sr.height - 20)) + 'px';
+        inspector.style.zIndex = '64';
+      }
     }
     function syncMenus() {
-      for (const { trigger, panel } of menuEntries()) trigger.setAttribute('aria-expanded', String(panel.classList.contains('is-open')));
+      for (const { trigger, panel } of menuEntries()) { const next = String(panel.classList.contains('is-open')); if (trigger.getAttribute('aria-expanded') !== next) trigger.setAttribute('aria-expanded', next); }
       positionMenus();
     }
     function closeMenus(keep) {
@@ -1000,6 +1090,7 @@
       if (nodeRow) nodeRow.hidden = nodes !== 1;
       if (edgeRow) edgeRow.hidden = edges !== 1;
       inspector.classList.toggle('is-open', nodes === 1 || edges === 1);
+      positionMenus();
     }
 
     /** Finish an open edit before the board is written or closed; nothing is left half-typed. */
@@ -1203,15 +1294,47 @@
       if (event.key === 'Escape') {
         const menu = menuEntries().find(({ panel }) => panel.classList.contains('is-open'));
         if (menu) { event.preventDefault(); closeMenus(null); menu.trigger.focus(); return; }
+        const morePanel = doc.getElementById?.('board-more-tools-panel');
+        if (morePanel?.classList?.contains('is-open')) {
+          event.preventDefault();
+          if (typeof closeMoreTools === 'function') closeMoreTools(); else morePanel.classList.remove('is-open');
+          return;
+        }
+        const findBar = doc.getElementById?.('board-find-bar');
+        if (findBar && !findBar.hidden) {
+          event.preventDefault();
+          if (typeof closeBoardFind === 'function') closeBoardFind(); else findBar.hidden = true;
+          return;
+        }
       }
       const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
       if (target === markdownInput && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
         event.preventDefault(); saveNow(); return;
       }
+      // Scoped Ctrl/⌘+P: only inside the board's focus/pointer context, before typing & meta guards.
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.isComposing && event.key?.toLowerCase() === 'p') {
+        const allowed = typeof boardKeyContextActive === 'function' && boardKeyContextActive({
+          open, target, root, stage: doc.getElementById?.('board-stage') || null, svg: doc.getElementById?.('board-canvas') || null,
+          activeElement: doc.activeElement || null, pointerInside: typeof boardPointerInside !== 'undefined' && boardPointerInside,
+        });
+        if (allowed) {
+          event.preventDefault(); event.stopPropagation?.();
+          if (typeof openBoardFind === 'function') openBoardFind();
+          return;
+        }
+      }
       if (markdownPreview && !markdownPreview.hidden) return;
       if (event.key === ' ') spaceDown = true;
       if (typing) return;
       const meta = event.metaKey || event.ctrlKey;
+      // Shift+1 fit all, Shift+2 fit selection (by physical Digit1/Digit2 code across keyboard layouts).
+      if (!meta && !event.altKey && !event.isComposing && event.shiftKey && (event.code === 'Digit1' || event.code === 'Digit2' || (!event.code && (event.key === '!' || event.key === '@')))) {
+        event.preventDefault();
+        const fitAll = event.code === 'Digit1' || (!event.code && event.key === '!');
+        if (fitAll && typeof fitBoardAll === 'function') fitBoardAll();
+        else if (!fitAll && typeof fitBoardSelection === 'function') fitBoardSelection();
+        return;
+      }
       if (event.key === 'Escape') {
         if (doc.fullscreenElement === root) { void toggleFullscreen(); return; }
         if (doc.body.classList.contains('board-focused')) { setFocus(false); return; }
@@ -1497,6 +1620,9 @@
       ++boardLoadTicket;
       resetAssociationSelection();
       closeTextEdit();
+      closeMoreTools();
+      if (findBarEl) { findOpen = false; findBarEl.hidden = true; }
+      hideDeleteUndo();
       root.hidden = true;
       toggleMarkdown(false);
       setFocus(false);
@@ -1847,9 +1973,9 @@
       if (!list) return;
       for (const key of Object.keys(LINKS)) {
         const tab = $(`board-association-${key}`);
-        if (tab) { tab.setAttribute('aria-selected', String(key === association.kind)); tab.disabled = !associationSupported(key); }
+        if (tab) { const v = String(key === association.kind); if (tab.getAttribute('aria-selected') !== v) tab.setAttribute('aria-selected', v); tab.disabled = !associationSupported(key); }
       }
-      list.setAttribute('aria-busy', String(association.busy));
+      if (list.getAttribute('aria-busy') !== String(association.busy)) list.setAttribute('aria-busy', String(association.busy));
       list.replaceChildren();
       const linked = links()[association.kind];
       for (const item of association.items) {
@@ -2020,8 +2146,356 @@
       return nodes.length;
     }
 
+    // ── Batch 4 interaction chrome: dock, ⋯ pin menu, undo toast, find bar, semantic zoom ──
+    const PIN_ORDER = Object.freeze(['select', 'note', 'text', 'connect', 'rect', 'ellipse', 'pan', 'diamond']);
+    const SECONDARY_MORE_IDS = Object.freeze(['board-flow-open', 'board-markdown-open', 'board-markdown-split', 'board-annotations-open']);
+    const LINK_DIRECTION_LABELS = Object.freeze({ off: '关', 'doc-to-board': '文档→画板', 'board-to-doc': '画板→文档', both: '双向' });
+    const nodeOrContains = (parent, child) => Boolean(parent && child && (parent === child || (typeof parent.contains === 'function' && parent.contains(child))));
+
+    function syncSemanticZoom() {
+      const semantic = isSemanticZoomScale(view.zoom);
+      stage.classList?.toggle('board-semantic-zoom', semantic);
+      root.classList?.toggle('board-semantic-zoom', semantic);
+    }
+    function applyFlashClass() {
+      if (flashNodeId) painter.nodeElement(flashNodeId)?.classList?.add('is-find-flash');
+    }
+    function clearFlash() {
+      flashNodeId = null;
+      if (flashTimer !== null) { clearTimeout(flashTimer); flashTimer = null; }
+      for (const group of painter.nodeEls?.values?.() ?? []) group.classList?.remove('is-find-flash');
+    }
+
+    function hideDeleteUndo() {
+      if (deleteUndoTimer !== null) { clearTimeout(deleteUndoTimer); deleteUndoTimer = null; }
+      if (deleteUndoEl) deleteUndoEl.hidden = true;
+    }
+    function showDeleteUndo(count, paperCount = 0) {
+      if (!deleteUndoEl) return;
+      if (deleteUndoTimer !== null) clearTimeout(deleteUndoTimer);
+      if (deleteUndoLabelEl) deleteUndoLabelEl.textContent = `已从画板移除 ${count} 个元素${paperCount ? `（含 ${paperCount} 张文献卡引用，不会删除文献库中的论文）` : ''}`;
+      deleteUndoEl.hidden = false;
+      deleteUndoTimer = setTimeout(() => { deleteUndoTimer = null; if (deleteUndoEl) deleteUndoEl.hidden = true; }, 7000);
+    }
+
+    function fitBoardAll() {
+      showMarkdownPreview(false);
+      view = viewportFor(board.nodes, surfaceSize());
+      applyView(); syncSemanticZoom(); scheduleSave();
+      return view;
+    }
+    function fitBoardSelection() {
+      const nodes = selectedNodes();
+      if (!nodes.length) { fitBoardAll(); status('未选中节点，已适应全图'); return false; }
+      showMarkdownPreview(false);
+      view = viewportFor(nodes, surfaceSize());
+      applyView(); syncSemanticZoom(); scheduleSave();
+      return true;
+    }
+
+    function persistInteractionPrefs() {
+      writeLocalPref(PINNED_STORAGE_KEY, pinnedTools);
+      writeLocalPref(LINK_DIRECTION_STORAGE_KEY, linkDirection);
+      const store = options.persistence;
+      if (store?.patch) Promise.resolve(store.patch('preferences', { 'board:pinned-tools': [...pinnedTools], 'board:link_direction': linkDirection })).catch(() => {});
+    }
+    function setBoardLinkDirection(value, announce = true) {
+      linkDirection = normalizeLinkDirection(value);
+      if (linkDirectionSelect && linkDirectionSelect.value !== linkDirection) linkDirectionSelect.value = linkDirection;
+      persistInteractionPrefs();
+      if (announce) status(`画板联动：${LINK_DIRECTION_LABELS[linkDirection]}`);
+      return linkDirection;
+    }
+
+    function setToolPinned(tool, on) {
+      const current = pinnedTools;
+      if (on && !current.includes(tool)) pinnedTools = togglePinnedTool(current, tool, allowedToolNames);
+      else if (!on && current.includes(tool)) pinnedTools = togglePinnedTool(current, tool, allowedToolNames);
+      persistInteractionPrefs();
+      applyToolbarLayout();
+      return pinnedTools;
+    }
+
+    function isMoreToolsOpen() { return Boolean(morePanelEl?.classList?.contains('is-open')); }
+    function closeMoreTools() {
+      morePanelEl?.classList?.remove('is-open');
+      moreButtonEl?.setAttribute('aria-expanded', 'false');
+    }
+    function positionMorePanel() {
+      if (!morePanelEl || !isMoreToolsOpen()) return;
+      const rect = moreButtonEl?.getBoundingClientRect?.() || { left: 8, top: 80, bottom: 110, width: 36 };
+      const view = doc.defaultView || window, vw = view?.innerWidth || 1024, vh = view?.innerHeight || 768;
+      const width = Math.min(320, vw - 16);
+      const left = Math.max(8, Math.min(Number(rect.left) || 8, vw - width - 8));
+      const estimatedHeight = Math.min(520, morePanelEl.offsetHeight || 420);
+      const above = Number(rect.top) > estimatedHeight + 16;
+      const top = above ? Math.max(8, Number(rect.top) - estimatedHeight - 8) : Math.max(8, (Number(rect.bottom) || 110) + 6);
+      morePanelEl.style.position = 'fixed';
+      morePanelEl.style.left = `${left}px`;
+      morePanelEl.style.top = `${top}px`;
+      morePanelEl.style.right = 'auto';
+      morePanelEl.style.bottom = 'auto';
+      morePanelEl.style.maxHeight = `${Math.max(160, vh - top - 10)}px`;
+      morePanelEl.style.overflowY = 'auto';
+      morePanelEl.style.zIndex = '90';
+    }
+    function openMoreTools() {
+      if (!morePanelEl) return false;
+      closeMenus(null);
+      applyToolbarLayout();
+      morePanelEl.classList.add('is-open');
+      moreButtonEl?.setAttribute('aria-expanded', 'true');
+      positionMorePanel();
+      return true;
+    }
+    function toggleMoreTools() { return isMoreToolsOpen() ? (closeMoreTools(), false) : openMoreTools(); }
+
+    function applyToolbarLayout() {
+      if (!dockEl || !dockToolsEl || !moreListEl) return;
+      for (const tool of PIN_ORDER) {
+        const button = movedButtonRefs.get(TOOL_IDS[tool]) || $(TOOL_IDS[tool]);
+        if (button) button.title = toolKeyTitle(tool, button);
+      }
+      // Never look up detached rows via getElementById: hold strong node refs so buttons never drop out.
+      moreListEl.replaceChildren();
+      for (const tool of PIN_ORDER) {
+        const button = movedButtonRefs.get(TOOL_IDS[tool]) || $(TOOL_IDS[tool]);
+        if (!button) continue;
+        const pinned = pinnedTools.includes(tool), label = TOOL_PIN_LABELS[tool] || tool;
+        if (pinned) dockToolsEl.append(button);
+        const row = el('div', 'board-more-item'); row.dataset.tool = tool;
+        const slot = el('span', 'board-more-slot');
+        if (pinned) slot.append(el('span', 'board-more-current-label', `${label}（${TOOL_KEY_HINTS[tool]}）`));
+        else slot.append(button);
+        const pinButton = el('button', 'button subtle board-pin-toggle', '固定');
+        pinButton.type = 'button';
+        pinButton.setAttribute('aria-pressed', String(pinned));
+        pinButton.setAttribute('aria-label', `${pinned ? '取消固定' : '固定'}${label}到工具栏`);
+        pinButton.title = pinned ? '从主工具条取消固定（功能仍在 ⋯ 菜单中）' : '固定到主工具条';
+        pinButton.dataset.pinTool = tool;
+        pinButton.addEventListener('click', event => { event.preventDefault?.(); event.stopPropagation?.(); setToolPinned(tool, !pinnedTools.includes(tool)); });
+        row.append(slot, pinButton);
+        moreListEl.append(row);
+      }
+      // Tools remain accessible from the original ids even while detached; keep the emptied top tools group hidden.
+      if (originalToolsGroup && originalToolsGroup !== dockToolsEl && originalToolsGroup.classList?.contains('board-tools')) {
+        const hasButtons = [...(originalToolsGroup.children ?? [])].some(child => child.tagName === 'BUTTON');
+        originalToolsGroup.hidden = !hasButtons;
+      }
+    }
+    function toolKeyTitle(tool, button) {
+      const hint = TOOL_KEY_HINTS[tool];
+      const base = (button.title || button.textContent || TOOL_PIN_LABELS[tool]).replace(/（[A-Z]）$/, '');
+      return hint && !base.includes(`（${hint}`) ? `${base}（${hint}）` : button.title;
+    }
+
+    function openBoardFind() {
+      if (!findBarEl) return false;
+      findOpen = true;
+      findPositioned = false;
+      findBarEl.hidden = false;
+      $('board-find-open')?.setAttribute('aria-expanded', 'true');
+      updateBoardFindMatches(findIndex < 0);
+      findInputEl?.focus?.();
+      findInputEl?.select?.();
+      return true;
+    }
+    function closeBoardFind() {
+      findOpen = false;
+      findPositioned = false;
+      if (findBarEl) findBarEl.hidden = true;
+      $('board-find-open')?.setAttribute('aria-expanded', 'false');
+      cancelFindFlight();
+      clearFlash();
+      svg.focus?.();
+      return true;
+    }
+    function updateBoardFindCount() {
+      if (findCountEl) findCountEl.textContent = findMatches.length ? (findPositioned ? `${findIndex + 1}/${findMatches.length}` : `0/${findMatches.length}`) : '0/0';
+    }
+    function updateBoardFindMatches(resetIndex = true) {
+      findMatches = searchBoardNodes(board.nodes, findInputEl?.value ?? '');
+      if (!findMatches.length) findIndex = -1;
+      else if (resetIndex || findIndex < 0 || findIndex >= findMatches.length) findIndex = 0;
+      findLastQuery = findInputEl?.value ?? '';
+      updateBoardFindCount();
+      return findMatches;
+    }
+    function cancelFindFlight() {
+      if (findFlight !== null) {
+        try { window.cancelAnimationFrame?.(findFlight); } catch { /* ignore */ }
+        findFlight = null;
+      }
+    }
+    function flyBoardView(targetView, animate = true) {
+      cancelFindFlight();
+      const raf = window.requestAnimationFrame?.bind(window);
+      if (!animate || !raf) { view = targetView; applyView(); syncSemanticZoom(); return; }
+      const from = { ...view }, start = Date.now(), duration = 220;
+      const step = () => {
+        const t = Math.min(1, (Date.now() - start) / duration), ease = 1 - Math.pow(1 - t, 3);
+        view = { x: round(from.x + (targetView.x - from.x) * ease), y: round(from.y + (targetView.y - from.y) * ease), zoom: round3(from.zoom + (targetView.zoom - from.zoom) * ease) };
+        applyView(); syncSemanticZoom();
+        findFlight = t < 1 ? raf(step) : null;
+      };
+      findFlight = raf(step);
+    }
+    function focusBoardNodeInView(node) {
+      if (!node) return false;
+      select([node.id]);
+      const size = surfaceSize(), zoom = round3(clamp(Math.max(view.zoom, 0.8), LIMITS.zoomMin, 1.5));
+      flyBoardView({ x: round(size.width / 2 - (node.x + node.w / 2) * zoom), y: round(size.height / 2 - (node.y + node.h / 2) * zoom), zoom });
+      clearFlash();
+      flashNodeId = node.id;
+      applyFlashClass();
+      flashTimer = setTimeout(() => { flashTimer = null; for (const group of painter.nodeEls?.values?.() ?? []) group.classList?.remove('is-find-flash'); }, 1400);
+      return true;
+    }
+    function stepBoardFind(delta = 1) {
+      const query = findInputEl?.value ?? '';
+      findMatches = searchBoardNodes(board.nodes, query);
+      if (!findMatches.length) { findIndex = -1; updateBoardFindCount(); return null; }
+      if (delta === 0 || findIndex < 0) findIndex = 0;
+      else findIndex = (findIndex + delta + findMatches.length) % findMatches.length;
+      findLastQuery = query;
+      findPositioned = true;
+      updateBoardFindCount();
+      focusBoardNodeInView(findMatches[findIndex]);
+      return findMatches[findIndex];
+    }
+    function onFindInputKeyDown(event) {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation?.(); closeBoardFind(); return; }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        const query = findInputEl.value;
+        if (!findPositioned || query !== findLastQuery || findIndex < 0) {
+          updateBoardFindMatches(true); findPositioned = true; updateBoardFindCount();
+          if (findMatches.length) focusBoardNodeInView(findMatches[0]);
+        } else stepBoardFind(event.shiftKey ? -1 : 1);
+      }
+    }
+
+    function buildInteractionChrome() {
+      for (const id of [...Object.values(TOOL_IDS), ...SECONDARY_MORE_IDS]) { const node = $(id); if (node) movedButtonRefs.set(id, node); }
+      originalToolsGroup = $('board-tool-select')?.parentNode || null;
+      // Bottom-center floating dock: pinned tool buttons + undo/redo + board search + ⋯.
+      dockEl = el('div', 'board-context-dock'); dockEl.id = 'board-context-dock';
+      dockEl.setAttribute('role', 'toolbar'); dockEl.setAttribute('aria-label', '画板情境工具条');
+      dockToolsEl = el('div', 'board-dock-tools'); dockToolsEl.setAttribute('role', 'group'); dockToolsEl.setAttribute('aria-label', '主工具');
+      const dockActions = el('div', 'board-dock-actions'); dockActions.setAttribute('role', 'group'); dockActions.setAttribute('aria-label', '工具条操作');
+      const undoButton = $('board-undo'), redoButton = $('board-redo');
+      if (undoButton) dockActions.append(undoButton);
+      if (redoButton) dockActions.append(redoButton);
+      const findButton = el('button', 'button subtle board-dock-find', '搜索');
+      findButton.id = 'board-find-open'; findButton.type = 'button';
+      findButton.title = '搜索画板卡片（画板专注时 Ctrl/⌘+P）'; findButton.setAttribute('aria-controls', 'board-find-bar'); findButton.setAttribute('aria-expanded', 'false');
+      findButton.addEventListener('click', () => openBoardFind());
+      moreButtonEl = el('button', 'button subtle board-more-tools-trigger', '⋯');
+      moreButtonEl.id = 'board-more-tools-open'; moreButtonEl.type = 'button';
+      moreButtonEl.title = '画板全部工具与菜单（自定义固定工具）'; moreButtonEl.setAttribute('aria-label', '画板全部工具与菜单');
+      moreButtonEl.setAttribute('aria-controls', 'board-more-tools-panel'); moreButtonEl.setAttribute('aria-expanded', 'false');
+      moreButtonEl.addEventListener('click', event => { event.stopPropagation?.(); toggleMoreTools(); });
+      dockActions.append(findButton, moreButtonEl);
+      dockEl.append(dockToolsEl, dockActions);
+      root.append(dockEl);
+
+      // ⋯ menu panel: every tool row has a「固定」toggle; unpinned buttons live right inside the row.
+      morePanelEl = el('div', 'board-menu board-more-panel'); morePanelEl.id = 'board-more-tools-panel';
+      morePanelEl.setAttribute('aria-label', '画板全部工具与菜单');
+      const heading = el('div', 'board-more-heading');
+      heading.append(el('strong', null, '画板全部工具'), el('span', 'small muted', '固定常用项到工具条，功能不会删除'));
+      moreListEl = el('div', 'board-more-list');
+      const secondary = el('div', 'board-more-secondary');
+      for (const id of SECONDARY_MORE_IDS) { const control = $(id); if (control) secondary.append(control); }
+      const linkLabel = el('label', 'board-field board-link-direction-field', '文档↔画板联动 ');
+      linkDirectionSelect = el('select');
+      linkDirectionSelect.id = 'board-link-direction';
+      linkDirectionSelect.setAttribute('aria-label', '文档与画板联动');
+      for (const [value, text] of Object.entries(LINK_DIRECTION_LABELS)) { const option = el('option', null, text); option.value = value; linkDirectionSelect.append(option); }
+      linkDirectionSelect.value = linkDirection;
+      linkDirectionSelect.addEventListener('change', () => setBoardLinkDirection(linkDirectionSelect.value));
+      linkLabel.append(linkDirectionSelect);
+      const note = el('p', 'small muted board-more-note', 'Delete 只从画板移除卡片摆放，不会删除文献库中的论文或来源笔记；可用撤销恢复。');
+      morePanelEl.append(heading, moreListEl, secondary, linkLabel, note);
+      morePanelEl.addEventListener('click', event => {
+        const clicked = event.target?.closest?.('button');
+        if (clicked && !clicked.classList.contains('board-pin-toggle')) closeMoreTools();
+      });
+      root.append(morePanelEl);
+
+      // Board find bar (scoped Ctrl/⌘+P or the dock 搜索 button).
+      findBarEl = el('div', 'board-find-bar'); findBarEl.id = 'board-find-bar'; findBarEl.hidden = true;
+      findBarEl.setAttribute('role', 'search'); findBarEl.setAttribute('aria-label', '搜索画板卡片');
+      findInputEl = el('input', 'board-find-input'); findInputEl.id = 'board-find-input'; findInputEl.type = 'search';
+      findInputEl.placeholder = '搜索文字、标题、标签或文献…'; findInputEl.maxLength = 200;
+      findInputEl.setAttribute('aria-label', '搜索画板卡片关键字');
+      findInputEl.addEventListener('input', () => { findIndex = -1; findPositioned = false; updateBoardFindMatches(true); });
+      findInputEl.addEventListener('keydown', onFindInputKeyDown);
+      findCountEl = el('span', 'board-find-count', '0/0'); findCountEl.id = 'board-find-count'; findCountEl.setAttribute('aria-live', 'polite');
+      const jumpBtn = el('button', 'button subtle', '定位'); jumpBtn.id = 'board-find-jump'; jumpBtn.type = 'button'; jumpBtn.title = '定位当前匹配卡片'; jumpBtn.addEventListener('click', () => stepBoardFind(0));
+      const prevBtn = el('button', 'button subtle', '上一个'); prevBtn.id = 'board-find-prev'; prevBtn.type = 'button'; prevBtn.title = '上一个匹配（Shift+Enter）'; prevBtn.addEventListener('click', () => stepBoardFind(-1));
+      const nextBtn = el('button', 'button subtle', '下一个'); nextBtn.id = 'board-find-next'; nextBtn.type = 'button'; nextBtn.title = '下一个匹配（Enter）'; nextBtn.addEventListener('click', () => stepBoardFind(1));
+      const closeBtn = el('button', 'button subtle board-find-close', '×'); closeBtn.id = 'board-find-close'; closeBtn.type = 'button'; closeBtn.setAttribute('aria-label', '关闭画板搜索'); closeBtn.title = '关闭搜索（Esc）'; closeBtn.addEventListener('click', () => closeBoardFind());
+      findBarEl.append(findInputEl, findCountEl, prevBtn, nextBtn, jumpBtn, closeBtn);
+      stage.append(findBarEl);
+
+      // Non-modal delete + undo toast.
+      deleteUndoEl = el('div', 'board-delete-undo'); deleteUndoEl.id = 'board-delete-undo'; deleteUndoEl.hidden = true;
+      deleteUndoEl.setAttribute('role', 'status'); deleteUndoEl.setAttribute('aria-live', 'polite');
+      deleteUndoLabelEl = el('span', 'board-delete-undo-text');
+      const undoBtn = el('button', 'button subtle board-delete-undo-btn', '撤销'); undoBtn.id = 'board-delete-undo-btn'; undoBtn.type = 'button';
+      undoBtn.addEventListener('click', event => { event.preventDefault?.(); event.stopPropagation?.(); undo(); });
+      deleteUndoEl.append(deleteUndoLabelEl, undoBtn);
+      stage.append(deleteUndoEl);
+
+      // Track pointer context so Ctrl+P never hijacks library-wide shortcuts.
+      stage.addEventListener('pointerdown', () => { boardPointerInside = true; });
+      root.addEventListener('pointerdown', () => { boardPointerInside = true; });
+      doc.addEventListener('pointerdown', onDocPointerContext, true);
+      doc.addEventListener('click', onDocClickMore);
+
+      if (window.ResizeObserver || typeof ResizeObserver === 'function') {
+        try {
+          const Observer = window.ResizeObserver || ResizeObserver;
+          narrowObserver = new Observer(entries => {
+            const width = entries?.[0]?.contentRect?.width || root.getBoundingClientRect?.().width || 0;
+            if (width > 0) root.classList.toggle('board-narrow', width < 560);
+          });
+          narrowObserver.observe(root);
+        } catch { narrowObserver = null; }
+      }
+      const initialWidth = root.getBoundingClientRect?.().width || 0;
+      if (initialWidth > 0 && initialWidth < 560) root.classList.add('board-narrow');
+
+      // Optional host persistence mirror (localStorage already applied synchronously).
+      const store = options.persistence;
+      if (store?.get) {
+        Promise.resolve(store.get('preferences')).then(prefs => {
+          if (!live || !prefs) return;
+          if (readLocalPref(PINNED_STORAGE_KEY) === null && Array.isArray(prefs['board:pinned-tools'])) {
+            pinnedTools = normalizePinnedTools(prefs['board:pinned-tools'], allowedToolNames); applyToolbarLayout();
+          }
+          if (readLocalPref(LINK_DIRECTION_STORAGE_KEY) === null && prefs['board:link_direction'] !== undefined) {
+            linkDirection = normalizeLinkDirection(prefs['board:link_direction']);
+            if (linkDirectionSelect) linkDirectionSelect.value = linkDirection;
+          }
+        }).catch(() => {});
+      }
+      applyToolbarLayout();
+      syncSemanticZoom();
+    }
+
+    function onDocPointerContext(event) {
+      boardPointerInside = nodeOrContains(root, event.target) || nodeOrContains(stage, event.target);
+    }
+    function onDocClickMore(event) {
+      if (!isMoreToolsOpen()) return;
+      const target = event.target;
+      if (!nodeOrContains(morePanelEl, target) && !nodeOrContains(dockEl, target)) closeMoreTools();
+    }
+
     function bind() {
-      svg.addEventListener('pointerdown', event => { event.preventDefault(); beginDrag(event); });
+      svg.addEventListener('pointerdown', event => { event.preventDefault(); boardPointerInside = true; beginDrag(event); });
       svg.addEventListener('pointermove', continueDrag);
       svg.addEventListener('pointerup', endDrag);
       svg.addEventListener('pointercancel', endDrag);
@@ -2043,7 +2517,10 @@
         const nodeId = hitNode(board.nodes, scenePointFromEvent(event));
         if (nodeId) {
           const node = byId(nodeId);
-          if (node.kind === 'paper' && onOpenPaper && node.paper?.id) { onOpenPaper(node.paper.id); return; }
+          if (node.kind === 'paper' && onOpenPaper && node.paper?.id) {
+            if (linkDirectionAllows(linkDirection, 'board-to-doc')) { onOpenPaper(node.paper.id); return; }
+            select([nodeId]); status('已选中（画板→文档联动已关）'); return;
+          }
           select([nodeId]); startTextEdit(node);
         }
       });
@@ -2068,7 +2545,7 @@
       const zoomIn = $('board-zoom-in'), zoomOut = $('board-zoom-out'), fit = $('board-fit');
       if (zoomIn) zoomIn.addEventListener('click', () => { showMarkdownPreview(false); const size = surfaceSize(); view = applyZoom(view, 1.2, { x: size.width / 2, y: size.height / 2 }); applyView(); });
       if (zoomOut) zoomOut.addEventListener('click', () => { showMarkdownPreview(false); const size = surfaceSize(); view = applyZoom(view, 1 / 1.2, { x: size.width / 2, y: size.height / 2 }); applyView(); });
-      if (fit) fit.addEventListener('click', () => { showMarkdownPreview(false); view = viewportFor(board.nodes, surfaceSize()); applyView(); scheduleSave(); });
+      if (fit) fit.addEventListener('click', () => { fitBoardAll(); });
       for (const [name, id] of Object.entries(TOOL_IDS)) $(id)?.addEventListener('click', () => { showMarkdownPreview(false); setTool(name); });
       const addPaperButton = $('board-add-paper');
       if (addPaperButton) addPaperButton.addEventListener('click', () => { options.onRequestPapers?.(); });
@@ -2318,6 +2795,8 @@
         trigger.addEventListener('click', event => {
           event.stopPropagation?.();
           const open = !panel.classList.contains('is-open');
+          if (open && panel.style) panel.style.zIndex = '90';
+          closeMoreTools();
           closeMenus(open ? panel : null);
           panel.classList.toggle('is-open', open);
           syncMenus();
@@ -2407,6 +2886,7 @@
     }
     bind();
     fillSelects();
+    buildInteractionChrome();
     setTool('select');
     render();
 
@@ -2416,6 +2896,7 @@
       focusAnnotation(target) {
         if (!open || !ready) return false;
         if (target.kind === 'flow') return flowUI?.focus?.(target) ?? false;
+        if (!linkDirectionAllows(linkDirection, 'doc-to-board')) { status('已忽略批注定位（文档→画板联动已关）'); return false; }
         const nodes = board.nodes.filter(node => target.node_ids?.includes(node.id));
         selection.clear(); for (const node of nodes) selection.add(node.id);
         if (nodes.length) view = viewportFor(nodes, surfaceSize());
@@ -2444,9 +2925,23 @@
       conversation: { send: sendToConversation, pending: () => bridge.pendingCount(), onResult: event => bridge.onResult(event) },
       outline: (maximum) => outline({ ...board, title: board.title }, maximum),
       setTool,
+      undo, redo, fitAll: fitBoardAll, fitSelection: fitBoardSelection,
+      openFind: openBoardFind, closeFind: closeBoardFind,
+      linkDirection: () => linkDirection,
+      setLinkDirection: value => setBoardLinkDirection(value),
+      linkDirectionAllows: direction => linkDirectionAllows(linkDirection, direction),
+      pinnedTools: () => [...pinnedTools],
+      setToolPinned,
+      viewState: () => ({ ...view }),
       dispose() {
         ++boardLoadTicket;
         clearTimeout(markdownTimer);
+        clearTimeout(deleteUndoTimer);
+        clearTimeout(flashTimer);
+        cancelFindFlight();
+        narrowObserver?.disconnect?.();
+        doc.removeEventListener('pointerdown', onDocPointerContext, true);
+        doc.removeEventListener('click', onDocClickMore);
         publishFlowWindow(false);
         flowUI?.dispose();
         cancelDrag();
@@ -2468,6 +2963,9 @@
 
   window.PaperBoard = Object.freeze({
     create, model, outline, renderToCanvas, createNode, paperNode, nodeFromGraphPayload, tidyTree, placeInColumn, boardFromPapers,
+    normalizePinnedTools, togglePinnedTool, normalizeLinkDirection, linkDirectionAllows, isSemanticZoomScale,
+    boardNodeSearchText, searchBoardNodes, boardKeyContextActive,
+    DEFAULT_PINNED_TOOLS, LINK_DIRECTIONS, TOOL_KEY_HINTS, PINNED_STORAGE_KEY, LINK_DIRECTION_STORAGE_KEY,
     LIMITS, NODE_KINDS, KIND_LABEL, RELATIONS, RELATION_ORDER, EDGE_KINDS, EDGE_ANGLE, COLORS, DEFAULT_SIZE,
     geometry: { round, round3, clamp, EDGE_ANGLE, nodeBounds, toScene, toScreen, applyZoom, boundsOf, viewportFor, hitNode, hitEdge, edgeGeometry, anchorPoint, anchorAtAngle, incidenceAt, edgeAngle, distanceToSegment, normalizeRect, idsInRect },
   });

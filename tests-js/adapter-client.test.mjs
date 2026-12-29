@@ -32,11 +32,11 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
     sessions: { subagentAddress: () => undefined },
     inputTriggers: { registerSource: source => { sources.push(source); return () => { const index = sources.indexOf(source); if (index >= 0) sources.splice(index, 1) } } },
     slots: {
-      inject: (name, callback) => { assert.ok(['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'conversation.input.overlay', 'conversation.input.dock', 'settings.section', 'conversation.input.reference.icon', 'conversation.user.text.node', 'shell.overlay'].includes(name)); return callback() },
+      inject: (name, callback) => { assert.ok(['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'conversation.input.overlay', 'conversation.input.dock', 'settings.section', 'conversation.input.reference.icon', 'conversation.user.text.node', 'shell.overlay', 'settings.section.icon', 'plugins.bundle.config'].includes(name)); return callback() },
       register: (definition, component) => {
         const key = definition.name.startsWith('sidebar.right.pane.tab') ? `${definition.name}:${definition.key}`
           : definition.name === 'conversation.input.dock' ? `dock:${definition.id}`
-          : definition.name === 'shell.overlay' ? `shell:${definition.id}`
+          : definition.name === 'shell.overlay' ? `shell:${definition.id}` : definition.name === 'settings.section.icon' ? `icon:${definition.id}` : definition.name === 'plugins.bundle.config' ? `bundle:${definition.key}`
           : definition.name === 'conversation.input.reference.icon' || definition.name === 'conversation.user.text.node' ? `keyed:${definition.name}:${definition.key}`
           : definition.name === 'settings.section' ? `settings:${definition.id}` : 'mount'
         if (definition.name === 'sidebar.right.pane.tab') bodies.set(definition.key, { definition, component })
@@ -161,6 +161,8 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
   assert.equal(preservedSlides.type, 'iframe', 'switching host tabs keeps an unsaved slide draft mounted')
   assert.equal(preservedSlides.props.src, slidesIframe.props.src)
   assert.equal(preservedSlides.props.style.display, 'none')
+  assert.equal(registrations.get('icon:paper-library')?.definition.name, 'settings.section.icon')
+  assert.equal(registrations.get('bundle:@mappedinfo/dsh-paper-library')?.definition.key, '@mappedinfo/dsh-paper-library')
   for (const dispose of effects.reverse()) dispose()
   assert.equal(sources.length, 0)
   assert.equal(registrations.size, 0)

@@ -466,6 +466,20 @@ export function registerPaperLibrarySettings(ctx, window) {
     ctx.effect(() => ctx.locale.register(LOCALE, locales), 'paper-library: settings locale')
     const t = ctx.locale.bind(LOCALE)
     const refresh = () => { void httpScope.refresh() }
+    const settingsGlyph = ({ size = 16, className, active } = {}) => h('svg', { width: size, height: size, viewBox: '0 0 24 24', className, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', strokeWidth: active ? 1.9 : 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }, h('path', { d: 'M4 4.5A2.5 2.5 0 0 1 6.5 2H19v20H6.5A2.5 2.5 0 0 1 4 19.5z' }), h('path', { d: 'M4 17.5h15' }))
+    const renderFullBody = model => h('div', { style: { maxWidth: '760px', font: 'inherit', minWidth: 0 } },
+      h('h2', { style: { margin: '0 0 6px', fontSize: '18px', lineHeight: 1.35, fontWeight: 600, color: 'var(--dsw-alias-label-primary, inherit)' } }, t('title')),
+      h('p', { style: { margin: '0 0 14px', fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary, #61666b)' } }, t('description')),
+      h(PaperLibrarySettingsCard, { model, t, onMount: refresh, canReset: true, request: languageRequest }),
+      h(PaperLibraryModelAndNetworkSettings, { model, request: languageRequest, t }),
+      h(PaperLibraryLanguageSettings, { model: language, t }))
+    ctx.effect(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+      name: 'settings.section.icon', id: SETTINGS_NAMESPACE,
+    }, props => settingsGlyph(props))), 'paper-library: settings section icon')
+    ctx.effect(() => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+      name: 'plugins.bundle.config', key: '@mappedinfo/dsh-paper-library', locale: LOCALE,
+      inject: () => ({ model: httpModel }),
+    }, props => props.view === 'page' ? h('div', { style: { padding: '8px 0', maxWidth: '780px' } }, renderFullBody(props.model)) : null)), 'paper-library: plugin bundle config')
     ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
       name: 'settings.section', id: SETTINGS_NAMESPACE, order: 35, label: () => t('title'), locale: LOCALE,
       inject: () => ({ model: httpModel, language }),

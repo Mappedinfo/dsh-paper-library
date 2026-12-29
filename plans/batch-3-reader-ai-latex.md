@@ -78,3 +78,33 @@
 - `tests-js/latex-build-state.test.mjs`：三通道状态迁移（部分 PDF、stale 上次好 PDF、熔断计数与恢复、SyncTeX 过期 chip）。
 - 阅读三态与 AI prompt 芯片单测；PDF 批注镜头态不写 PDF 的对象级集成验证（Python worker 对合成 PDF 跑前后批注计数不变）。
 - 在 DSH 3080 用合成测试 LaTeX 项目（不拿用户真实论文做破坏性测试）验证 `F8`、切引擎恢复、Logs 覆盖层与「继续到主对话」。
+
+## 6. 实施收尾记录（2026-12-29 已完成并提交）
+
+### 实际改动文件
+
+- 阅读三态与选区：`web/reader-modes.js`（新增纯状态机与纯函数）、`web/reading-shell.js` / `reading-shell.css`、`web/pdf-reader.js`、`web/reading-panels.js`、`web/app.js`。
+- AI 与语言卡：`web/paper-chat.js`、`web/language-learning.js`（接线位于 `web/app.js`）。
+- LaTeX：`src/dsh_paper_library/latex.py`、`web/latex-log-parser.js`（新增 `window.PaperLatexLogParser`）、`web/latex-workspace.js` / `web/latex-workspace.css`。
+- 顺带修复真实连续阅读跳页漂移 bug：`web/pdf-reader.js` `updateWindow` 原先总按 `root.scrollTop + clientHeight * .35` 探针重算当前页并在 `goTo` 收尾覆盖 `active`，导致跳 N 页被回写成 N+1/N+2；现 `jumpTarget`/`priority` 非空时锁定目标页。
+- 测试：`tests/test_latex_build_b3.py`、`tests-js/b3-latex-diagnostics.test.mjs`、`tests-js/b3-reader-ai.test.mjs` 新增；`tests-js/latex-panel.test.mjs`、`tests-js/annotation-actions-status.test.mjs`、`tests-js/pdf-reader.test.mjs` 等同步更新。
+
+### 与计划有出入或刻意收敛的实现选择（诚实记录）
+
+1. **镜头态零污染**：`pdfReader` 增加 `isLensActive` 注入与 `lensActive`/`setLensActive`，镜头模式下划词与 `autoMarkup()` 均强制不写 PDF 批注；Lens 投递翻译或解释卡。
+2. **Esc 与 `softReveal`**：`reading-panels` 新增 `softReveal(name)` 与 `show(name,{fromPdfClick:true})`——点 PDF 高亮时批注面板已开则定位、未开只给 1.8s 圆点提示不强切左栏。Esc 分级为：菜单/选区条 → 解锁/退出镜头 → 全屏。
+3. **Fandol / 字体恢复不改用户 `.tex`**：刻意不做「自动把 fontset 改成 Noto 并重写主文件」按钮（避免未经 diff 确认改写用户正文）。改为内联 `font-help` 指引：显示库 `<library>/fonts` 目录绝对路径与 `OPENTYPEFONTS` 自动包含说明、定位 ctex/fontset 行、一键复制环境参数，配合后端已落地的库级 `fonts/` 机制；`switch-engine-xelatex`（切 XeLaTeX 重编）、`clean-rebuild`（清辅助缓存重编）、`stop-on-first-error`（开启遇错即停）均在显式点击后执行。
+4. **后端编译默认行为**：`stop_on_first_error` 默认 False（加 `-f` 尽量产出部分 PDF，保留原「尽量生成预览」习惯），勾选「遇错即停」才加 `-halt-on-error`；始终保留 `-synctex=1`；`log_excerpt` 做头 150k + 尾 140k 有界拼接避免大日志撑爆 IPC。
+5. **未做的可选小项**（不影响既有功能与主流程，列入后续可选增强而非伪报已完成）：
+   - 编辑器 gutter 行号槽红点（现有行内诊断条 + 日志行跳转 + F8 已覆盖定位）；
+   - `Lock PDF 预览` 开关（`PDF | DSH 协作 | 版本` 与 Focus 已提供）；
+   - 编译错误卡上的单卡一键「AI 修复建议」按钮（现有 `DSH 协作` 页签内 AI 提案红绿 diff + 接受写入保持完整且未删）；
+   - Sioyek 文内引用悬停 Overview 小窗与画板摘录「按住临时预览松开返回」虫洞（记入批次 4 后续增强清单）。
+6. **原生/全宽覆盖层**：`#latex-errors` 改为覆盖在 `panePdf` 上方的绝对定位覆盖层，未新增第 4 列；窄屏通过 ResizeObserver 切 `.latex-narrow` 类（不在顶层容器加 `container-type`），单表面切 `代码 | PDF | 日志(n)`。Focus 模式快捷键 `Ctrl+Shift+M` 只在 LaTeX 上下文生效。
+
+### 验证证据
+
+- Python：`tests/test_latex_build_b3.py` 7/7 通过；`tests/test_latex.py` + `test_latex_build_b3.py` 合计 28 通过、2 项为 HEAD 基线 Windows 权限项（`0o644` 权限位断言与 `os.symlink` WinError 1314）、3 项跳过，证明编译默认行为与原有测试兼容。
+- Node：LaTeX 诊断与面板测试 106/106 通过；阅读三态/AI/语言 W3b 9 个文件 192/192 与相邻 12 个文件 177/177 通过；合并后相关 13 个测试文件 279 项 278 通过 0 失败 1 跳过。
+- 浏览器 fixture：`scripts/reader-layout-browser-fixture.mjs` 最终 8/8 通过（含零浏览器错误、零外部请求、零模型调用；脚本内将默认开启的「自动着色」在手动拖拽选词测试前用 DOM click 关闭，并把已废弃的悬浮窗标题拖拽步骤改为断言内嵌语言面板可见并关闭——均已在基线验证说明）。
+- DSH 3080 实机（未在用户 PDF 上做任何划词批注）：Keep-active 锁定别针点击后 `#reader-mode-pill` 出现且 `body.reader-tool-locked` 为真，iframe 内按 Esc 后胶囊隐藏且回 `read`；去白边 `aria-pressed` `true`/`false` 正确切换；ribbon `[data-tab="annotations"]` 点击使 `#toolbar-annotation` 显示/隐藏生效；QuickOpen `:2` 精确跳到 PDF 第 2 页；LaTeX 页 `viewLatexVisible`、`#latex-focus-mode-toggle`、`#latex-errors` 绝对定位覆盖层、`PaperLatexLogParser` 与 `PaperHostBridge` 均加载就绪，`pageErrors` 为 0。

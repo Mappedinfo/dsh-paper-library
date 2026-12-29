@@ -207,7 +207,7 @@ test('native registration is optional, uses the exact namespace, preserves unrel
       bind: ns => { assert.equal(ns, localeNamespace); return key => key },
     },
     slots: {
-      inject: (name, callback) => { assert.ok(['settings.plugin.item', 'settings.section'].includes(name)); return callback() },
+      inject: (name, callback) => { assert.ok(['settings.plugin.item', 'settings.section', 'settings.section.icon', 'plugins.bundle.config'].includes(name)); return callback() },
       register: (def, render) => { definitions.set(def.name, { def, render }); return () => { definitions.delete(def.name) } },
     },
     inject: (dependencies, callback) => { assert.deepEqual(dependencies, ['settingsScope']); provide = callback },
@@ -217,6 +217,10 @@ test('native registration is optional, uses the exact namespace, preserves unrel
   const stop = bridge.bind({ postMessage: message => messages.push(message) })
   assert.equal(messages.length, 0)
   assert.ok(definitions.has('settings.section'), 'section exists before optional legacy service')
+  assert.ok(definitions.has('settings.section.icon'), 'native settings section icon registered')
+  assert.equal(definitions.get('settings.section.icon').def.id, SETTINGS_NAMESPACE)
+  assert.equal(definitions.get('plugins.bundle.config').def.key, '@mappedinfo/dsh-paper-library')
+  assert.equal(definitions.get('plugins.bundle.config').render({ view: 'row' }), null)
   provide(ctx)
   const { def: definition, render: component } = definitions.get('settings.plugin.item')
   assert.equal(definition.key, SETTINGS_NAMESPACE)

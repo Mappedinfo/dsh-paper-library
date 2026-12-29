@@ -100,6 +100,8 @@ test('explicit PDF bibliography extraction opens a nonempty citation graph and e
   for(let i=0;i<6;i++)await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.filter(c=>c.action==='graph_references_extract').length,1);
   assert.equal(calls.at(-1).view,'citations');
+  const extToggle = root.querySelector('[data-kg="external-toggle"]');
+  extToggle.checked = true; extToggle.dispatchEvent(new window.Event('change'));
   assert.equal(root.querySelectorAll('.kg-edge').length,1);
   root.querySelector('[data-node-id="reference:one"]').dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   const inspector=root.querySelector('.kg-inspector');

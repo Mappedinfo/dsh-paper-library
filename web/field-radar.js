@@ -64,9 +64,29 @@ window.PaperFieldRadar = (() => {
     research.append(chartTools);
     const content = make('div', undefined, 'radar-content'); content.id = 'field-radar-content'; research.append(content);
     const legacyRoot = make('div', undefined, 'radar-legacy-mount'); legacyRoot.id = 'field-radar-legacy'; legacyRoot.hidden = true; research.append(legacyRoot);
-    const relationsRoot=make('div');relationsRoot.id='field-radar-relations';relationsRoot.hidden=true;research.append(relationsRoot);let relationsView=null,relationPaperIds=null;
+    const relationDensityBar=make('div',undefined,'radar-toolbar field-radar-relations-density');relationDensityBar.id='field-radar-relations-density';relationDensityBar.hidden=true;
+    const relationDensityLabel=make('label','关系图密度 ','field-radar-relations-density-label'),relationDensitySelect=make('select');
+    relationDensitySelect.id='field-radar-graph-density';relationDensitySelect.setAttribute('aria-label','关系图密度');
+    for(const [value,label]of [['compact','精简（联动主题筛选 · 前 6 个维度列）'],['all','完整（当前范围 · 全部可见维度列）']]){const o=make('option',label);o.value=value;relationDensitySelect.append(o);}
+    relationDensityLabel.append(relationDensitySelect);
+    let relationDensityMode='compact',relationDensityApplied=false,relationDensityTimer=null;
+    const applyRelationDensity=()=>{
+      if(!relationsView||tab!=='relations')return;
+      for(let pass=0;pass<12;pass++){
+        const boxes=[...relationsRoot.querySelectorAll('input[data-dimension]')];
+        if(!boxes.length){if(pass===0&&!relationDensityTimer)relationDensityTimer=setTimeout(()=>{relationDensityTimer=null;applyRelationDensity();},600);return;}
+        const desired=new Set(relationDimensionIds(boxes.map(b=>b.dataset.dimension),relationDensityMode));
+        const target=boxes.find(b=>!b.disabled&&b.checked!==desired.has(b.dataset.dimension));
+        if(!target)return;
+        target.click();
+      }
+    };
+    relationDensitySelect.addEventListener('change',()=>{relationDensityMode=relationDensitySelect.value;applyRelationDensity();});
+    const relationResetButton=button('重置关系图筛选',()=>{relationsView?.clear();applyRelationDensity();message('已重置关系图筛选并应用当前密度视图；原始关系数据未修改。');},'field-radar-graph-reset');
+    relationDensityBar.append(relationDensityLabel,relationResetButton);
+    const relationsRoot=make('div');relationsRoot.id='field-radar-relations';relationsRoot.hidden=true;research.append(relationDensityBar,relationsRoot);let relationsView=null,relationPaperIds=null;
     function relationContext(){const request=selectedTableAnalysis();return current?{id:current.topic.id,expected_revision:revision,filters:{query,task,year},column_filters:{...tableFilters},...(request?{analysis_request_id:request}:{})}:null;}
-    function ensureRelations(){if(!relationsView)relationsView=window.PaperFieldRadarRelations.create({root:relationsRoot,api,context:relationContext(),onOpenPaper:id=>openLinked({id}),onSelection:ids=>{if(JSON.stringify(relationPaperIds)===JSON.stringify(ids))return;relationPaperIds=ids;offset=0;render();},onShowTable:()=>{tab='table';offset=0;render();}});return relationsView;}
+    function ensureRelations(){if(!relationsView){relationsView=window.PaperFieldRadarRelations.create({root:relationsRoot,api,context:relationContext(),onOpenPaper:id=>openLinked({id}),onSelection:ids=>{if(JSON.stringify(relationPaperIds)===JSON.stringify(ids))return;relationPaperIds=ids;offset=0;render();},onShowTable:()=>{tab='table';offset=0;render();}});if(relationDensityMode==='compact')setTimeout(applyRelationDensity,500);}return relationsView;}
     function clearRelationSelection(){relationPaperIds=null;relationsView?.clear();}
 
     const chartTranslations={"后端导出 ": "Export ", "预览图表": "Preview chart", "图：研究地图": "Chart: Research overview", "图：作品时间线": "Chart: Publication timeline", "图：概念对照": "Chart: Concept comparison", "图：研究脉络": "Chart: Research lines", "图：学者与机构": "Chart: Scholars and institutions", "图：任务 / 方法 / 数据频次": "Chart: Task / method / dataset frequency", "图：年度堆叠发表量": "Chart: Annual publications", "图：已核验引用网络": "Chart: Verified citations", "图：研究地区与空间数据": "Chart: Study areas and spatial data", "按小主题分组": "Group by subtopic", "按任务分组": "Group by task", "按研究组分组": "Group by research group", "任务频次": "Task frequency", "方法频次": "Method frequency", "数据集频次": "Dataset frequency", "任务、方法与数据频次": "Task, method and dataset frequency", "按文献统计已记录标签；一篇可有多个标签，缺失不是零。": "Count recorded labels per paper. Papers can carry multiple labels; missing data is not zero.", "年度堆叠发表量": "Annual stacked publications", "按小主题、任务或明确研究组分组；多组归属按 1/k 分摊，每篇总计一。历史署名不代表当前实验室。": "Group by subtopic, task or explicit research group. Overlapping memberships receive 1/k weight per paper. Historical affiliations do not identify current labs.", "已核验引用网络": "Verified citation network", "仅展示有来源的有向引用关系；相似方法、同作者或引用数不产生引用边。": "Only sourced directed citations are shown. Similar methods, shared authors and citation counts do not establish citation edges.", "研究地区与空间数据": "Study areas and spatial data", "仅展示提供的坐标、GeoJSON 或数值。只有地区名称时提示待补坐标，不猜边界或伪造热力图。": "Only supplied coordinates, GeoJSON or values are shown. Place names alone require geometry; boundaries and heatmaps are never invented.", "已选择": "Selected", "选择图表": "Select chart", "当前范围缺少此图需要的已核验数据。下图说明缺失项，不表示零值。": "Verified data required for this chart is unavailable in the current selection. The figure describes missing evidence, not zero values.", "研究图表": "Research chart", "图片预览未能加载，请重新生成或导出查看。": "The preview could not load. Regenerate or export the chart.", "上一页图表": "Previous chart page", "下一页图表": "Next chart page", "筛选或图种已变化。点击「预览图表」生成当前范围的新图。": "Chart settings have changed. Select Preview chart to regenerate the current selection.", "选择图种并点击「预览图表」。证据不足时会直接显示缺失说明。": "Choose a chart and select Preview chart. Missing evidence will be reported explicitly.", "正在由本机后端绘制当前筛选的研究图…": "Rendering the current selection locally…", "导出下载地址无效。": "Invalid export download URL.", "筛选条件已改变，请重新预览当前结果。": "Chart settings changed. Preview the current selection again."};
@@ -279,7 +299,7 @@ window.PaperFieldRadar = (() => {
       for(const [key,label] of [['concepts','概念定义'],['distinctions','概念区分'],['research_lines','研究脉络'],['relations','人物、机构与数据关系'],['gaps','证据缺口']]){if(!draft[key]?.length)continue;content.append(make('h2',label));const grid=make('div',undefined,'radar-grid');for(const row of draft[key])grid.append(researchRow(row,label));content.append(grid);}
     }
     function render() {
-      if (!alive) return; tableTools.hidden=!['table','relations'].includes(tab)||!current;exportScope.disabled=tableBusy;syncTable(); for (const [id, b] of tabButtons) b.setAttribute('aria-pressed', String(id === tab)); filters.hidden = ['legacy','analysis'].includes(tab); content.hidden = ['legacy','relations'].includes(tab); legacyRoot.hidden = tab !== 'legacy'; relationsRoot.hidden=tab!=='relations'; summary.replaceChildren();
+      if (!alive) return; tableTools.hidden=!['table','relations'].includes(tab)||!current;relationDensityBar.hidden=tab!=='relations';relationDensityBar.style.display=tab==='relations'?'':'none';exportScope.disabled=tableBusy;syncTable(); for (const [id, b] of tabButtons) b.setAttribute('aria-pressed', String(id === tab)); filters.hidden = ['legacy','analysis'].includes(tab); content.hidden = ['legacy','relations'].includes(tab); legacyRoot.hidden = tab !== 'legacy'; relationsRoot.hidden=tab!=='relations'; summary.replaceChildren();
       chartTools.hidden=!current||tab==='legacy';chartToolsLabel.hidden=tab==='charts';
       if(tab!==renderedTab){chartTools.open=tab==='charts';renderedTab=tab;}
       const activeColumns=Object.values(tableFilters).filter(value=>value.trim()).length;
@@ -341,7 +361,13 @@ window.PaperFieldRadar = (() => {
       trigger.setAttribute('aria-expanded','false');trigger.focus?.();
     }
     root.addEventListener('keydown',event=>{if(event.key==='Escape'&&!['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName)){event.preventDefault();hide();}});
-    render(); return { open, hide, isOpen:()=>opened, loadTopic, state:()=>({opened,view,topic:current?.topic.id,tab,query,task,year,revision}), dispose(){hide();alive=false;relationsView?.destroy();++epoch;legacy?.destroy?.();root.remove();trigger.remove();} };
+    render(); return { open, hide, isOpen:()=>opened, loadTopic, state:()=>({opened,view,topic:current?.topic.id,tab,query,task,year,revision}), dispose(){hide();alive=false;if(relationDensityTimer){clearTimeout(relationDensityTimer);relationDensityTimer=null;}relationsView?.destroy();++epoch;legacy?.destroy?.();root.remove();trigger.remove();} };
   }
-  return Object.freeze({create,safeURL,filteredPapers});
+  /** Pure view-density budget: never touches analysis data, only visible dimension columns (2–10). */
+  function relationDimensionIds(dimensionIds, mode = 'compact') {
+    const list = Array.isArray(dimensionIds) ? [...new Set(dimensionIds.filter(id => typeof id === 'string'))] : [];
+    const cap = mode === 'all' ? 10 : 6, minimum = Math.min(2, list.length);
+    return list.slice(0, Math.max(minimum, Math.min(cap, list.length)));
+  }
+  return Object.freeze({create,safeURL,filteredPapers,relationDimensionIds});
 })();
