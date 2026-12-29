@@ -421,6 +421,23 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
     renderSearchAttempt(item.explanation_search);
     article.append(note);sources(article,item.encounters||[],item);
   }
+  function renderSupplement(root,item,supplement){
+    const section=node('section',undefined,'wiki-sources wiki-supplement'),head=node('div',undefined,'wiki-source-actions'),generated=supplement.generation||{};
+    const source=generated.mode==='web'?'联网检索':generated.mode==='knowledge'?'模型知识':'AI';
+    const date=generated.generated_at?new Date(generated.generated_at).toLocaleDateString('zh-CN'):'';
+    head.append(node('h3',`AI 补充 · ${source} · 待核对${date?' · '+date:''}`));
+    const remove=button('移除这条补充',async()=>{
+      if(!window.confirm('移除这条 AI 补充？原词条正文、人工内容和其他补充不会改变。'))return;
+      const owner=ticket;remove.disabled=true;
+      try{const saved=await api('encyclopedia_supplement_remove',{id:item.id,supplement_id:supplement.id,expected_revision:item.revision});if(owner!==ticket)return;show(saved);setStatus('已移除这条 AI 补充。');}
+      catch(error){if(owner===ticket)setStatus(error.message);}
+      finally{if(owner===ticket)remove.disabled=false;}
+    });
+    head.append(remove);section.append(head,markup(supplement.text));
+    if(generated.note)section.append(node('p',generated.note,'small muted'));
+    if(supplement.references?.length)renderCitations(section,supplement.references,'参考来源');
+    root.append(section);
+  }
   function show(item){++ticket;stopSpeech();selected=item;const title=node('h2',item.term);if(mode==='words'){
     const heading=node('div',undefined,'wiki-speech-row wiki-word-heading');heading.append(title);addSpeech(heading,item.term,'词条');article.replaceChildren(heading);
     listedWords.set(item.id,item);showWord(item);return;}
@@ -428,47 +445,54 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
     const labels={term:'术语',organization:'机构',abbreviation:'缩写',person:'人物',concept:'概念'},generated=item.generation;
     const origin=generated?(item.author==='ai'?'AI 整理 · 待核对':'人工整理 · 参考 AI 初稿'):'人工整理';
     const originMode=generated?(generated.mode==='web'?' · 联网检索':generated.mode==='knowledge'?' · 模型知识':''):'';
-    article.append(node('p',`${labels[item.kind]||'词条'} · ${origin}${originMode}${item.aliases?.length?' · '+item.aliases.join(' / '):''}`,'small muted'),markup(item.definition),button('编辑词条',()=>edit(item)));
+    article.append(node('p',`${labels[item.kind]||'词条'} · ${origin}${originMode}${item.aliases?.length?' · '+item.aliases.join(' / '):''}`,'small muted'),markup(item.definition));
+    const entryActions=node('div',undefined,'wiki-source-actions');entryActions.append(button('编辑词条',()=>edit(item)),button('AI 补充与完善',()=>buildEntry(item)));article.append(entryActions);
     if(generated){
       article.append(node('p',generated.mode==='web'?'由 AI 联网检索整理，请核对关键事实与来源。':'由模型知识生成，未联网核验；请核对关键事实和时效。','small muted'));
       if(generated.note){const detail=node('details');detail.append(node('summary','AI 生成说明'),node('p',generated.note));article.append(detail);}
     }
     if(pendingSource)article.append(button('将当前批注加入来源',async()=>{try{const saved=await api('encyclopedia_put',{...item,expected_revision:item.revision,source:pendingSource});pendingSource=null;show(saved);setStatus('已关联当前批注。');}catch(e){setStatus(e.message);}}));
+    for(const supplement of item.supplements||[])renderSupplement(article,item,supplement);
     sources(article,item.sources||[],null,item.references||[]);}
-  function buildEntry(){
+  function buildEntry(target=null){
     if(!discard())return;
-    const owner=++ticket,previous=selected;
-    article.replaceChildren(node('h2','AI 自动构建百科词条'));
+    const owner=++ticket,previous=selected,enrich=Boolean(target);
+    article.replaceChildren(node('h2',enrich?`AI 补充现有词条：${target.term}`:'AI 自动构建百科词条'));
     const form=node('form',undefined,'wiki-word-form wiki-build-form');
-    const initial=(queryInput.value.trim()||query).slice(0,200);
-    const topic=wordField(form,'主题或词条名',initial,200);topic.required=true;
+    const initial=enrich?target.term:(queryInput.value.trim()||query).slice(0,200);
+    const topic=wordField(form,enrich?'现有词条':'主题或词条名',initial,200);topic.required=true;if(enrich)topic.readOnly=true;
     const modes=node('fieldset',undefined,'wiki-research-modes');modes.append(node('legend','知识来源'));
     for(const [value,title,description]of [
       ['web','联网检索','使用 DSH 联网检索或公开学术索引，并保留可核查的参考来源；耗时较长。'],
-      ['knowledge','模型知识','由当前 DSH 模型直接构建；不联网、无外部来源，可能过时，请核对关键事实。'],
+      ['knowledge','模型知识','由当前 DSH 模型直接生成；不联网、无外部来源，可能过时，请核对关键事实。'],
     ]){
       const label=node('label',undefined,'wiki-research-mode'),radio=node('input'),content=node('span');
       radio.type='radio';radio.name='encyclopedia_build_mode';radio.value=value;radio.checked=value==='web';
       content.append(node('strong',title),node('span',description,'wiki-research-mode-description'));label.append(radio,content);modes.append(label);
     }
-    form.append(modes,node('p','构建结果会自动保存为 AI 整理并标记「待核对」；已有词条不会被覆盖。','small muted'));
-    const actions=node('div',undefined,'wiki-source-actions'),save=node('button','开始自动构建','button primary'),cancel=button('取消',()=>{if(discard()){if(previous)show(previous);else void load();}});
+    form.append(modes,node('p',enrich?'补充内容会作为新的「AI 补充」追加在原释义之后，保留原释义、人工内容、已有来源与引用；不会覆盖已有内容。':'构建结果会自动保存为 AI 整理并标记「待核对」；已有词条不会被覆盖。','small muted'));
+    const actions=node('div',undefined,'wiki-source-actions'),save=node('button',enrich?'开始 AI 补充':'开始自动构建','button primary'),cancel=button('取消',()=>{if(discard()){if(previous)show(previous);else void load();}});
     save.type='submit';actions.append(save,cancel);form.append(actions);article.append(form);topic.focus();
     let busy=false;
     form.addEventListener('input',()=>dirty=true);
     form.addEventListener('submit',async event=>{
       event.preventDefault();if(busy)return;
       const term=topic.value.trim();
-      if(!term){setStatus('请输入要构建的主题或词条名。');return;}
+      if(!term){setStatus(enrich?'当前词条标识为空，无法补充。':'请输入要构建的主题或词条名。');return;}
       const buildMode=modes.querySelector(':checked')?.value||'web';
       busy=true;save.disabled=true;for(const input of form.querySelectorAll('input,textarea,select'))input.disabled=true;
-      setStatus(buildMode==='web'?'正在联网检索并整理百科词条…':'正在根据模型知识构建百科词条…');
+      setStatus(enrich?(buildMode==='web'?'正在联网检索并整理补充…':'正在根据模型知识生成补充…'):(buildMode==='web'?'正在联网检索并整理百科词条…':'正在根据模型知识构建百科词条…'));
       try{
-        const saved=await api('encyclopedia_generate',{term,mode:buildMode});
-        if(owner!==ticket){toast('AI 词条已保存，可在百科中查看。');return;}
-        dirty=false;query=saved.term||term;queryInput.value=query;
+        const saved=enrich
+          ?await api('encyclopedia_enrich',{id:target.id,mode:buildMode,expected_revision:target.revision})
+          :await api('encyclopedia_generate',{term,mode:buildMode});
+        if(owner!==ticket){toast(enrich?'AI 补充已保存，可打开词条查看。':'AI 词条已保存，可在百科中查看。');return;}
+        dirty=false;
+        if(!enrich){query=saved.term||term;queryInput.value=query;}
         await load(saved);
-        toast(buildMode==='web'?'AI 已联网检索并保存词条，请核对参考来源与关键事实。':'AI 已根据模型知识保存词条，未联网核验，请核对关键事实。');
+        toast(enrich
+          ?(buildMode==='web'?'AI 已联网检索并追加补充，请核对参考来源与关键事实。':'AI 已根据模型知识追加补充，未联网核验，请核对关键事实。')
+          :(buildMode==='web'?'AI 已联网检索并保存词条，请核对参考来源与关键事实。':'AI 已根据模型知识保存词条，未联网核验，请核对关键事实。'));
       }catch(error){if(owner===ticket)setStatus(error.message);}
       finally{busy=false;save.disabled=false;for(const input of form.querySelectorAll('input,textarea,select'))input.disabled=false;}
     });

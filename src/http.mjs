@@ -342,7 +342,7 @@ export function createFetchHandler(options = {}) {
             : input?.action === 'annotation_translate' ? await annotationTranslation(input, { signal: request.signal })
             : ['paper_abstract_read','paper_abstract_translate'].includes(input?.action) ? await paperAbstracts(input,{signal:request.signal})
             : input?.action === 'annotation_caption' ? await options.annotationCaption(input, { signal: request.signal })
-            : ['encyclopedia_list','encyclopedia_put','encyclopedia_generate'].includes(input?.action) ? await encyclopedia(input, { signal: request.signal })
+            : ['encyclopedia_list','encyclopedia_put','encyclopedia_generate','encyclopedia_enrich','encyclopedia_supplement_remove'].includes(input?.action) ? await encyclopedia(input, { signal: request.signal })
             : PAPER_DATASET_ACTIONS.has(input?.action) ? await paperDatasets(input, { signal: request.signal })
             : companionAction ? await options.companion.handle(input)
             : input?.action === 'field_radar_table' ? await fieldRadarExport.tablePreview(input)

@@ -128,3 +128,54 @@ test('encyclopedia authoring limits concurrent work before a second model or res
   release()
   await Promise.all([first, second])
 })
+
+test('encyclopedia_enrich appends an AI supplement while preserving original text, sources, authorship and references', async t => {
+  const calls = []
+  const { wiki } = await wikiFixture(t, async input => {
+    calls.push(input)
+    return {
+      term: input.term, kind: 'term', aliases: ['RL2'], definition: '独有的合成补充段落。[1]',
+      references: [{ id: 1, title: 'Supplement reference', url: 'https://example.org/supplement', provider: 'dsh-web', excerpt: 'Synthetic supplement excerpt', evidence: 'snippet' }],
+      generation: { mode: 'web', engine: 'public-web', model },
+    }
+  })
+  const created = await wiki({ action: 'encyclopedia_put', term: '强化学习', kind: 'concept', aliases: ['RL'], definition: '人工原文。', expected_revision: 0, source: { paper_id: 'synthetic-a', page: 1, quote: 'Synthetic quote' } })
+  const enriched = await wiki({ action: 'encyclopedia_enrich', id: created.id, mode: 'web', expected_revision: created.revision })
+  assert.equal(enriched.definition, '人工原文。')
+  assert.deepEqual(enriched.sources, created.sources)
+  assert.deepEqual(enriched.references || [], created.references || [])
+  assert.equal(enriched.kind, 'concept'); assert.equal(enriched.author, 'user')
+  assert.deepEqual(enriched.aliases, ['RL', 'RL2'])
+  assert.equal(enriched.supplements.length, 1)
+  assert.equal(enriched.supplements[0].text, '独有的合成补充段落。[1]')
+  assert.equal(enriched.supplements[0].references[0].url, 'https://example.org/supplement')
+  assert.equal(enriched.supplements[0].generation.mode, 'web'); assert.equal(enriched.supplements[0].generation.engine, 'public-web')
+  assert.equal(calls.length, 1); assert.equal(calls[0].term, '强化学习'); assert.equal(calls[0].mode, 'web')
+  assert.equal((await wiki({ action: 'encyclopedia_list', query: '独有的合成补充段落' })).total, 1, 'supplements are searchable without replacing the original definition')
+  await assert.rejects(wiki({ action: 'encyclopedia_enrich', id: created.id, mode: 'web', expected_revision: created.revision }), error => error.code === 'STATE_CONFLICT')
+  assert.equal(calls.length, 1, 'a stale revision never spends another generation')
+  const edited = await wiki({ action: 'encyclopedia_put', term: '强化学习', kind: 'concept', aliases: enriched.aliases, definition: '人工修订。', expected_revision: enriched.revision })
+  assert.equal(edited.definition, '人工修订。'); assert.deepEqual(edited.supplements, enriched.supplements)
+  const removed = await wiki({ action: 'encyclopedia_supplement_remove', id: created.id, supplement_id: enriched.supplements[0].id, expected_revision: edited.revision })
+  assert.equal((removed.supplements || []).length, 0); assert.equal(removed.definition, '人工修订。')
+  assert.equal((await wiki({ action: 'encyclopedia_list', query: '独有的合成补充段落' })).total, 0)
+  await assert.rejects(wiki({ action: 'encyclopedia_supplement_remove', id: created.id, supplement_id: enriched.supplements[0].id, expected_revision: removed.revision }), error => error.code === 'ENCYCLOPEDIA_SUPPLEMENT_MISSING')
+})
+
+test('encyclopedia_enrich supports knowledge-only supplements and enforces identifier, host and supplement limits', async t => {
+  const { store, wiki } = await wikiFixture(t, async ({ term, mode }) => ({
+    term, kind: 'term', aliases: [], definition: '模型知识补充。', references: [],
+    generation: { mode, engine: 'model', model },
+  }))
+  const created = await wiki({ action: 'encyclopedia_put', term: 'Synthetic Topic', kind: 'term', aliases: [], definition: 'Original definition.', expected_revision: 0 })
+  const first = await wiki({ action: 'encyclopedia_enrich', id: created.id, mode: 'knowledge', expected_revision: created.revision })
+  assert.equal(first.definition, 'Original definition.'); assert.equal(first.supplements.length, 1)
+  assert.deepEqual(first.supplements[0].references, []); assert.equal(first.supplements[0].generation.engine, 'model')
+  const record = await store.get(`encyclopedia:${created.id}`)
+  const full = await store.put(record.key, { ...record.value, supplements: Array.from({ length: 6 }, (_, index) => ({ id: `existing-${index}`, text: `Existing supplement ${index}`, references: [], generation: { mode: 'knowledge', engine: 'model', generated_at: '2026-12-29T00:00:00.000Z' } })) }, record.revision)
+  await assert.rejects(wiki({ action: 'encyclopedia_enrich', id: created.id, mode: 'knowledge', expected_revision: full.revision }), error => error.code === 'ENCYCLOPEDIA_SUPPLEMENT_LIMIT')
+  await assert.rejects(wiki({ action: 'encyclopedia_enrich', id: 'not-a-valid-entry-id', mode: 'knowledge', expected_revision: full.revision }), error => error.code === 'ENCYCLOPEDIA_INVALID')
+  const manual = await wikiFixture(t)
+  const unsigned = await manual.wiki({ action: 'encyclopedia_put', term: 'Unsigned Topic', kind: 'term', aliases: [], definition: 'Original definition.', expected_revision: 0 })
+  await assert.rejects(manual.wiki({ action: 'encyclopedia_enrich', id: unsigned.id, mode: 'knowledge', expected_revision: unsigned.revision }), error => error.code === 'ENCYCLOPEDIA_UNAVAILABLE')
+})

@@ -148,6 +148,27 @@ try{
   assert.equal(calls,3);await screenshot('global-encyclopedia-ai-wide');
   record('encyclopedia-ai-builds-and-saves-a-grounded-entry-without-manual-definition');
 
+  const beforeEnrich=generated.items[0];
+  await page.getByRole('button',{name:'AI 补充与完善',exact:true}).click();
+  await page.locator('.wiki-build-form').waitFor();
+  assert.equal(await page.locator('.wiki-build-form input[name="encyclopedia_build_mode"]:checked').inputValue(),'web');
+  assert.equal(await page.getByLabel('现有词条',{exact:true}).inputValue(),'强化学习');
+  await page.locator('.wiki-build-form input[name="encyclopedia_build_mode"][value="knowledge"]').check();
+  await page.locator('.wiki-build-form').getByRole('button',{name:'开始 AI 补充',exact:true}).click();
+  await page.locator('.wiki-article .wiki-supplement').filter({hasText:'AI 补充 · 模型知识 · 待核对'}).waitFor();
+  const enrichedText=await page.locator('.wiki-article').innerText();
+  assert.match(enrichedText,/强化学习是智能体通过与环境交互学习策略的方法。\[1\]/);
+  assert.match(enrichedText,/由模型知识生成的合成百科定义。/);
+  assert.match(enrichedText,/AI 补充 · 模型知识 · 待核对/);
+  const enrichBody=apiBodies.filter(body=>body.action==='encyclopedia_enrich').at(-1);
+  assert.equal(enrichBody.id,beforeEnrich.id);assert.equal(enrichBody.expected_revision,beforeEnrich.revision);assert.equal(enrichBody.mode,'knowledge');
+  const enriched=await api('encyclopedia_list',{query:'强化学习'});
+  assert.equal(enriched.items[0].definition,beforeEnrich.definition);
+  assert.equal(enriched.items[0].supplements.length,1);
+  assert.equal(enriched.items[0].supplements[0].generation.mode,'knowledge');
+  assert.equal(calls,4);await screenshot('global-encyclopedia-enriched-wide');
+  record('encyclopedia-ai-enriches-an-existing-entry-without-overwriting-its-definition');
+
   await tab('翻译').click();await page.locator('#language-source').fill('A global draft kept for reload.');
   await page.waitForTimeout(350);await page.evaluate(()=>persistence.flush());
   await page.reload({waitUntil:'networkidle'});await page.locator('.wiki-dialog.wiki-standalone[open]').waitFor();
@@ -156,7 +177,9 @@ try{
   assert.equal(historyAfter.total,2);assert.equal(wordsAfter.total,2);assert.equal(conceptsAfter.total,1);assert.equal(generatedAfter.total,1);
   assert.equal(historyAfter.items.filter(item=>item.mode==='polish_translate').length,1);
   assert.equal(generatedAfter.items[0].references[0].url,'https://example.org/encyclopedia');
-  assert.equal(calls,3,'reload and persistence reads do not regenerate or add model calls');assert.equal(await page.evaluate(()=>Object.keys(localStorage).length),0);
+  assert.equal(generatedAfter.items[0].definition,beforeEnrich.definition);
+  assert.equal(generatedAfter.items[0].supplements.length,1);assert.equal(generatedAfter.items[0].supplements[0].generation.mode,'knowledge');
+  assert.equal(calls,4,'reload and persistence reads do not regenerate or add model calls');assert.equal(await page.evaluate(()=>Object.keys(localStorage).length),0);
   record('reload-restores-global-draft-history-phrases-and-encyclopedia-without-browser-storage');
 
   await tab('翻译').click();await page.locator('#language-panel').waitFor();

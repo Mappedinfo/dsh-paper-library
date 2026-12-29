@@ -628,6 +628,8 @@ An independent deployment without a DSH migration marker uses local disk prefere
 - `encyclopedia_list`：`query?`、`sort?`（term_asc / term_desc / created_desc / created_asc / updated_desc）、`offset=0`、`limit=30`（最多 50），返回 `{items,total,offset,hasMore,truncated}`。本地扫描上限 5000，匹配词条、别名和释义；括号缩写分别匹配，不调用模型或外部服务。仅读取当前页完整条目。
 - `encyclopedia_put`：`term`（200 字符）、`kind`（term / concept / organization / abbreviation / person）、`aliases`（最多 20 条）、`definition`（12000 字符）、`expected_revision`（新建为 0）、可选 `source:{paper_id,page,annotation_id?,quote}`。每条最多 60 个来源，引用最多 2000 字符；重复来源合并，过期修订拒绝覆盖。按规范化词条去重，保存为人工整理，来源原文不自动冒充释义。
 - `encyclopedia_generate {term,mode?:'web'|'knowledge'}`：由 DSH 主机注入的作者生成并自动保存词条；浏览器不能指定模型、提供方、凭据或外部 URL。`web` 优先使用 DeepSeek 公开联网研究，启用时也可回退到 DSH 网页检索与 Crossref／arXiv，并把每条带引用的说明绑定到 `references`；`knowledge` 只使用当前 DSH 模型知识和明确的未联网说明。返回已保存的 AI 词条（`author:'ai'`、`generation` 元数据与 `revision`）；`web` 没有可核查来源、引用无法对应或响应不完整时拒绝保存。已有词条不会被覆盖；人工编辑后 `author` 变为 `user`，但保留 AI 初稿的 `generation` 与 `references`。未接入主机作者的独立环境返回 409。
+- `encyclopedia_enrich {id,expected_revision,mode?:'web'|'knowledge'}`：为已有词条追加一条独立的 AI 补充，不回写原 `definition`、`sources`、顶层 `references`、`author` 或 `kind`。补充保存在 `supplements[{id,text,references,generation}]`，拥有自己的参考来源与引用编号；`aliases` 只做不重复的增量合并，每词最多 6 条补充。修订号过期返回 `STATE_CONFLICT` 且不调用模型；词条已有 6 条补充返回 `ENCYCLOPEDIA_SUPPLEMENT_LIMIT`；`web` 仍要求可核查来源并对应引用；无主机作者返回 409。人工编辑词条会保留全部 AI 补充。
+- `encyclopedia_supplement_remove {id,supplement_id,expected_revision}`：移除指定的一条 AI 补充，保留原词条正文、其他补充、来源与别名，返回更新后的条目。重试已移除的补充返回 `ENCYCLOPEDIA_SUPPLEMENT_MISSING`。
 - 词条保存在既有资料库隔离的本地状态中，与 PDF 原批注独立。Wiki 浏览器共用 `vocabulary_list/update` 展示难词，保留 AI／人工释义标记。`[[词条名]]` 是本地词条检索链接。
 
 ### 草稿保存专用入口

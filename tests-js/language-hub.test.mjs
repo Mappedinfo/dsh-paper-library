@@ -20,7 +20,9 @@ function fixture(t,{words=[],synthesizeSpeech,generatePronunciation,global=false
   if(action==='vocabulary_create')return args.mode==='manual'?{id:'word-a',revision:'w1',term:args.term,meaning:args.meaning||'',status:'learning',encounters:[]}:{id:'word-a',revision:'w1',term:args.term,meaning:'合成的',status:'learning',encounters:[{paper_id:args.id,page:args.page,source_sentence:args.source_sentence,sentence_translation:'一个合成句子。'}]};
   if(action==='vocabulary_list')return {items:words,total:words.length};
   if(action==='vocabulary_pronunciation')return generatePronunciation(args);
-  if(action==='encyclopedia_generate'){builtEntry={id:'entry-ai',revision:'e1',term:args.term,kind:'concept',aliases:['RL'],definition:'AI 合成的百科定义。[1]',sources:[],references:[{id:1,title:'Synthetic web source',url:'https://example.org/source',provider:'dsh-web',excerpt:'Synthetic excerpt',evidence:'snippet'}],author:'ai',generation:{mode:args.mode,engine:args.mode==='web'?'public-web':'model',generated_at:'2026-12-29T00:00:00.000Z',model:{provider:'synthetic',model:'host'}}};return builtEntry;}
+  if(action==='encyclopedia_generate'){builtEntry={id:'entry-ai',revision:'e1',term:args.term,kind:'concept',aliases:['RL'],definition:'AI 合成的百科定义。[1]',sources:[],references:[{id:1,title:'Synthetic web source',url:'https://example.org/source',provider:'dsh-web',excerpt:'Synthetic excerpt',evidence:'snippet'}],supplements:[],author:'ai',generation:{mode:args.mode,engine:args.mode==='web'?'public-web':'model',generated_at:'2026-12-29T00:00:00.000Z',model:{provider:'synthetic',model:'host'}}};return builtEntry;}
+  if(action==='encyclopedia_enrich'){builtEntry={...builtEntry,revision:'e2',aliases:[...new Set([...(builtEntry.aliases||[]),'AI 补充别名'])],supplements:[...(builtEntry.supplements||[]),{id:'sup-1',text:'AI 补充的合成内容。[1]',references:[{id:1,title:'Supplement synthetic source',url:'https://example.org/supplement',provider:'dsh-web',excerpt:'Supplement excerpt',evidence:'snippet'}],generation:{mode:args.mode,engine:args.mode==='web'?'public-web':'model',generated_at:'2026-12-29T00:00:00.000Z',model:{provider:'synthetic',model:'host'}}}]};return builtEntry;}
+  if(action==='encyclopedia_supplement_remove'){builtEntry={...builtEntry,revision:'e3',supplements:(builtEntry.supplements||[]).filter(item=>item.id!==args.supplement_id)};return builtEntry;}
   if(action==='encyclopedia_list')return builtEntry?{items:[builtEntry],total:1}:{items:[],total:0};
   return {items:[],total:0};
  };
@@ -224,4 +226,33 @@ test('global history explains a legacy host identifier error instead of showing 
   assert.equal(call.scope,'global');assert.equal(Object.hasOwn(call,'id'),false);
   assert.match(f.doc.getElementById('language-status').textContent,/主机尚未更新/);
   assert.doesNotMatch(f.doc.getElementById('language-status').textContent,/文献标识为空/);
+});
+
+test('an existing encyclopedia entry accepts a non-destructive AI supplement and can remove it',async t=>{
+  const f=fixture(t);await f.wiki.show('encyclopedia');await tick();
+  f.click('AI 自动构建');
+  let form=f.doc.querySelector('.wiki-build-form');
+  form.querySelector('input[maxlength="200"]').value='强化学习';
+  form.dispatchEvent(new f.w.Event('submit',{cancelable:true}));await tick();await tick();
+  f.click('AI 补充与完善');
+  form=f.doc.querySelector('.wiki-build-form');
+  const topic=form.querySelector('input[maxlength="200"]');
+  assert.equal(topic.readOnly,true);assert.equal(topic.value,'强化学习');
+  assert.match(form.textContent,/保留原释义、人工内容、已有来源与引用/);
+  form.dispatchEvent(new f.w.Event('submit',{cancelable:true}));
+  for(let i=0;i<4;i++)await tick();
+  const enrich=f.calls.find(entry=>entry.action==='encyclopedia_enrich');
+  assert.deepEqual({id:enrich.id,mode:enrich.mode,expected_revision:enrich.expected_revision},{id:'entry-ai',mode:'web',expected_revision:'e1'});
+  let article=f.doc.querySelector('.wiki-article');
+  assert.match(article.textContent,/AI 合成的百科定义。\[1\]/);
+  assert.match(article.textContent,/AI 补充 · 联网检索 · 待核对/);
+  assert.match(article.textContent,/AI 补充的合成内容。\[1\]/);
+  assert.match(article.textContent,/Supplement synthetic source/);
+  assert.match(article.textContent,/AI 补充别名/);
+  f.click('移除这条补充');await tick();await tick();
+  const removed=f.calls.find(entry=>entry.action==='encyclopedia_supplement_remove');
+  assert.deepEqual({id:removed.id,supplement_id:removed.supplement_id,expected_revision:removed.expected_revision},{id:'entry-ai',supplement_id:'sup-1',expected_revision:'e2'});
+  article=f.doc.querySelector('.wiki-article');
+  assert.doesNotMatch(article.textContent,/AI 补充的合成内容/);
+  assert.match(article.textContent,/AI 合成的百科定义/);
 });

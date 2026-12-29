@@ -52,7 +52,7 @@ body.language-focused { overflow: hidden; }
 body.language-focused > .topbar,
 body.language-focused > .workspace,
 body.language-focused > .site-header,
-body.language-focused > .site-foot { display: none; }
+body.language-focused > .site-foot { display: none !important; }
 body.language-focused > .wiki-dialog.wiki-standalone[open] {
   position: fixed; inset: 0; z-index: 100; width: auto; height: auto;
   max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0;
