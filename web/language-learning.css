@@ -20,6 +20,16 @@
 @container language-panel (width < 748px){.language-panel-embedded #language-work{grid-template-columns:minmax(0,1fr)}}
 .language-panel-embedded .language-draft>.field{margin-top:0}
 .language-draft .language-actions label{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
+.language-target-row{align-items:center}
+.language-action-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 10px}
+.language-action{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;height:auto;min-height:56px;min-width:0;padding:10px 12px;text-align:left;white-space:normal}
+.language-action strong{font-size:13px;line-height:1.4}.language-action span{font-size:11px;line-height:1.55;color:var(--muted)}
+.language-action.primary span{color:var(--dsw-alias-label-primary-foreground,var(--surface));opacity:.9}
+.language-action-combined{border-color:var(--teal);background:var(--teal-light)}
+.language-panel-embedded .language-action{padding:12px 14px;min-height:66px}.language-panel-embedded .language-action strong{font-size:14px}.language-panel-embedded .language-action span{font-size:12px}
+.language-direction-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin-top:10px;font-size:12px}.language-direction-heading strong{font-size:12px}.language-direction-heading span{color:var(--muted);font-size:11px}
+.language-result-part{margin:16px 0 4px;font-size:13px;font-weight:600;color:var(--muted)}.language-answer-polished{border-left:3px solid var(--line);padding-left:10px}
+@container language-panel (width < 560px){.language-action-grid{grid-template-columns:minmax(0,1fr)}.language-action{min-height:0}}
 .language-panel-embedded .language-result-heading{margin-top:0;padding-top:0;border-top:0}
 .language-panel-embedded .language-history-row{font-size:13px;padding:16px 4px}.language-panel-embedded .language-history-row span,.language-panel-embedded .language-history-row p{font-size:14px}
 .language-panel-embedded #language-settings{max-width:760px;margin:0 auto}.language-panel-embedded #language-settings textarea{min-height:96px}
@@ -68,6 +78,13 @@ body.language-focused > .wiki-dialog.wiki-standalone[open] {
 .wiki-standalone .wiki-header > [hidden],
 .wiki-standalone .wiki-search[hidden],
 .wiki-standalone > .wiki-layout[hidden] { display: none !important; }
+@media (orientation: portrait) {
+  .wiki-standalone .language-panel-embedded #language-work { grid-template-columns: minmax(0, 1fr); }
+  .wiki-standalone .wiki-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(112px, 18vh, 220px) minmax(0, 1fr); }
+  .wiki-standalone .wiki-index { border-right: 0; border-bottom: 1px solid var(--line); }
+  .wiki-standalone .wiki-article { padding: 20px 24px; }
+  .wiki-standalone > .language-panel-embedded { padding: 18px 20px; }
+}
 @media (max-width: 720px) {
   .wiki-standalone > .wiki-header { padding: 9px 10px; }
   .wiki-standalone .wiki-header-main { gap: 6px 8px; }

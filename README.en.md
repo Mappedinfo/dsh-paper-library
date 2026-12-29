@@ -52,7 +52,7 @@ Open `chrome://extensions` (or `edge://extensions`), enable Developer Mode, choo
 3. Click a title to open the PDF, select text and add highlights, underlines, strikeouts, notes, rectangles or freehand strokes.
 4. Click **Ask DSH** on an annotation, or place a set of annotations into the paper composer and add your question before sending.
 
-To look up a word, manage phrases, or translate without a paper, open the new **百科/词典** (Dictionary & Encyclopedia) entry under **更多工具** in the DSH right sidebar. It lands on the global dictionary and has 词典, 翻译, 百科, and 记录 tabs; no paper needs to be selected first.
+To look up a word, manage phrases, or translate without a paper, open the new **百科/词典** (Dictionary & Encyclopedia) entry under **更多工具** in the DSH right sidebar. It lands on the global dictionary and has 词典, 翻译, 百科, and 记录 tabs; no paper needs to be selected first. Translation separates 翻译, 美化, and 美化 + 翻译; encyclopedia entries can be built by AI from web research or model knowledge as drafts pending review; portrait and narrow screens switch to a vertical layout.
 
 You can also clip web pages, selections and PDFs from Chrome into the same library; arXiv pages queue their corresponding PDF automatically. Uploading PDFs appear as placeholder rows while background parsing updates the library list.
 

@@ -226,7 +226,7 @@ export function createFetchHandler(options = {}) {
     ai: options.paperDatasetAI, getModel: options.paperDatasetModel, verify: options.paperDatasetVerify,
   });
   const learningRecords = options.languageLearning || createLanguageLearning({ store: localState, dispatch, library: options.library || defaultLibrary, python: options.python });
-  const encyclopedia=createEncyclopedia({store:localState,dispatch,library:options.library||defaultLibrary,python:options.python});
+  const encyclopedia=createEncyclopedia({store:localState,dispatch,library:options.library||defaultLibrary,python:options.python,generate:options.encyclopediaAI});
   const annotationTranslation = createAnnotationTranslation({ store: localState, languageLearning: learningRecords, dispatch, library: options.library || defaultLibrary, python: options.python });
   const analysisRecords = options.paperAnalysis || createPaperAnalysis({store:localState,dispatch,library:options.library||defaultLibrary,python:options.python});
   const challengeRecords = options.challengeMining || createChallengeMining({store:localState,dispatch,library:options.library||defaultLibrary,python:options.python});
@@ -342,7 +342,7 @@ export function createFetchHandler(options = {}) {
             : input?.action === 'annotation_translate' ? await annotationTranslation(input, { signal: request.signal })
             : ['paper_abstract_read','paper_abstract_translate'].includes(input?.action) ? await paperAbstracts(input,{signal:request.signal})
             : input?.action === 'annotation_caption' ? await options.annotationCaption(input, { signal: request.signal })
-            : ['encyclopedia_list','encyclopedia_put'].includes(input?.action) ? await encyclopedia(input)
+            : ['encyclopedia_list','encyclopedia_put','encyclopedia_generate'].includes(input?.action) ? await encyclopedia(input, { signal: request.signal })
             : PAPER_DATASET_ACTIONS.has(input?.action) ? await paperDatasets(input, { signal: request.signal })
             : companionAction ? await options.companion.handle(input)
             : input?.action === 'field_radar_table' ? await fieldRadarExport.tablePreview(input)

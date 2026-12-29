@@ -1,27 +1,35 @@
 {
-  "verified_at": "2026-12-29T02:15:46.236Z",
+  "verified_at": "2026-12-29T02:48:33.170Z",
   "checks": [
     "dedicated-entry-opens-global-workspace-without-paper-or-library-chrome",
+    "empty-global-history-uses-global-scope-without-a-paper-id",
     "global-translation-calls-host-model-saves-paper-free-result-history-and-word",
     "global-history-view-lists-the-standalone-result-without-regeneration",
     "dictionary-creates-searches-and-displays-a-phrase-without-paper-provenance",
     "missing-dictionary-query-offers-one-click-add-and-opens-ai-lookup-form",
+    "three-language-actions-are-distinct-and-polish-plus-translate-shows-both-stages",
     "encyclopedia-creates-searches-and-saves-global-entries",
+    "encyclopedia-ai-builds-and-saves-a-grounded-entry-without-manual-definition",
     "reload-restores-global-draft-history-phrases-and-encyclopedia-without-browser-storage",
+    "global-workspace-stacks-for-a-900x1500-portrait-screen-without-overflow",
     "global-workspace-fits-430px-pane-without-horizontal-overflow",
     "zero-browser-errors-and-zero-external-requests"
   ],
-  "model_requests": 1,
+  "model_requests": 3,
   "external_requests": 0,
   "browser_errors": [],
   "local_storage_writes": 0,
   "screenshots": [
-    ".local\\language-workspace-OcA2ub\\global-translation-wide.png",
-    ".local\\language-workspace-OcA2ub\\global-history-wide.png",
-    ".local\\language-workspace-OcA2ub\\global-dictionary-wide.png",
-    ".local\\language-workspace-OcA2ub\\global-encyclopedia-wide.png",
-    ".local\\language-workspace-OcA2ub\\global-translation-narrow.png",
-    ".local\\language-workspace-OcA2ub\\global-dictionary-narrow.png"
+    ".local\\language-workspace-xViDUR\\global-translation-wide.png",
+    ".local\\language-workspace-xViDUR\\global-history-wide.png",
+    ".local\\language-workspace-xViDUR\\global-dictionary-wide.png",
+    ".local\\language-workspace-xViDUR\\global-polish-translate-wide.png",
+    ".local\\language-workspace-xViDUR\\global-encyclopedia-wide.png",
+    ".local\\language-workspace-xViDUR\\global-encyclopedia-ai-wide.png",
+    ".local\\language-workspace-xViDUR\\global-translation-portrait.png",
+    ".local\\language-workspace-xViDUR\\global-dictionary-portrait.png",
+    ".local\\language-workspace-xViDUR\\global-translation-narrow.png",
+    ".local\\language-workspace-xViDUR\\global-dictionary-narrow.png"
   ],
-  "scope": "Actual Chromium UI and host file storage with a deterministic local model double and empty synthetic library; not real provider quality or formal usability validation"
+  "scope": "Actual Chromium UI and host file storage with deterministic local language and encyclopedia generation doubles and an empty synthetic library; not real provider quality or formal usability validation"
 }

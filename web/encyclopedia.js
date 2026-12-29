@@ -72,8 +72,8 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
   let mode='encyclopedia',query='',sort='updated_desc',offset=0,ticket=0,selected=null,pendingSource=null,dirty=false;
   const queryInput=node('input');queryInput.type='search';queryInput.placeholder='检索词条、别名与释义';queryInput.setAttribute('aria-label','检索词条');
   const search=node('form',undefined,'wiki-search');const submit=button('检索',()=>{query=queryInput.value.trim();offset=0;void load();});
-  const add=button('新建词条',()=>edit(null)),addFromPaper=button('从当前论文添加',()=>createWord());
-  search.append(queryInput,submit,add,addFromPaper);search.addEventListener('submit',event=>{event.preventDefault();query=queryInput.value.trim();offset=0;void load();});
+  const add=button('新建词条',()=>edit(null)),build=button('AI 自动构建',()=>buildEntry()),addFromPaper=button('从当前论文添加',()=>createWord());
+  search.append(queryInput,submit,build,add,addFromPaper);search.addEventListener('submit',event=>{event.preventDefault();query=queryInput.value.trim();offset=0;void load();});
   const sortControl=node('select');sortControl.setAttribute('aria-label','词条排序');
   for(const [value,label]of [['updated_desc','最近更新'],['created_desc','最新加入'],['created_asc','最早加入'],['term_asc','字母 A–Z'],['term_desc','字母 Z–A']]){
     const option=node('option',label);option.value=value;sortControl.append(option);
@@ -112,6 +112,7 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
     const lexical=mode!=='language',inLanguage=mode!=='encyclopedia';
     search.hidden=status.hidden=layout.hidden=!lexical;
     add.textContent=mode==='words'?'新建单词／词组':'新建词条';
+    build.hidden=mode!=='encyclopedia';
     addFromPaper.hidden=mode!=='words'||!(pendingSource||getSource())?.paper_id;
     queryInput.placeholder=mode==='words'?'检索词条、释义与备注':'检索词条、别名与释义';
     dialog.classList.toggle('wiki-language-active',inLanguage);
@@ -184,12 +185,13 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
       const item=preferred ? items.find(entry=>entry.id===preferred.id)||preferred : items[0];
       if(item)show(item);
       else {selected=null;article.replaceChildren(node('p',query?`还没有与「${query}」匹配的词条。`:'还没有词条。'),button(mode==='words'?'新建单词或词组':'创建百科词条',()=>edit(null)));
+        if(mode==='encyclopedia'){const ai=button('AI 自动构建词条',()=>buildEntry());ai.className='button primary';article.append(ai);}
         if(mode==='words'&&query&&query.length<=80){const lookup=button(`将「${query}」加入词典并 AI 查询`,async()=>{lookup.disabled=true;setStatus('正在加入词典…');try{const saved=await api('vocabulary_create',{mode:'manual',term:query});if(seq!==ticket)return;query=saved.term||query;queryInput.value=query;show(saved);explainWord(saved);}catch(error){if(seq===ticket)setStatus(error.message);}finally{lookup.disabled=false;}});article.append(lookup);}}
     }
     catch(error){if(seq===ticket)setStatus(error.message);}}
-  function sources(root,items,word=null){
-    const section=node('section',undefined,'wiki-sources');section.append(node('h3','文献来源'));
-    if(!items.length)section.append(node('p',word&&standalone?'尚未关联论文；当前为全局词条。':'尚未关联文献。'));
+  function sources(root,items,word=null,references=[]){
+    const section=node('section',undefined,'wiki-sources');section.append(node('h3',references.length?'来源与参考':'文献来源'));
+    if(!items.length&&!references.length)section.append(node('p',word&&standalone?'尚未关联论文；当前为全局词条。':'尚未关联文献。'));
     const shownPapers=new Set();
     function sourceActions(source){
       const row=node('div',undefined,'wiki-source-actions');
@@ -226,6 +228,7 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
       for(const source of older)detail.append(sourceActions(source));
       section.append(detail);
     }
+    if(references.length)renderCitations(section,references,'参考来源');
     root.append(section);
   }
   async function updateWord(item,patch,message,control){
@@ -422,7 +425,54 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
     const heading=node('div',undefined,'wiki-speech-row wiki-word-heading');heading.append(title);addSpeech(heading,item.term,'词条');article.replaceChildren(heading);
     listedWords.set(item.id,item);showWord(item);return;}
     article.replaceChildren(title);
-    const labels={term:'术语',organization:'机构',abbreviation:'缩写',person:'人物',concept:'概念'};article.append(node('p',`${labels[item.kind]||'词条'} · 人工整理${item.aliases?.length?' · '+item.aliases.join(' / '):''}`,'small muted'),markup(item.definition),button('编辑词条',()=>edit(item)));if(pendingSource)article.append(button('将当前批注加入来源',async()=>{try{const saved=await api('encyclopedia_put',{...item,expected_revision:item.revision,source:pendingSource});pendingSource=null;show(saved);setStatus('已关联当前批注。');}catch(e){setStatus(e.message);}}));sources(article,item.sources||[]);}
+    const labels={term:'术语',organization:'机构',abbreviation:'缩写',person:'人物',concept:'概念'},generated=item.generation;
+    const origin=generated?(item.author==='ai'?'AI 整理 · 待核对':'人工整理 · 参考 AI 初稿'):'人工整理';
+    const originMode=generated?(generated.mode==='web'?' · 联网检索':generated.mode==='knowledge'?' · 模型知识':''):'';
+    article.append(node('p',`${labels[item.kind]||'词条'} · ${origin}${originMode}${item.aliases?.length?' · '+item.aliases.join(' / '):''}`,'small muted'),markup(item.definition),button('编辑词条',()=>edit(item)));
+    if(generated){
+      article.append(node('p',generated.mode==='web'?'由 AI 联网检索整理，请核对关键事实与来源。':'由模型知识生成，未联网核验；请核对关键事实和时效。','small muted'));
+      if(generated.note){const detail=node('details');detail.append(node('summary','AI 生成说明'),node('p',generated.note));article.append(detail);}
+    }
+    if(pendingSource)article.append(button('将当前批注加入来源',async()=>{try{const saved=await api('encyclopedia_put',{...item,expected_revision:item.revision,source:pendingSource});pendingSource=null;show(saved);setStatus('已关联当前批注。');}catch(e){setStatus(e.message);}}));
+    sources(article,item.sources||[],null,item.references||[]);}
+  function buildEntry(){
+    if(!discard())return;
+    const owner=++ticket,previous=selected;
+    article.replaceChildren(node('h2','AI 自动构建百科词条'));
+    const form=node('form',undefined,'wiki-word-form wiki-build-form');
+    const initial=(queryInput.value.trim()||query).slice(0,200);
+    const topic=wordField(form,'主题或词条名',initial,200);topic.required=true;
+    const modes=node('fieldset',undefined,'wiki-research-modes');modes.append(node('legend','知识来源'));
+    for(const [value,title,description]of [
+      ['web','联网检索','使用 DSH 联网检索或公开学术索引，并保留可核查的参考来源；耗时较长。'],
+      ['knowledge','模型知识','由当前 DSH 模型直接构建；不联网、无外部来源，可能过时，请核对关键事实。'],
+    ]){
+      const label=node('label',undefined,'wiki-research-mode'),radio=node('input'),content=node('span');
+      radio.type='radio';radio.name='encyclopedia_build_mode';radio.value=value;radio.checked=value==='web';
+      content.append(node('strong',title),node('span',description,'wiki-research-mode-description'));label.append(radio,content);modes.append(label);
+    }
+    form.append(modes,node('p','构建结果会自动保存为 AI 整理并标记「待核对」；已有词条不会被覆盖。','small muted'));
+    const actions=node('div',undefined,'wiki-source-actions'),save=node('button','开始自动构建','button primary'),cancel=button('取消',()=>{if(discard()){if(previous)show(previous);else void load();}});
+    save.type='submit';actions.append(save,cancel);form.append(actions);article.append(form);topic.focus();
+    let busy=false;
+    form.addEventListener('input',()=>dirty=true);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();if(busy)return;
+      const term=topic.value.trim();
+      if(!term){setStatus('请输入要构建的主题或词条名。');return;}
+      const buildMode=modes.querySelector(':checked')?.value||'web';
+      busy=true;save.disabled=true;for(const input of form.querySelectorAll('input,textarea,select'))input.disabled=true;
+      setStatus(buildMode==='web'?'正在联网检索并整理百科词条…':'正在根据模型知识构建百科词条…');
+      try{
+        const saved=await api('encyclopedia_generate',{term,mode:buildMode});
+        if(owner!==ticket){toast('AI 词条已保存，可在百科中查看。');return;}
+        dirty=false;query=saved.term||term;queryInput.value=query;
+        await load(saved);
+        toast(buildMode==='web'?'AI 已联网检索并保存词条，请核对参考来源与关键事实。':'AI 已根据模型知识保存词条，未联网核验，请核对关键事实。');
+      }catch(error){if(owner===ticket)setStatus(error.message);}
+      finally{busy=false;save.disabled=false;for(const input of form.querySelectorAll('input,textarea,select'))input.disabled=false;}
+    });
+  }
   function edit(item){if(mode==='words'){editWord(item);return;}if(!discard())return;++ticket;article.replaceChildren(node('h2',item?'编辑词条':'新建百科词条'));const form=node('form'),field=(label,value,max,textarea=false)=>{const l=node('label',label,'field'),input=node(textarea?'textarea':'input');input.value=value||'';input.maxLength=max;if(textarea)input.rows=12;l.append(input);form.append(l);return input;};const term=field('词条',item?.term||query,200);term.readOnly=Boolean(item);const aliases=field('别名与缩写（每行一个）',item?.aliases?.join('\n')||'',4000,true);aliases.rows=2;
     const kind=node('select');kind.setAttribute('aria-label','词条类型');for(const [value,label]of [['term','术语'],['concept','概念'],['organization','机构'],['abbreviation','缩写'],['person','人物']]){const option=node('option',label);option.value=value;kind.append(option);}kind.value=item?.kind||'term';form.append(kind);
     const definition=field('内容（可用 [[词条名]] 建立内部链接）',item?.definition,12000,true);form.addEventListener('input',()=>dirty=true);const save=node('button','保存','button primary');save.type='submit';form.append(save);if(pendingSource)form.append(node('p',`来源：${pendingSource.title||'当前文献'} · 第 ${pendingSource.page} 页`,'small muted'));

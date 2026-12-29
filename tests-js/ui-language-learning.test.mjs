@@ -31,7 +31,7 @@ function fixture({ get, put, respond } = {}) {
     return { restore() { floating.calls.push('restore') }, save() { floating.calls.push('save') }, dispose() { floating.calls.push('dispose') } }
   } } }
   for(const script of scripts)vm.runInNewContext(script, { window, document, setTimeout, clearTimeout, navigator: { clipboard: { writeText: async () => {} } }, URL, Blob }, { filename: 'web/language-learning.js' })
-  const result = args => ({ id: `result-${args.request_id}`, request_id: args.request_id, paper_id: args.id, page: args.page || null, mode: args.mode, source_text: args.text, result: 'Synthetic translated result', explanation: 'Synthetic explanation', model: { provider: 'dsh', model: 'current' }, vocabulary: [], status: 'complete' })
+  const result = args => ({ id: `result-${args.request_id}`, request_id: args.request_id, paper_id: args.id, page: args.page || null, mode: args.mode, source_text: args.text, result: 'Synthetic translated result', ...(args.mode === 'polish_translate' ? { polished: 'Synthetic polished source' } : {}), explanation: 'Synthetic explanation', model: { provider: 'dsh', model: 'current' }, vocabulary: [], status: 'complete' })
   const ui = window.PaperLanguageLearning.create({
     api: async (action, args) => { requests.push({ action, ...clone(args) }); const value = respond?.(action, args, result); if (value !== undefined) return value; return action === 'language_generate' ? result(args) : { items: [], total: 0 } },
     persistence: { get: async key => get ? get(key) : clone(storage.get(key) || null), put: async (key, value) => { writes.push({ key, value: clone(value) }); if (put) await put(key, value); storage.set(key, clone(value)) }, flush: async () => {} },
@@ -234,3 +234,25 @@ test('polish direction is persisted and sent only for polish, changing direction
 test('unavailable followed settings are shown as unknown without guessing a target',async()=>{
  const f=fixture({respond:action=>{if(action==='language_settings_get')throw Error('offline');}});await f.open('paper-a');await f.type('English text.');f.ui.show();await tick();assert.match(f.element('language-target-current').textContent,/待读取/);assert.equal(f.actions('language_generate').length,0);f.ui.dispose();
 });
+
+test('translate, polish, and polish+translate are three explicit actions with distinct requests and results', async () => {
+  const f = fixture()
+  await f.open('paper-a'); await f.type('A synthetic expression.')
+  await f.click('language-direction-academic')
+  await f.click('language-translate'); await f.settle()
+  await f.click('language-polish'); await f.settle()
+  await f.click('language-polish-translate'); await f.settle()
+  const calls = f.actions('language_generate')
+  assert.deepEqual(calls.map(call => call.mode), ['translate', 'polish', 'polish_translate'])
+  assert.equal(Object.hasOwn(calls[0], 'polish_direction'), false)
+  assert.equal(calls[1].polish_direction, 'academic')
+  assert.equal(calls[2].polish_direction, 'academic')
+  assert.equal(calls[0].target_language, 'auto')
+  assert.equal(calls[2].target_language, 'auto')
+  assert.notEqual(calls[0].request_id, calls[1].request_id)
+  assert.notEqual(calls[1].request_id, calls[2].request_id)
+  assert.ok(f.element('language-result').children.some(node => node.textContent === '美化后的原文'))
+  assert.ok(f.element('language-result').children.some(node => node.textContent === '美化后的译文'))
+  assert.equal(f.ui.snapshot().lastResultId, calls[2].request_id && `result-${calls[2].request_id}`)
+  f.ui.dispose()
+})

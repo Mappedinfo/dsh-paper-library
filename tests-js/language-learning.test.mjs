@@ -980,3 +980,52 @@ test('global translation and polish need no paper and keep separate history and 
   await assert.rejects(f.handle({ action: 'language_history', scope: 'global', id: 'paper-a' }), /不能指定文献/)
   assert.equal(f.calls.length, 2)
 })
+
+test('polish translation keeps an explicit polished source and its faithful translation in one model call', async () => {
+  const f = fixture()
+  const text = '该估计仍存在认识不确定性。', polished = '该估计仍存在认识上的不确定性。', translation = 'The estimate still carries epistemic uncertainty.'
+  f.answer = JSON.stringify({ polished, result: translation, explanation: '先纠正措辞，再翻译。', vocabulary: [] })
+  const result = await f.handle({ ...request, mode: 'polish_translate', text, page: null, target_language: 'en', polish_direction: 'academic', request_id: 'combined-1' })
+  assert.equal(result.status, 'complete')
+  assert.equal(result.polished, polished)
+  assert.equal(result.result, translation)
+  assert.equal(result.source_text, text)
+  assert.equal(result.target_language, 'en')
+  assert.equal(result.polish_direction, 'academic')
+  assert.equal(result.paper_id, 'paper-a')
+  assert.equal(result.page, null)
+  assert.match(result.prompt_version, /^language-polish-translate-v1:academic:/)
+  assert.equal(f.calls.length, 1)
+  assert.match(f.calls[0].prompt, /Work in two explicit stages/)
+  assert.match(f.calls[0].prompt, /Polish the entire source in its ORIGINAL LANGUAGE/)
+  assert.match(f.calls[0].prompt, /Then translate the complete polished text/)
+  assert.match(f.calls[0].prompt, /academic/i)
+  assert.match(f.calls[0].prompt, new RegExp(JSON.stringify(text)))
+  const history = await f.handle({ action: 'language_history', id: 'paper-a' })
+  assert.equal(history.items[0].mode, 'polish_translate')
+  assert.equal(history.items[0].polished, polished)
+  assert.equal((await f.handle({ ...request, mode: 'polish_translate', text, page: null, target_language: 'en', polish_direction: 'academic', request_id: 'combined-1' })).replayed, true)
+  assert.equal(f.calls.length, 1)
+})
+
+test('polish translation rejects an incomplete model response without saving a partial result', async () => {
+  const f = fixture()
+  f.answer = JSON.stringify({ result: 'Only the translation was returned.', explanation: '', vocabulary: [] })
+  await assert.rejects(f.handle({ ...request, mode: 'polish_translate', text: '需要先美化的中文原文。', page: null, target_language: 'en', request_id: 'combined-missing' }), error => error.code === 'LANGUAGE_INCOMPLETE')
+  const history = await f.handle({ action: 'language_history', id: 'paper-a' })
+  assert.equal(history.total, 1); assert.equal(history.items[0].status, 'failed')
+  assert.equal(history.items[0].result, undefined); assert.equal(history.items[0].polished, undefined)
+})
+
+test('global polish translation sends no paper and no page while returning both language stages', async () => {
+  const f = fixture(), polished = '该估计仍存在认识上的不确定性。'
+  f.answer = JSON.stringify({ polished, result: 'The estimate still carries epistemic uncertainty.', explanation: '', vocabulary: [] })
+  const input = { action: 'language_generate', scope: 'global', mode: 'polish_translate', text: '该估计仍存在认识不确定性。', target_language: 'en', polish_direction: 'concise', request_id: 'global-combined' }
+  const result = await f.handle(input)
+  assert.equal(result.paper_id, null); assert.equal(result.page, null)
+  assert.equal(result.polished, polished); assert.equal(result.target_language, 'en'); assert.equal(result.polish_direction, 'concise')
+  assert.deepEqual(f.kernelCalls, [])
+  const history = await f.handle({ action: 'language_history', scope: 'global' })
+  assert.equal(history.total, 1); assert.equal(history.items[0].mode, 'polish_translate')
+  assert.equal((await f.handle({ action: 'language_history', id: 'paper-a' })).total, 0)
+})

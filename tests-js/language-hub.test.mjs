@@ -5,19 +5,23 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{JSDOM}=require(process.env.JSDOM_MODULE||'jsdom');
 const sources=await Promise.all(['encyclopedia.js','settings-models.js','language-learning.js'].map(file=>readFile(new URL('../web/'+file,import.meta.url),'utf8')));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-function fixture(t,{words=[],synthesizeSpeech,generatePronunciation,global=false}={}){
+function fixture(t,{words=[],synthesizeSpeech,generatePronunciation,global=false,historyError=null}={}){
  const dom=new JSDOM('',{url:'https://synthetic.invalid',runScripts:'outside-only'}),w=dom.window,doc=w.document,calls=[],writes=[],messages=[];
  let paper=global?null:{id:'paper-a',title:'Synthetic paper'},selection=global?null:{id:'paper-a',page:3,text:'A synthetic sentence.'};
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;this.dataset.testModal='true';};w.HTMLDialogElement.prototype.show=function(){this.open=true;this.dataset.testModal='false';};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};w.confirm=()=>true;
  w.PaperFloatingWindows={attach(element){assert.equal(element.tagName,'DIALOG','Embedded language tools must not create another floating window');return {refresh(){}};}};
  for(const source of sources)w.eval(source);
+ let builtEntry=null;
  const api=async(action,args={})=>{calls.push({action,...args});
+  if(action==='language_history'&&historyError)throw Error(historyError);
   if(action==='language_settings_get')return {revision:'settings-1',value:{target_language:'zh-CN'},models:[]};
   if(action==='language_settings_update')return {revision:'settings-2',value:args.value};
-  if(action==='language_generate')return {id:'result-a',paper_id:args.scope==='global'?null:args.id,page:args.page??null,mode:args.mode,source_text:args.text,result:'合成的译文。',status:'complete',vocabulary:[]};
+  if(action==='language_generate')return {id:'result-a',paper_id:args.scope==='global'?null:args.id,page:args.page??null,mode:args.mode,source_text:args.text,result:'合成的译文。',...(args.mode==='polish_translate'?{polished:'美化后的合成原文。'}:{}),status:'complete',vocabulary:[]};
   if(action==='vocabulary_create')return args.mode==='manual'?{id:'word-a',revision:'w1',term:args.term,meaning:args.meaning||'',status:'learning',encounters:[]}:{id:'word-a',revision:'w1',term:args.term,meaning:'合成的',status:'learning',encounters:[{paper_id:args.id,page:args.page,source_sentence:args.source_sentence,sentence_translation:'一个合成句子。'}]};
   if(action==='vocabulary_list')return {items:words,total:words.length};
   if(action==='vocabulary_pronunciation')return generatePronunciation(args);
+  if(action==='encyclopedia_generate'){builtEntry={id:'entry-ai',revision:'e1',term:args.term,kind:'concept',aliases:['RL'],definition:'AI 合成的百科定义。[1]',sources:[],references:[{id:1,title:'Synthetic web source',url:'https://example.org/source',provider:'dsh-web',excerpt:'Synthetic excerpt',evidence:'snippet'}],author:'ai',generation:{mode:args.mode,engine:args.mode==='web'?'public-web':'model',generated_at:'2026-12-29T00:00:00.000Z',model:{provider:'synthetic',model:'host'}}};return builtEntry;}
+  if(action==='encyclopedia_list')return builtEntry?{items:[builtEntry],total:1}:{items:[],total:0};
   return {items:[],total:0};
  };
  const wiki=w.PaperEncyclopedia.create({api,toast:()=>{},openReference:()=>{},synthesizeSpeech,standalone:global,getSource:()=>global?null:{paper_id:paper.id,title:paper.title,page:selection.page,quote:selection.text}});
@@ -91,7 +95,7 @@ test('selection translation uses unified dialog, original paper and page then op
  assert.equal(f.doc.querySelector('.wiki-dialog').open,true);assert.equal(f.doc.querySelectorAll('#language-panel').length,1);assert.equal(f.language.element.parentElement,f.doc.querySelector('.wiki-dialog'));
  const work=f.doc.getElementById('language-work'), draft=work.querySelector(':scope > .language-draft'), result=f.doc.getElementById('language-result');
  assert.equal(result.parentElement,work);
- for(const id of ['language-source','language-target','language-translate','language-polish','language-polish-directions'])assert.ok(draft.querySelector(`#${id}`));
+ for(const id of ['language-source','language-target','language-translate','language-polish','language-polish-translate','language-polish-directions'])assert.ok(draft.querySelector(`#${id}`));
  assert.equal(draft.querySelector('#language-direction-general').getAttribute('aria-pressed'),'true');
  const call=f.calls.find(call=>call.action==='language_generate');assert.equal(call.id,'paper-a');assert.equal(call.page,3);assert.equal(call.text,'A synthetic sentence.');assert.match(f.doc.getElementById('language-result').textContent,/合成的译文/);
  f.doc.getElementById('language-result-words').click();await tick();assert.equal(f.language.element.hidden,true);assert.equal(f.doc.querySelector('.wiki-layout').hidden,false);assert.ok(f.calls.some(call=>call.action==='vocabulary_list'));
@@ -184,4 +188,40 @@ test('global dictionary can add a missing word or phrase and open AI lookup with
   assert.deepEqual({mode:call.mode,term:call.term,hasPaper:Object.hasOwn(call,'id')},{mode:'manual',term:'synthetic phrase',hasPaper:false});
   assert.match(f.doc.querySelector('.wiki-article h2').textContent,/synthetic phrase/);
   assert.match(f.doc.querySelector('.wiki-article').textContent,/AI 检索与解释/);
+});
+
+test('global polish+translate keeps the global scope and displays both the polished source and translation',async t=>{
+  const f=fixture(t,{global:true});await f.open();f.wiki.openWorkspace('work');await tick();
+  const input=f.doc.getElementById('language-source');input.value='A global synthetic expression.';input.dispatchEvent(new f.w.Event('input'));
+  f.doc.getElementById('language-direction-academic').click();f.doc.getElementById('language-polish-translate').click();await tick();await tick();
+  const call=f.calls.find(entry=>entry.action==='language_generate'&&entry.mode==='polish_translate');
+  assert.equal(call.scope,'global');assert.equal(call.polish_direction,'academic');
+  assert.equal(Object.hasOwn(call,'id'),false);assert.equal(Object.hasOwn(call,'page'),false);
+  assert.match(f.doc.getElementById('language-result').textContent,/美化后的原文/);
+  assert.match(f.doc.getElementById('language-result').textContent,/美化后的合成原文/);
+  assert.match(f.doc.getElementById('language-result').textContent,/合成的译文/);
+});
+
+test('encyclopedia offers AI construction with web-search references and marks the result for review',async t=>{
+  const f=fixture(t);await f.wiki.show('encyclopedia');await tick();
+  f.click('AI 自动构建');
+  const form=f.doc.querySelector('.wiki-build-form');
+  assert.ok(form);assert.equal(form.querySelector('input[name="encyclopedia_build_mode"]:checked').value,'web');
+  form.querySelector('input[maxlength="200"]').value='强化学习';
+  form.dispatchEvent(new f.w.Event('submit',{cancelable:true}));await tick();await tick();
+  const call=f.calls.find(entry=>entry.action==='encyclopedia_generate');
+  assert.equal(call.term,'强化学习');assert.equal(call.mode,'web');
+  const article=f.doc.querySelector('.wiki-article');
+  assert.match(article.textContent,/AI 整理 · 待核对/);assert.match(article.textContent,/联网检索/);
+  assert.match(article.textContent,/参考来源/);assert.match(article.textContent,/Synthetic web source/);
+  assert.equal(article.querySelector('.wiki-term-citations a').href,'https://example.org/source');
+});
+
+test('global history explains a legacy host identifier error instead of showing the raw paper-id failure',async t=>{
+  const f=fixture(t,{global:true,historyError:'文献标识为空或超过 160 字符。'});await f.open();f.wiki.openWorkspace('work');await tick();
+  f.click('记录');await tick();
+  const call=f.calls.find(entry=>entry.action==='language_history');
+  assert.equal(call.scope,'global');assert.equal(Object.hasOwn(call,'id'),false);
+  assert.match(f.doc.getElementById('language-status').textContent,/主机尚未更新/);
+  assert.doesNotMatch(f.doc.getElementById('language-status').textContent,/文献标识为空/);
 });

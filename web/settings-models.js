@@ -25,7 +25,7 @@ window.PaperSettingsModels = (() => {
 
   function createNetwork({api,container}) {
     const root=make('section');root.className='settings-network';root.setAttribute('aria-label','模型网络');
-    const heading=make('h3','模型网络'),hint=make('p','翻译、润色等资料库辅助 AI 请求分别选路。直连绕过应用代理；VPN 全局隧道仍由 VPN 规则控制。');hint.className='small';
+    const heading=make('h3','模型网络'),hint=make('p','翻译、美化等资料库辅助 AI 请求分别选路。直连绕过应用代理；VPN 全局隧道仍由 VPN 规则控制。');hint.className='small';
     const grid=make('div'),status=make('p'),detected=make('p');grid.className='settings-network-grid';status.setAttribute('role','status');detected.className='small';
     const address=make('input');address.type='url';address.placeholder='自动检测，或填写 http://127.0.0.1:7890';address.autocomplete='off';address.spellcheck=false;address.setAttribute('aria-label','HTTP／HTTPS 代理地址');
     const addressRow=make('label');addressRow.append(make('strong','HTTP／HTTPS 代理地址'),address);
@@ -83,7 +83,7 @@ window.PaperSettingsModels = (() => {
     for(const button of [paperSave,languageSave,reload]){button.type='button';button.className='button subtle';}
     const field=(label,select)=>{const row=make('label');select.setAttribute('aria-label',label);row.append(make('strong',label),select);return row;};
     root.append(field('全局对话、伴学与后台整理模型',paperSelect),field('推理强度',effort),effortStatus,paperInfo,paperSave,
-      field('翻译与润色模型',languageSelect),languageInfo,languageSave,reload,status);
+      field('翻译与美化模型',languageSelect),languageInfo,languageSave,reload,status);
     container.append(root);
     const network=createNetwork({api,container:root});
     let paper=null,language=null,busy=false,effortTicket=0,effortBusy=false,effortUnavailable=false;
@@ -102,7 +102,7 @@ window.PaperSettingsModels = (() => {
     }
     function describeLanguage(){
       const override=language?.value?.model;
-      languageInfo.replaceChildren(make('span',`翻译：${name(override||language?.translation_default_model)}`),make('span',`润色：${name(override||language?.default_model)}`));
+      languageInfo.replaceChildren(make('span',`翻译：${name(override||language?.translation_default_model)}`),make('span',`美化：${name(override||language?.default_model)}`));
     }
     async function loadEfforts(saved=''){
       const token=++effortTicket, route=chosen(paperSelect);

@@ -48,7 +48,7 @@ test('model settings show effective defaults and save explicit choices with revi
   const ui=window.PaperSettingsModels.create({api,container});await ui.refresh();
   const nodes=container.children[0].children;
   assert.match(nodes[3].textContent,/general · host/);
-  assert.deepEqual(nodes[6].children.map(n=>n.textContent),['翻译：fast · host','润色：general · host']);
+  assert.deepEqual(nodes[6].children.map(n=>n.textContent),['翻译：fast · host','美化：general · host']);
   const picker=nodes[0].children[1];
   assert.equal(picker.children[1].label,'Test Host');
   assert.equal(picker.children[1].children[1].textContent,'fast');
@@ -59,7 +59,7 @@ test('model settings show effective defaults and save explicit choices with revi
   assert.deepEqual(json(calls.at(-1).args),{expected_revision:0,model:{provider:'host',model:'fast',reasoningEffort:'high'}});
   nodes[5].children[1].value=JSON.stringify({provider:'host',model:'general'});await nodes[7].click();
   assert.deepEqual(json(calls.at(-1).args),{expected_revision:1,value:{...record.value,model:{provider:'host',model:'general'}}});
-  assert.deepEqual(nodes[6].children.map(n=>n.textContent),['翻译：general · host','润色：general · host']);
+  assert.deepEqual(nodes[6].children.map(n=>n.textContent),['翻译：general · host','美化：general · host']);
   assert.ok(calls.every(call=>!call.action.startsWith('chat_')));
 });
 

@@ -34,13 +34,19 @@ window.PaperLanguageLearning = {
       <div id="language-work">
         <div class="language-draft">
           <label class="field">原文或草稿<textarea id="language-source" rows="4" maxlength="8000" placeholder="拖选论文中的文字，或在这里输入要翻译、优化的表达。"></textarea></label>
-          <div class="language-actions"><label>译成 <select id="language-target"><option value="">跟随语言设置</option><option value="auto">自动识别 · 中英互译</option><option value="zh-CN">中文</option><option value="en">英文</option></select><span id="language-target-current" class="small" role="status"></span></label><button id="language-translate" class="button primary" type="button">直接翻译</button><button id="language-polish" class="button" type="button">优化表述</button></div>
-          <div id="language-polish-directions" class="language-polish-directions" role="group" aria-label="优化方向"></div>
+          <div class="language-actions language-target-row"><label>译成 <select id="language-target"><option value="">跟随语言设置</option><option value="auto">自动识别 · 中英互译</option><option value="zh-CN">中文</option><option value="en">英文</option></select></label><span id="language-target-current" class="small" role="status"></span></div>
+          <div class="language-action-grid" role="group" aria-label="处理方式">
+            <button id="language-translate" class="button primary language-action" type="button"><strong>翻译</strong><span>直接译为目标语言</span></button>
+            <button id="language-polish" class="button language-action" type="button"><strong>美化</strong><span>优化表述，保持原文语言</span></button>
+            <button id="language-polish-translate" class="button language-action language-action-combined" type="button"><strong>美化 + 翻译</strong><span>先美化，再译为目标语言</span></button>
+          </div>
+          <div class="language-direction-heading"><strong>美化方向</strong><span>用于「美化」和「美化 + 翻译」</span></div>
+          <div id="language-polish-directions" class="language-polish-directions" role="group" aria-label="美化方向"></div>
           <p class="small muted">译文与词条保存在本机；模型可在右上角设置，生成会使用模型额度。</p>
         </div>
         <div id="language-result"></div>
       </div>
-      <div id="language-settings" hidden><p class="small muted">语言工具使用独立设置；不会改变宿主或论文对话的模型。</p><label class="field">模型<select id="language-settings-model"></select></label><p id="language-effective-models" class="settings-model-effective"></p><label class="field">默认翻译方向<select id="language-settings-target"><option value="auto">自动识别 · 中文译英文，其他译中文</option><option value="zh-CN">始终译为中文</option><option value="en">始终译为英文</option></select></label><label class="field">朗读音色<select id="language-settings-speech-voice"><option value="stella">Stella · 女声（默认）</option><option value="tide">Tide · 男声</option></select></label><label class="field">翻译补充提示词<textarea id="language-settings-translate" maxlength="2000" rows="3" placeholder="例如：保留常见缩写"></textarea></label><label class="field">润色补充提示词<textarea id="language-settings-polish" maxlength="2000" rows="3" placeholder="例如：优先使用简洁句子"></textarea></label><details id="language-prompt-preview"><summary>查看当前提示词</summary><label class="field">预览润色方式<select id="language-preview-polish"></select></label><div id="language-prompt-output"></div></details><p class="small muted">补充要求不能覆盖忠于原文和结果结构的基本规则。</p><div class="language-actions"><button id="language-settings-save" class="button primary" type="button">保存设置</button><button id="language-settings-reload" class="button subtle" type="button">重新读取</button></div></div>
+      <div id="language-settings" hidden><p class="small muted">语言工具使用独立设置；不会改变宿主或论文对话的模型。</p><label class="field">模型<select id="language-settings-model"></select></label><p id="language-effective-models" class="settings-model-effective"></p><label class="field">默认翻译方向<select id="language-settings-target"><option value="auto">自动识别 · 中文译英文，其他译中文</option><option value="zh-CN">始终译为中文</option><option value="en">始终译为英文</option></select></label><label class="field">朗读音色<select id="language-settings-speech-voice"><option value="stella">Stella · 女声（默认）</option><option value="tide">Tide · 男声</option></select></label><label class="field">翻译补充提示词<textarea id="language-settings-translate" maxlength="2000" rows="3" placeholder="例如：保留常见缩写"></textarea></label><label class="field">美化补充提示词<textarea id="language-settings-polish" maxlength="2000" rows="3" placeholder="例如：优先使用简洁句子"></textarea></label><details id="language-prompt-preview"><summary>查看当前提示词</summary><label class="field">预览美化方式<select id="language-preview-polish"></select></label><div id="language-prompt-output"></div></details><p class="small muted">补充要求不能覆盖忠于原文和结果结构的基本规则。</p><div class="language-actions"><button id="language-settings-save" class="button primary" type="button">保存设置</button><button id="language-settings-reload" class="button subtle" type="button">重新读取</button></div></div>
       <div id="language-history" hidden><div id="language-history-list"></div><div class="language-pagination"><button id="language-history-prev" class="button subtle" type="button">上一页</button><span id="language-history-range"></span><button id="language-history-next" class="button subtle" type="button">下一页</button></div></div>
       <div id="language-words" hidden><div class="language-word-filters"><input id="vocabulary-query" type="search" placeholder="检索单词、词组、释义" aria-label="检索词典与词组"><select id="vocabulary-status" aria-label="学习状态"><option value="">全部</option><option value="learning">待学习</option><option value="mastered">已掌握</option></select><button id="vocabulary-refresh" class="button subtle" type="button">刷新</button></div><p class="small muted">从翻译与优化中自动积累单词与词组。AI 释义待核对；掌握程度由你标记。</p><div id="vocabulary-list"></div><div class="language-pagination"><button id="vocabulary-prev" class="button subtle" type="button">上一页</button><span id="vocabulary-range"></span><button id="vocabulary-next" class="button subtle" type="button">下一页</button></div><div class="language-actions"><button id="vocabulary-export-json" class="button subtle" type="button">导出 JSON</button><button id="vocabulary-export-csv" class="button subtle" type="button">导出 CSV</button></div></div>`;
     document.body.append(panel);
@@ -72,7 +78,8 @@ window.PaperLanguageLearning = {
           if(ticket!==previewTicket||owner!==viewTicket||panel.hidden)return;
           output.replaceChildren();
           for(const value of result.translation)output.append(make('strong',value.target_language==='en'?'翻译为英文':'翻译为简体中文'),make('pre',value.prompt));
-          output.append(make('strong','润色'),make('pre',result.polish));
+          output.append(make('strong','美化（不翻译）'),make('pre',result.polish));
+          for(const value of result.polish_translate||[])output.append(make('strong',`美化 + 翻译（译为${value.target_language==='en'?'英文':'简体中文'}）`),make('pre',value.prompt));
         }catch(error){if(ticket===previewTicket&&owner===viewTicket&&!panel.hidden)output.textContent=error.message;}
       },180);
     }
@@ -89,7 +96,7 @@ window.PaperLanguageLearning = {
     const selected = ()=>{if(globalMode)return null;const s=getSelection();return s?.id===getPaper()?.id&&s.text ? s : null;};
     const draftValue=()=>({text:$('language-source').value,target_language:$('language-target').value,page:sourcePage,polish_direction:polishDirection,failed_request:failedRequest});
     function remember(){if(persistence&&scopeId()&&draftReady)return persistence.put(`language-draft:${scopeId()}`,draftValue()).catch(()=>{});return Promise.resolve();}
-    function controls(){const bound=globalMode||(Boolean(paperId)&&paperId===getPaper()?.id);updateTarget();for(const [key,b]of directionButtons){b.disabled=busy||!draftReady;b.setAttribute('aria-pressed',String(key===polishDirection));}for(const id of ['language-translate','language-polish'])$(id).disabled=busy||!available||!draftReady||!bound;$('language-target').disabled=busy||!draftReady;$('language-source').disabled=!draftReady||!bound;}
+    function controls(){const bound=globalMode||(Boolean(paperId)&&paperId===getPaper()?.id);updateTarget();for(const [key,b]of directionButtons){b.disabled=busy||!draftReady;b.setAttribute('aria-pressed',String(key===polishDirection));}for(const id of ['language-translate','language-polish','language-polish-translate'])$(id).disabled=busy||!available||!draftReady||!bound;$('language-target').disabled=busy||!draftReady;$('language-source').disabled=!draftReady||!bound;}
     function show(next='work'){if(next==='words'&&openVocabulary){openVocabulary();return;}if(onOpen?.(next)===false)return false;beforeOpen?.();++viewTicket;panel.hidden=false;void restoreGeometry();view=next;for(const name of ['work','history','words','settings']){$(`language-${name}`).hidden=name!==next;if(name!=='settings')$(`language-tab-${name}`).setAttribute('aria-pressed',String(name===next));}if(next==='work')void refreshTarget();if(next==='history')void history();if(next==='words')void words();if(next==='settings')void loadSettings();controls();}
     function paperChanged(item){
       const next=globalMode?'global':item?.id||null,label=globalMode?'全局模式 · 无需打开论文':item?.title||'先打开一篇论文';
@@ -115,31 +122,35 @@ window.PaperLanguageLearning = {
       if(!available){status(globalMode?'请从 DSH 连接宿主模型。':'请从 DSH 文献库面板打开并连接宿主模型。',true);return;}
       if(!draftReady){status('草稿尚未读取完成，请稍后重试。',true);return;}
       const id=paperId,target=$('language-target').value,direction=polishDirection,ticket=loadTicket,revision=draftRevision;
-      busy=true;controls();status(mode==='translate'?'正在翻译并整理词条…':'正在优化表述并整理词条…');
+      const needsTarget=mode==='translate'||mode==='polish_translate';
+      busy=true;controls();status(mode==='translate'?'正在翻译并整理词条…':mode==='polish'?'正在美化并整理词条…':'正在美化并翻译并整理词条…');
       try{
-        const preferences=mode==='translate'&&!target?await api('language_settings_get',{}):null;
+        const preferences=needsTarget&&!target?await api('language_settings_get',{}):null;
         if(disposed||id!==paperId||ticket!==loadTicket||revision!==draftRevision)return;
         if(preferences){++targetTicket;knownTarget=['auto','zh-CN','en'].includes(preferences.value?.target_language)?preferences.value.target_language:'auto';updateTarget();}
         const target_language=target||(['auto','zh-CN','en'].includes(preferences?.value?.target_language)?preferences.value.target_language:'auto');
-        const payload=globalMode?{scope:'global',mode,text,target_language,...(mode==='polish'&&direction!=='general'?{polish_direction:direction}:{})}:{id,mode,text,target_language,...(mode==='polish'&&direction!=='general'?{polish_direction:direction}:{}),...(sourcePage?{page:sourcePage}:{})};
+        const payload=globalMode?{scope:'global',mode,text,target_language,...(['polish','polish_translate'].includes(mode)&&direction!=='general'?{polish_direction:direction}:{})}:{id,mode,text,target_language,...(['polish','polish_translate'].includes(mode)&&direction!=='general'?{polish_direction:direction}:{}),...(sourcePage?{page:sourcePage}:{})};
         const fingerprint=JSON.stringify(payload);const request_id=failedRequest?.fingerprint===fingerprint?failedRequest.request_id:window.crypto.randomUUID();
         failedRequest={fingerprint,request_id};await remember();await persistence?.flush();
         const result=await api('language_generate',{...payload,request_id});
         if(disposed||id!==paperId||ticket!==loadTicket||revision!==draftRevision){toast(globalMode?'语言处理已完成，结果已保存在使用记录中。':'语言处理已完成，结果已保存在原论文的记录中。');return;}
         failedRequest=null;remember();renderResult(result);status('结果与词条已保存在本机。');
-      }catch(error){if(!disposed&&id===paperId&&ticket===loadTicket&&revision===draftRevision){if(error.code==='LANGUAGE_FAILED'||error.retry_with_new_request===true){failedRequest=null;remember();}status(`${error.message} 可点击同一操作重试。`,true);if(error.code==='LANGUAGE_PENDING'){$('language-status').append(button('language-new-attempt','重新发起（将再次调用模型）',()=>{failedRequest=null;remember();status('已准备新请求，点击翻译或优化表述后再次调用模型。');}));}}}
+      }catch(error){if(!disposed&&id===paperId&&ticket===loadTicket&&revision===draftRevision){if(error.code==='LANGUAGE_FAILED'||error.retry_with_new_request===true){failedRequest=null;remember();}status(`${error.message} 可点击对应操作重试。`,true);if(error.code==='LANGUAGE_PENDING'){$('language-status').append(button('language-new-attempt','重新发起（将再次调用模型）',()=>{failedRequest=null;remember();status('已准备新请求，选择翻译、美化或美化+翻译后再次调用模型。');}));}}}
       finally{busy=false;controls();}
     }
     function renderResult(record){
       if(record.status!=='complete'){status('该记录尚未完整保存，请从本篇记录恢复。',true);return;}lastResult=record;const root=$('language-result');root.replaceChildren();
-      const head=make('header',undefined,'language-result-heading');head.append(make('strong',record.mode==='polish'?'优化后的表述 · '+(directions[record.polish_direction]||'通用'):'译文'),make('span','AI 生成 · 已保存','small muted'));root.append(head,make('p',record.result||'','language-answer'));
+      const direction=directions[record.polish_direction]||'通用',combined=record.mode==='polish_translate';
+      const head=make('header',undefined,'language-result-heading');head.append(make('strong',combined?`美化 + 翻译 · ${direction}`:record.mode==='polish'?`美化后的表述 · ${direction}`:'译文'),make('span','AI 生成 · 已保存','small muted'));root.append(head);
+      if(combined){root.append(make('h3','美化后的原文','language-result-part'),make('p',record.polished||'','language-answer language-answer-polished'),make('h3','美化后的译文','language-result-part'),make('p',record.result||'','language-answer'));}
+      else root.append(make('p',record.result||'','language-answer'));
       if(record.explanation){const notes=make('details');notes.append(make('summary','表达说明'),make('p',record.explanation,'language-answer'));root.append(notes);}
       const source=make('details');source.append(make('summary','对应原文'),make('p',record.source_text||'','language-answer'));root.append(source);
       const model=record.model;
       const fallback=record.fallback_from;
       root.append(make('p',`${record.page?`第 ${record.page} 页 · `:''}${model?`${model.provider} / ${model.model||model.id}`:''}${fallback?` · 已从 ${fallback.provider} / ${fallback.model} 切换`:''}${record.prompt_version?` · ${record.prompt_version}`:''}`,'small muted'));
       if(record.vocabulary?.length){const vocab=make('div',undefined,'language-found-words');for(const word of record.vocabulary)vocab.append(make('span',typeof word==='string'?word:word.term,'chip'));root.append(vocab);}
-      const actions=make('div',undefined,'language-actions');actions.append(button('language-copy','复制结果',()=>void copy(record.result||'')));if(!globalMode)actions.append(button('language-discuss','带入论文对话',()=>{if(record.paper_id!==getPaper()?.id||record.paper_id!==paperId){status('请先回到这条结果对应的论文。',true);return;}const text=[record.mode==='polish'?'请根据下面的表述优化结果继续讨论。':'请根据下面的翻译结果继续讨论。',`原文：${record.source_text}`,`AI 结果：${record.result}`].join('\n\n');if(text.length>4000){status('内容超过对话草稿长度，请复制所需片段后放入论文对话。',true);return;}void Promise.resolve(prepareChat?.(text,{paperId:record.paper_id,page:record.page})).catch(error=>status(error.message,true));}));actions.append(button('language-result-words','查看词典与词组',()=>show('words')));root.append(actions);
+      const actions=make('div',undefined,'language-actions');actions.append(button('language-copy','复制结果',()=>void copy(record.result||'')));if(combined&&record.polished)actions.append(button('language-copy-polished','复制美化后的原文',()=>void copy(record.polished)));if(!globalMode)actions.append(button('language-discuss','带入论文对话',()=>{if(record.paper_id!==getPaper()?.id||record.paper_id!==paperId){status('请先回到这条结果对应的论文。',true);return;}const text=[record.mode==='polish'?'请根据下面的表述优化结果继续讨论。':record.mode==='polish_translate'?'请根据下面的美化与翻译结果继续讨论。':'请根据下面的翻译结果继续讨论。',`原文：${record.source_text}`,...(record.polished?[`美化后的原文：${record.polished}`]:[]),`AI 结果：${record.result}`].join('\n\n');if(text.length>4000){status('内容超过对话草稿长度，请复制所需片段后放入论文对话。',true);return;}void Promise.resolve(prepareChat?.(text,{paperId:record.paper_id,page:record.page})).catch(error=>status(error.message,true));}));actions.append(button('language-result-words','查看词典与词组',()=>show('words')));root.append(actions);
     }
     async function copy(value){try{await navigator.clipboard.writeText(value);toast('已复制');}catch{status('复制不可用，请直接选择结果文字复制。',true);}}
     async function loadSettings(){
@@ -151,7 +162,7 @@ window.PaperLanguageLearning = {
         picker.fillModels(select,result.models||[],value.model,'自动选择');
         $('language-effective-models').replaceChildren(
           make('span',`翻译：${picker.name(value.model||result.translation_default_model)}`),
-          make('span',`润色：${picker.name(value.model||result.default_model)}`));
+          make('span',`美化：${picker.name(value.model||result.default_model)}`));
         $('language-settings-target').value=['auto','zh-CN','en'].includes(value.target_language)?value.target_language:'auto';++targetTicket;knownTarget=$('language-settings-target').value;updateTarget();
         $('language-settings-speech-voice').value=value.speech_voice==='tide'?'tide':'stella';
         $('language-settings-translate').value=value.translate_prompt||'';$('language-settings-polish').value=value.polish_prompt||'';
@@ -174,22 +185,22 @@ window.PaperLanguageLearning = {
       try{
         const result=await api('language_history',globalMode?{scope:'global',offset:historyOffset,limit:20}:{id,offset:historyOffset,limit:20});if(ticket!==viewTicket||id!==scopeId()||view!=='history'||panel.hidden)return;
         const rows=pagination('language-history',result,historyOffset),root=$('language-history-list');root.replaceChildren();
-        if(!rows.length)root.append(make('p',globalMode?'还没有全局翻译或优化记录。输入一段文字开始。':'还没有语言处理记录。选择一段文字开始。','language-empty'));
+        if(!rows.length)root.append(make('p',globalMode?'还没有全局翻译或美化记录。输入一段文字开始。':'还没有语言处理记录。选择一段文字开始。','language-empty'));
         for(const row of rows){
           const value=row.value||row,complete=value.status==='complete';
-          const b=button('',`${value.mode==='polish'?'表述优化':'翻译'} · ${complete?'已完成':value.status==='committing'?'待完成保存':value.status==='failed'?'生成未完成':'生成状态待确认'} · ${value.page?`第 ${value.page} 页 · `:''}${new Date(value.created_at).toLocaleDateString('zh-CN')}`,()=>{
+          const b=button('',`${value.mode==='polish'?'美化':value.mode==='polish_translate'?'美化 + 翻译':'翻译'} · ${complete?'已完成':value.status==='committing'?'待完成保存':value.status==='failed'?'生成未完成':'生成状态待确认'} · ${value.page?`第 ${value.page} 页 · `:''}${new Date(value.created_at).toLocaleDateString('zh-CN')}`,()=>{
             if(show('work')===false)return;
             if(complete){renderResult(value);return;}
             if($('language-source').value.trim()&&$('language-source').value.trim()!==value.source_text){status('当前仍有其他文字草稿，请先完成或清空后再恢复这条记录。',true);return;}
             $('language-source').value=value.source_text;sourcePage=value.page||null;++draftRevision;$('language-target').value=value.requested_target_language==='auto'?'auto':value.target_language==='en'?'en':'zh-CN';
             polishDirection=Object.hasOwn(directions,value.polish_direction)?value.polish_direction:'general';controls();
-            const payload=globalMode?{scope:'global',mode:value.mode,text:value.source_text,target_language:$('language-target').value,...(value.mode==='polish'&&polishDirection!=='general'?{polish_direction:polishDirection}:{})}:{id:paperId,mode:value.mode,text:value.source_text,target_language:$('language-target').value,...(value.mode==='polish'&&polishDirection!=='general'?{polish_direction:polishDirection}:{}),...(sourcePage?{page:sourcePage}:{})};
+            const payload=globalMode?{scope:'global',mode:value.mode,text:value.source_text,target_language:$('language-target').value,...(['polish','polish_translate'].includes(value.mode)&&polishDirection!=='general'?{polish_direction:polishDirection}:{})}:{id:paperId,mode:value.mode,text:value.source_text,target_language:$('language-target').value,...(['polish','polish_translate'].includes(value.mode)&&polishDirection!=='general'?{polish_direction:polishDirection}:{}),...(sourcePage?{page:sourcePage}:{})};
             failedRequest=value.status!=='failed'&&value.request_id?{request_id:value.request_id,fingerprint:JSON.stringify(payload)}:null;remember();
             $('language-result').replaceChildren();status(value.status==='committing'?'点击同一操作继续保存，复用已有模型结果。':'原文已恢复。再次点击操作会核对请求状态或发起新请求。');
           });b.className='language-history-row';b.append(make('span',(value.source_text||'').slice(0,170)),make('p',(complete?value.result:value.error||'点击恢复原文与处理状态').slice(0,190)));root.append(b);
         }
         status(result.truncated?'记录达到本次读取上限。':globalMode?'全局记录保存在运行 DSH 的本机。':'记录保存在运行 DSH 的本机。');
-      }catch(error){if(ticket===viewTicket)status(error.message,true);}
+      }catch(error){if(ticket===viewTicket)status(globalMode&&/文献标识为空|超过 160/.test(error.message)?'当前运行中的 Paper Library 主机尚未更新，无法读取全局记录。请重载插件或重启 DSH 后重试。':error.message,true);}
     }
     const filter=()=>({query:$('vocabulary-query').value.trim(),...($('vocabulary-status').value?{status:$('vocabulary-status').value}:{})});
     async function words(){if(panel.hidden||view!=='words')return;const ticket=++viewTicket;try{const result=await api('vocabulary_list',{...filter(),offset:wordOffset,limit:20});if(ticket!==viewTicket)return;const rows=pagination('vocabulary',result,wordOffset);const root=$('vocabulary-list');root.replaceChildren();if(!rows.length)root.append(make('p','这里会积累翻译与优化中遇到的单词和词组。处理一段文字后再来查看。','language-empty'));for(const raw of rows){const word=raw.value?{...raw.value,revision:raw.revision}:raw;root.append(wordCard(word));}status(result.truncated?'词条记录达到本次读取上限，请缩小检索范围。':'');}catch(error){if(ticket===viewTicket)status(error.message,true);}}
@@ -213,7 +224,7 @@ window.PaperLanguageLearning = {
     for(const id of ['language-settings-translate','language-settings-polish'])$(id).addEventListener('input',schedulePreview);
     for(const id of ['language-settings-target','language-preview-polish'])$(id).addEventListener('change',schedulePreview);
     for(const next of ['work','history','words'])$(`language-tab-${next}`).addEventListener('click',()=>show(next));
-    $('language-translate').addEventListener('click',()=>void generate('translate'));$('language-polish').addEventListener('click',()=>void generate('polish'));
+    $('language-translate').addEventListener('click',()=>void generate('translate'));$('language-polish').addEventListener('click',()=>void generate('polish'));$('language-polish-translate').addEventListener('click',()=>void generate('polish_translate'));
     $('language-source').addEventListener('input',()=>{sourcePage=null;failedRequest=null;++draftRevision;updateTarget();remember();});$('language-target').addEventListener('change',()=>{failedRequest=null;++draftRevision;updateTarget();if(!$('language-target').value)void refreshTarget();remember();});
     for(const [kind,load]of [['language-history',history],['vocabulary',words]])for(const [direction,delta]of [['prev',-20],['next',20]])$(`${kind}-${direction}`).addEventListener('click',()=>{if(kind==='language-history')historyOffset=Math.max(0,historyOffset+delta);else wordOffset=Math.max(0,wordOffset+delta);void load();});
     let searchTimer;$('vocabulary-query').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{wordOffset=0;void words();},250);});$('vocabulary-status').addEventListener('change',()=>{wordOffset=0;void words();});$('vocabulary-refresh').addEventListener('click',()=>void words());for(const format of ['json','csv'])$(`vocabulary-export-${format}`).addEventListener('click',()=>void exportWords(format));
