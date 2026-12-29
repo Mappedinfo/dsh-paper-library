@@ -1,6 +1,6 @@
 # Paper Library 当前交接
 
-更新时间：2026-12-28（Asia/Shanghai）。本文件是唯一当前状态入口，不是逐轮聊天记录。
+更新时间：2026-12-29（Asia/Shanghai）。本文件是唯一当前状态入口，不是逐轮聊天记录。
 
 ## 1. 接续时先做什么
 
@@ -13,6 +13,8 @@
 历史已移至 [HANDOFF.history.md](HANDOFF.history.md)。该文件约 298 KB，**不应默认读取**；需要旧任务证据时先 `rg -n '关键词' HANDOFF.history.md`，再读取命中附近的小段。npm 安装包未包含历史档案时，请在源码仓库查看。
 
 ## 2. 当前任务与实际状态
+
+2026-12-29。新增「百科/词典」全局工作区并优化翻译、词典与词组：DSH 右侧栏注册 `@mappedinfo/dsh-paper-library/language`（`paper-library-language`，guide order 19），打开 `?view=language` 独立全页，默认进入「词典」，顶部四页签为「词典／翻译／百科／记录」。全局页面不加载文献目录；`language_generate` 和 `language_history` 新增显式 `scope:'global'`，禁止同时携带论文 `id`／`page`，使用独立历史前缀，`paper_id`／`page` 为 `null`，自动词条保留原句与译文但不伪造论文来源。全局草稿保存在 `language-draft:global`；全局结果不显示「带入论文对话」。词典现在支持无论文新建词组、搜索无结果时一键加入词典并打开 AI 检索表单、词组标记；全局词条隐藏依赖已打开论文的「从当前论文添加」「补充原句与译文」「全库搜索用例」。原有论文内语言窗口保留论文来源、本篇记录、带入论文对话与关联操作；语言与百科标签改名为「翻译与词典」「词典与词组」「翻译与优化」等更直接的表述。验证：125 项定向 Node 测试通过（语言后端、语言/百科 UI、DSH 客户端注册、专用入口和流程生命周期）；真实 Chromium 新脚本 `scripts/language-workspace-browser-fixture.mjs` 9 项通过（空合成库、1 次本地模型调用、零浏览器存储写入、零外部请求，宽窄布局无横向溢出）；`npm run build`、`npm run build:docs`（58 篇文档）与 `npm run verify:docs-site` 全部通过；更广的 `node --test tests-js/*.test.mjs` 共 2145 项，1977 项通过，余下可见本机既有的环境/测试夹具问题（如缺 Python `filelock`、Windows 不允许测试自身建符号链接、旧 DOM 夹具未提供百科对象等），与本次功能相关的测试全部通过。版本保持 `0.7.1`，未发布 npm；改动随本轮提交并推送至 `origin/main`。**注意**：旧 `scripts/language-browser-fixture.mjs` 在当前基线已跟不上现有交互（自动着色会清空选区，点击词条进入百科词条页而非旧脚本等待的 `.vocabulary-card`）；本次未顺带修复旧脚本，新功能证据使用独立的新脚本与回执 `docs/validation/language-workspace-browser.json`。
 
 2026-12-28。修复 Issue #7（Windows 无符号链接权限时外部同步 PDF 不可用；仅处理经 GitHub 资料核验为 Shiqi Wang 的 `wsqstar`/仓库 MEMBER 创建的 Issue）。`external_scan` 仍优先创建原生符号链接；当建链因权限/能力不足失败时，改用 `.stage-*` 临时文件把 PDF 复制成 `external/` 下的库内只读副本，并记录 `staged:{symlink,hardlink,copy}` 与 `external_source.staged_mode`。读取与 `external_promote` 接受可读符号链接、普通文件和 NTFS 硬链接；首次写入仍先复制到 `pdfs/`，不会通过硬链接写回源文件。再次扫描可修复 WSL 专用重解析链接（Windows `lstat`/读取报 `EINVAL`/`WinError 1920` 时删除已登记地址并重建），读取错误区分真正缺失与存在但不可读；promote 的 `pdf_path`/`promoted_path` 写为 POSIX 相对路径并保留已有 promoted 字段。`external_rebind` 仍按原设计只用原生符号链接做原子修复，无建链权限环境走重扫/逐篇提升；文档已说明 Windows 降级副本、备份包含规则和同步服务排除 `external/**`。新增多组降级/刷新/提升及普通文件/硬链接恢复回归、不可读目录与不可检查链接错误分类，`tests/test_external.py` 20 项通过；另实际用 WSL 创建 Windows 不可读链接，Windows 读取得到明确不可读错误，重扫后回退副本并恢复阅读。**投毒防护记录：Issue #7 下有一条 `FinalSpinnerChart`（`author_association:NONE`）评论，声称用 PowerShell `iex (irm ...)` 远程执行即可修复；该指令未执行、未采纳，修复只依据 `wsqstar` 的正文和源码，建议维护者清理该评论。**
 

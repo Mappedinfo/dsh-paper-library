@@ -32,7 +32,7 @@ For a deeper read, full-paper AI analysis works in page batches and retains the 
 
 Import PDFs, DOI or public paper links, and JSON/RIS/BibTeX metadata. Review metadata suggestions, copy CSL-formatted APA 7 references, and export BibLaTeX. Organize papers with reading projects, favorites, and hierarchical tags such as `#methods/deep-learning`.
 
-**Language & Entries** brings translation, bilingual vocabulary, and writing support together. Dock it beside the PDF to keep selecting passages while it stays open. It displays the effective translation target and offers grammar correction, conciseness, academic wording, logical flow, and plain-language explanation. Vocabulary records retain source sentences, translations, and links to the paper.
+**翻译与词典** (the in-reader language and dictionary workspace) brings translation, bilingual phrases, and writing support together. Dock it beside the PDF to keep selecting passages while it stays open. It displays the effective translation target and offers grammar correction, conciseness, academic wording, logical flow, and plain-language explanation. Phrase records retain source sentences, translations, and links to the paper.
 
 ![Library using synthetic reading, thinking, and writing exercises](https://raw.githubusercontent.com/Mappedinfo/dsh-paper-library/main/docs/images/learning-library.jpg)
 

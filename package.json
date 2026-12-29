@@ -138,6 +138,7 @@
     "test:board": "node scripts/board-browser-fixture.mjs",
     "test:standalone": "node scripts/board-standalone-fixture.mjs",
     "test:projects": "node scripts/project-ui-fixture.mjs",
+    "test:language-workspace": "node scripts/language-workspace-browser-fixture.mjs",
     "test:board-harness": "node scripts/board-harness-smoke.mjs",
     "test:selection": "node scripts/selection-browser-fixture.mjs",
     "test:markup-mode": "node scripts/markup-mode-browser-fixture.mjs",

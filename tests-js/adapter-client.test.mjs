@@ -22,7 +22,7 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
   })
   const ctx = {
     effect: callback => effects.push(callback()),
-    locale: { register: () => () => {}, bind: () => key => ({ title: 'Paper Library', 'canvas.title': 'Whiteboard' })[key] ?? key },
+    locale: { register: () => () => {}, bind: () => key => ({ title: 'Paper Library', 'canvas.title': 'Whiteboard', 'language.title': 'Dictionary', 'language.description': 'language.description' })[key] ?? key },
     sidebarRightTabs: { register: definition => { tabs.set(definition.id, definition); return () => tabs.delete(definition.id) } },
     modelDirectories: { directoryFor: sessionId => ({ sessionId }) },
     sessions: { subagentAddress: () => undefined },
@@ -44,6 +44,7 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
   const canvasTab = tabs.get('@mappedinfo/dsh-paper-library/whiteboard')
   const latexTab = tabs.get('@mappedinfo/dsh-paper-library/latex')
   const slidesTab = tabs.get('@mappedinfo/dsh-paper-library/slides')
+  const languageTab = tabs.get('@mappedinfo/dsh-paper-library/language')
   const paperTab = tabs.get('@mappedinfo/dsh-paper-library/paper')
   const address = 'dsh-resource://paper-library/paper/paper-one'
   assert.equal(paperTab.canOpen(address), true)
@@ -59,6 +60,9 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
   assert.equal(slidesTab.keepMounted, true, 'the host must retain the draft-bearing editor body too')
   assert.equal(slidesTab.multiple, true)
   assert.equal(slidesTab.guide[0].order, 18)
+  assert.equal(languageTab.kind, 'paper-library-language')
+  assert.equal(languageTab.keepMounted, true, 'the global dictionary tab keeps unsaved drafts while switching host tabs')
+  assert.equal(languageTab.guide[0].order, 19)
   assert.equal(libraryTab.kind, 'paper-library')
   assert.equal(canvasTab.kind, 'paper-library-whiteboard')
   assert.equal(libraryTab.keepMounted, true, 'the library body keeps a live flow on tab switch')
@@ -70,6 +74,7 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
   const guideRows = definition => Array.from(definition.guide, entry => [entry.order, entry.title(), entry.description()])
   assert.deepEqual(guideRows(libraryTab), [[15, 'Paper Library', 'description']])
   assert.deepEqual(guideRows(canvasTab), [[16, 'Whiteboard', 'canvas.description']])
+  assert.deepEqual(guideRows(languageTab), [[19, 'Dictionary', 'language.description']])
   assert.equal(typeof libraryTab.guide[0].icon, 'function')
   assert.equal(typeof canvasTab.guide[0].icon, 'function')
   // Both reference families are registered on the same trigger, in a stable order.
@@ -110,12 +115,15 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
   const frameFor = (kind, tab) => { const element = bodies.get(kind).component({ useTabInfo: () => ({ tab }) }); return element.type(element.props) }
   const libraryScope = frameFor(libraryTab.id, { id: 'library-tab', visible: true })
   const writerScope = frameFor(latexTab.id, { id: 'writer-tab', visible: true })
+  const languageScope = frameFor(languageTab.id, { id: 'language-tab', visible: true })
   const paperScope = frameFor(paperTab.id, { id: 'reader/tab 1', visible: true, contentId: address })
-  for (const [frame, expected] of [[libraryScope, 'library-tab'], [writerScope, 'writer-tab'], [paperScope, 'reader/tab 1']]) {
+  for (const [frame, expected] of [[libraryScope, 'library-tab'], [writerScope, 'writer-tab'], [languageScope, 'language-tab'], [paperScope, 'reader/tab 1']]) {
     assert.equal(new URL(frame.props.src, 'http://localhost').searchParams.get('workspace'), expected)
   }
   assert.equal(new URL(paperScope.props.src, 'http://localhost').searchParams.get('paper'), 'paper-one')
   assert.equal(new URL(writerScope.props.src, 'http://localhost').searchParams.get('view'), 'latex')
+  assert.equal(new URL(languageScope.props.src, 'http://localhost').searchParams.get('view'), 'language')
+  assert.equal(languageScope.props.title, 'Dictionary')
   // The whiteboard tab is the same page asking for its board-only entry view.
   const canvasInjected = bodies.get(canvasTab.id).definition.inject('session-1')
   assert.ok(canvasInjected.conversationBridge, 'the canvas keeps the composer bridge, so 「放入对话」 works there too')

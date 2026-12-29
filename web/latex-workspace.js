@@ -843,7 +843,7 @@ window.PaperLatexWorkspace = (() => {
         glossaryJob = null;
         if (!disposed) {
           termDialog.close(); scheduleSpelling();
-          say(`「${saved.term}」已保存到「语言与词条」。`);
+          say(`「${saved.term}」已保存到「翻译与词典」。`);
         }
       } catch (error) {
         if (!disposed) termStatus.textContent = error.message;

@@ -1915,7 +1915,7 @@ async function openReferencedPaper(value) {
  * one page serves both entries without a second copy of the canvas.
  */
 function entryView(){
-  try{const view=new URLSearchParams(location.search).get('view');return view==='board'?'board':view==='latex'?'latex':'library';}
+  try{const view=new URLSearchParams(location.search).get('view');return view==='board'?'board':view==='latex'?'latex':view==='language'?'language':'library';}
   catch{return 'library';}
 }
 /** A library tab opened for one specific paper (split-pane reading) carries it here. */
@@ -1960,6 +1960,14 @@ async function applyEntryView(){
   if(ENTRY_VIEW==='latex'&&latexUI){
     try{await latexUI.open();}
     catch(error){toast(error.message||'LaTeX 工作台未能打开',true);}
+    return;
+  }
+  if(ENTRY_VIEW==='language'&&wikiUI){
+    try{
+      await languageUI?.paperChanged(null);
+      if(!wikiUI.openWorkspace('words'))wikiUI.openWorkspace('work');
+    }
+    catch(error){toast(error.message||'百科/词典工作台未能打开',true);}
   }
 }
 // Hide the rest of the page before the first paint: entering the board and *then* hiding the
@@ -1967,6 +1975,7 @@ async function applyEntryView(){
 // the board itself is loaded.
 if(ENTRY_VIEW==='board')document.body.classList.add('board-focused');
 if(ENTRY_VIEW==='latex')document.body.classList.add('latex-focused');
+if(ENTRY_VIEW==='language')document.body.classList.add('language-focused');
 async function loadInitialCatalog() {
   try {
     const saved = await persistence?.get('catalog:view');
@@ -1984,7 +1993,7 @@ function ensureCatalogLoaded() {
 }
 async function initialize() {
   announceReady();await loadStatus();
-  if(ENTRY_VIEW==='board'||ENTRY_VIEW==='latex'){await applyEntryView();return;}
+  if(ENTRY_VIEW==='board'||ENTRY_VIEW==='latex'||ENTRY_VIEW==='language'){await applyEntryView();return;}
   try{
     const saved=await persistence?.get(readerLabelKey);
     if(typeof saved?.label==='string')customPaperTabLabel=saved.label.slice(0,80);
@@ -2444,7 +2453,7 @@ annotationEditor=window.PaperAnnotationEditor?.create({api,persistence,captionAv
   refresh:async(id,note,{reveal=false,pages=[note.page]}={})=>{if(state.active?.id!==id)return;await loadAnnotations(id);if(state.active?.id===id){if(reveal)annotationEditor.focus(id,note.id);await Promise.all(pages.map(refreshPage));await paperChatUI?.annotationsChanged(id);}},
   changed:()=>companionUI?.decorate(),toast});
 companionUI=window.PaperCompanion?.create({api,persistence,getPaper:()=>state.active,refreshAnnotations:loadAnnotations,beforeAsk:(id,annotationId)=>annotationEditor?.beforeAsk(id,annotationId),toast});
-const wikiUI=window.PaperEncyclopedia.create({api,toast,openReference:openReferencedPaper,
+const wikiUI=window.PaperEncyclopedia.create({api,toast,openReference:openReferencedPaper,standalone:ENTRY_VIEW==='language',
   synthesizeSpeech:(text,signal)=>api('language_speech',{text},{signal}),
   getSource:()=>state.active?.pdf?{paper_id:state.active.id,title:state.active.title,page:state.selection?.id===state.active.id?state.selection.page:state.page,quote:state.selection?.id===state.active.id?state.selection.text:''}:null,
   searchUsage:async term=>{
@@ -2454,8 +2463,8 @@ const wikiUI=window.PaperEncyclopedia.create({api,toast,openReference:openRefere
     return opened && catalogSearchUI.searchLibrary(term);
   },
 });
-const wikiButton=el('button','button subtle','百科');wikiButton.id='ribbon-encyclopedia';wikiButton.type='button';wikiButton.addEventListener('click',()=>wikiUI.show());document.querySelector('.reader-ribbon').insertBefore(wikiButton,$('reader-fullscreen'));
-languageUI=window.PaperLanguageLearning?.create({api,persistence,embedded:true,onOpen:next=>wikiUI.openLanguage(next),onClose:()=>wikiUI.close(),openVocabulary:()=>wikiUI.show('words'),getPaper:()=>state.active,getSelection:()=>state.selection,toast,openReference:openReferencedPaper,
+const wikiButton=el('button','button subtle','百科/词典');wikiButton.id='ribbon-encyclopedia';wikiButton.type='button';wikiButton.addEventListener('click',()=>wikiUI.show());document.querySelector('.reader-ribbon').insertBefore(wikiButton,$('reader-fullscreen'));
+languageUI=window.PaperLanguageLearning?.create({api,persistence,embedded:true,global:ENTRY_VIEW==='language',onOpen:next=>wikiUI.openLanguage(next),onClose:()=>wikiUI.close(),openVocabulary:()=>wikiUI.show('words'),getPaper:()=>state.active,getSelection:()=>state.selection,toast,openReference:openReferencedPaper,
   beforeOpen:()=>readingPanels?.close('chat'),prepareChat:async(text,source)=>{
     if(source?.paperId!==state.active?.id){toast('请先返回这条语言记录所属的论文。',true);return;}
     await switchTab('conversation');
@@ -2467,7 +2476,7 @@ languageUI=window.PaperLanguageLearning?.create({api,persistence,embedded:true,o
   }});
 if(languageUI){
   wikiUI.attachLanguage(languageUI);
-  const wordsButton=el('button','button subtle','语言与词条');wordsButton.id='ribbon-vocabulary';wordsButton.type='button';wordsButton.addEventListener('click',()=>{void languageUI.paperChanged(state.active);wikiUI.show('language');});document.querySelector('.reader-ribbon').insertBefore(wordsButton,$('reader-fullscreen'));
+  const wordsButton=el('button','button subtle','翻译与词典');wordsButton.id='ribbon-vocabulary';wordsButton.type='button';wordsButton.addEventListener('click',()=>{void languageUI.paperChanged(state.active);wikiUI.show('language');});document.querySelector('.reader-ribbon').insertBefore(wordsButton,$('reader-fullscreen'));
   for(const[mode,label]of [['translate','直接翻译'],['polish','优化表述']]){const b=el('button','button',label);b.type='button';b.id=`language-selection-${mode}`;b.addEventListener('click',()=>void languageUI.useSelection(mode));$('selection-tools').insertBefore(b,$('clear-selection'));}
   languageUI.sync();
 }

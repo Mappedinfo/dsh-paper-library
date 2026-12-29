@@ -52,6 +52,8 @@ dsh plugin --profile web add @mappedinfo/dsh-paper-library
 3. 点击题名打开 PDF，选中文字后添加高亮、下划线、删除线、便笺、矩形框或自由笔画。
 4. 在批注上点「问 DSH」，或把一组批注放入论文主输入框，由你补充问题后发送。
 
+需要脱离论文单独查词、管理词组或翻译时，在 DSH 右侧栏的「更多工具」中打开新增的「百科/词典」入口；它默认进入全局词典，并提供词典、翻译、百科和使用记录四个页签，无需先打开论文。
+
 也可以从 Chrome 剪藏网页、选区和 PDF；arXiv 页面会自动附带对应 PDF。文献先显示占位条目，后台解析完成后自动更新列表。
 
 完整的导入、批注、语言、图谱、画板、LaTeX、Slides 和数据集说明见[完整使用指南](https://mappedinfo.github.io/dsh-paper-library/docs/guide.html)，按步骤入门见[快速上手文档](https://mappedinfo.github.io/dsh-paper-library/docs/quick-start.html)。

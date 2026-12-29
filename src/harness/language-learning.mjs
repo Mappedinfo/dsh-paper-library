@@ -9,7 +9,7 @@ import { DEFAULT_SPEECH_VOICE, isSpeechVoice } from './deepseek-speech.mjs'
 export { preferredTranslationModel } from './translation-model.mjs'
 
 const ACTIONS = new Set(['language_generate', 'language_history', 'language_vocabulary_sync', 'language_settings_get', 'language_settings_update', 'language_prompt_preview', 'vocabulary_create', 'vocabulary_list', 'vocabulary_update', 'vocabulary_delete', 'vocabulary_export', 'vocabulary_explain', 'vocabulary_pronunciation'])
-const SETTINGS_KEY = 'language.settings', PROMPT_VERSION = 'language-v3'
+const SETTINGS_KEY = 'language.settings', PROMPT_VERSION = 'language-v3', GLOBAL_SCOPE = 'global'
 const POLISH_DIRECTIONS = Object.freeze({
   general: 'Improve clarity and natural wording with minimal necessary edits.',
   grammar: 'Correct grammar, spelling, punctuation and agreement. Make minimal edits; retain the original structure and voice wherever possible.',
@@ -63,17 +63,21 @@ export function resolveTranslationTarget(text, target = 'auto') {
   return han > latin ? 'en' : 'zh-CN'
 }
 function requestOf(input) {
-  const id = paperId(input.id), mode = input.mode
+  if (input.scope !== undefined && input.scope !== 'paper' && input.scope !== GLOBAL_SCOPE) throw fail('处理范围无效。')
+  const global = input.scope === GLOBAL_SCOPE
+  if (global && input.id != null) throw fail('全局模式不能同时关联文献。')
+  if (global && input.page != null) throw fail('全局模式不关联 PDF 页码。')
+  const id = global ? null : paperId(input.id), mode = input.mode
   if (!['translate', 'polish'].includes(mode)) throw fail('请选择翻译或润色。')
   if (input.polish_direction !== undefined && (mode !== 'polish' || typeof input.polish_direction !== 'string' || !Object.hasOwn(POLISH_DIRECTIONS, input.polish_direction))) throw fail('润色方向无效，或不适用于翻译。')
   const text = string(input.text, '选文', 8000), request_id = string(input.request_id, '请求标识', 160)
   if (/[\x00-\x1f]/.test(request_id)) throw fail('请求标识无效。')
-  const page = input.page ?? null
+  const page = global ? null : input.page ?? null
   if (page !== null && (!Number.isSafeInteger(page) || page < 1 || page > 2000)) throw fail('选文页码无效。')
   if (input.target_language !== undefined && !['auto', 'zh-CN', 'en', ...(mode === 'polish' ? ['source'] : [])].includes(input.target_language)) throw fail('翻译目标语言无效。')
   // Omitted target keeps the legacy request fingerprint for durable replays.
   const target = mode === 'polish' ? 'source' : resolveTranslationTarget(text, input.target_language ?? 'zh-CN')
-  return { id, mode, text, page, target_language: target, request_id,
+  return { ...(global ? { scope: GLOBAL_SCOPE } : {}), id, mode, text, page, target_language: target, request_id,
     // 通用方向省略，保持旧版已持久化请求的指纹；显式 general 与省略等价。
     ...(mode === 'polish' && input.polish_direction && input.polish_direction !== 'general' ? { polish_direction: input.polish_direction } : {}),
     ...(mode === 'translate' && input.target_language === 'auto' ? { requested_target_language: 'auto' } : {}) }
@@ -173,7 +177,7 @@ function publicWord(record) {
 export function createLanguageLearning({ store, ai, getDefaultModel, models, dispatch, library, python, scholarlySearch, searchWeb, nativeResearch }) {
   const flights = new Map(), explaining = new Set()
   let admitted = 0, generating = 0
-  const resultKey = request => `language.result:${hash(request.id)}:${hash(request.request_id)}`
+  const resultKey = request => `language.result:${request.id === null ? GLOBAL_SCOPE : hash(request.id)}:${hash(request.request_id)}`
   const defaults = () => ({ model: null, translate_prompt: '', polish_prompt: '', target_language: 'auto', speech_voice: DEFAULT_SPEECH_VOICE })
   const settingsValue = value => ({ ...defaults(), ...(value || {}),
     target_language: ['auto', 'zh-CN', 'en'].includes(value?.target_language) ? value.target_language : 'auto',
@@ -240,13 +244,13 @@ export function createLanguageLearning({ store, ai, getDefaultModel, models, dis
     const id = hash(canonical(suggestion.term)), key = `vocabulary:${id}`
     return cas(key, previous => {
       if (previous?.encounters?.some(entry => entry.result_id === result.id)) return undefined
-      const detachedAt = previous?.detached_papers?.[hash(result.paper_id)]
+      const detachedAt = result.paper_id ? previous?.detached_papers?.[hash(result.paper_id)] : null
       if (detachedAt && (result.created_at <= detachedAt ||
           (!result.request?.vocabulary_term && !previous.encounters.some(entry => entry.paper_id === result.paper_id)))) return undefined
       if (result.request?.vocabulary_term && previous?.deleted) throw fail('这个词条已被删除，请先核对词条状态。', 'VOCABULARY_MISSING', 409)
       if (previous?.deleted) return undefined
       if (result.request?.vocabulary_term && previous?.encounters?.length >= MAX_ENCOUNTERS) throw fail('词条已保存 60 条来源，未覆盖已有来源。', 'VOCABULARY_SOURCE_LIMIT', 409)
-      const encounter = { result_id: result.id, paper_id: result.paper_id, page: result.page, source_sentence: suggestion.source_sentence, source_text_hash: hash(result.source_text), model: result.model, created_at: result.created_at, meaning: suggestion.meaning, title: result.paper_title || '来源文献', ...(suggestion.sentence_translation ? { sentence_translation: suggestion.sentence_translation, source_provenance: 'selected_text', author_background: {kind:'unknown',evidence:'',source:'unknown'} } : {}),
+      const encounter = { result_id: result.id, paper_id: result.paper_id ?? null, page: result.page ?? null, source_sentence: suggestion.source_sentence, source_text_hash: hash(result.source_text), model: result.model, created_at: result.created_at, meaning: suggestion.meaning, title: result.paper_title || null, ...(suggestion.sentence_translation ? { sentence_translation: suggestion.sentence_translation, source_provenance: 'selected_text', author_background: {kind:'unknown',evidence:'',source:'unknown'} } : {}),
         ...(result.request?.vocabulary_term ? { title: result.paper_title, sentence_translation: result.result, target_language: result.target_language, source_provenance: 'user_supplied', author_background: result.request.author_background } : {}) }
       if (!previous) return { id, term: suggestion.term, meaning: suggestion.meaning, status: 'learning', suggested_by: result.request?.vocabulary_term ? 'user' : 'ai', meaning_source: 'ai', created_at: result.created_at, updated_at: result.created_at, encounters: [encounter], encounters_truncated: false }
       return { ...previous, ...(!previous.meaning ? { meaning: suggestion.meaning, meaning_source: 'ai' } : {}),
@@ -290,15 +294,15 @@ export function createLanguageLearning({ store, ai, getDefaultModel, models, dis
   async function generate(request, signal) {
     const key = resultKey(request), fingerprint = hash(JSON.stringify(request)), existing = await store.get(key)
     if (existing.value) return replay(key, existing, fingerprint)
-    if (typeof ai !== 'function' || typeof getDefaultModel !== 'function') throw fail('请在 DSH 内打开论文并连接宿主模型。', 'LANGUAGE_MODEL_REQUIRED', 409)
+    if (typeof ai !== 'function' || typeof getDefaultModel !== 'function') throw fail('请在 DSH 中连接宿主模型。', 'LANGUAGE_MODEL_REQUIRED', 409)
     if (generating >= 2) throw fail('已有两个语言请求正在生成，请稍后重试。', 'LANGUAGE_BUSY', 429)
     generating++
     let record
     try {
       try { record = await store.put(key, { id: hash(key), request_id: request.request_id, paper_id: request.id, page: request.page, mode: request.mode, ...(request.mode === 'polish' ? { polish_direction: request.polish_direction || 'general' } : {}), target_language: request.target_language, ...(request.requested_target_language ? { requested_target_language: request.requested_target_language } : {}), source_text: request.text, status: 'pending', created_at: stamp(), fingerprint, request }, 0) }
       catch (error) { if (error.code === 'STATE_CONFLICT') return replay(key, await store.get(key), fingerprint); throw error }
-      const item = await dispatch({ action: 'get', id: request.id }, { library, python, signal })
-      if (request.page !== null) {
+      const item = request.id === null ? null : await dispatch({ action: 'get', id: request.id }, { library, python, signal })
+      if (request.id !== null && request.page !== null) {
         if (!item.pdf) throw fail('当前文献没有可读取的 PDF。')
         // 外部同步和旧条目可能没有页数缓存；实际 PDF 页树才是页码依据。
         const layout = await dispatch({ action: 'page_layout', id: request.id }, { library, python, signal })
@@ -321,7 +325,7 @@ export function createLanguageLearning({ store, ai, getDefaultModel, models, dis
       deadline.throwIfAborted()
       const extra = request.mode === 'translate' ? settings.translate_prompt : settings.polish_prompt
       const model_source = fallback_from ? 'translation-fallback' : settings.model ? 'language-override' : fastModel ? 'translation-lightweight' : 'harness-default'
-      record = await store.put(key, { ...record.value, ...output, paper_title: item.title || '来源文献', model, model_source, ...(fallback_from ? { fallback_from } : {}), prompt_version: `${request.vocabulary_term ? 'vocabulary-v1' : request.mode === 'polish' ? `language-polish-v4:${request.polish_direction || 'general'}` : PROMPT_VERSION}:${hash(extra || '').slice(0, 16)}`, status: 'committing', generated_at: stamp() }, record.revision)
+      record = await store.put(key, { ...record.value, ...output, paper_title: item?.title || null, model, model_source, ...(fallback_from ? { fallback_from } : {}), prompt_version: `${request.vocabulary_term ? 'vocabulary-v1' : request.mode === 'polish' ? `language-polish-v4:${request.polish_direction || 'general'}` : PROMPT_VERSION}:${hash(extra || '').slice(0, 16)}`, status: 'committing', generated_at: stamp() }, record.revision)
       return await finish(key, record, false)
     } catch (error) {
       // Leave a durable validated response recoverable when a later vocabulary
@@ -354,8 +358,11 @@ export function createLanguageLearning({ store, ai, getDefaultModel, models, dis
     return { scanned, truncated }
   }
   async function history(input) {
-    const id = paperId(input.id), { offset, limit } = paging(input), rows = []
-    const scope = await scan(`language.result:${hash(id)}:`, record => {
+    if (input.scope !== undefined && input.scope !== 'paper' && input.scope !== GLOBAL_SCOPE) throw fail('记录范围无效。')
+    const global = input.scope === GLOBAL_SCOPE
+    if (global && input.id != null) throw fail('全局记录不能指定文献。')
+    const id = global ? null : paperId(input.id), { offset, limit } = paging(input), rows = []
+    const scope = await scan(global ? `language.result:${GLOBAL_SCOPE}:` : `language.result:${hash(id)}:`, record => {
       if (record.value) rows.push({ key: record.key, created_at: record.value.created_at })
     })
     rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || a.key.localeCompare(b.key))

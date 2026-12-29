@@ -16,22 +16,22 @@ const result=args=>({id:'word',term:args.term,meaning:'合成的',meaning_source
 test('new word remains in vocabulary, sends source and displays bilingual encounter with source navigation',async t=>{
  const f=fixture(t,async args=>result(args));f.ui.show('words');await tick();f.click('从当前论文添加');
  assert.match(f.w.document.querySelector('.wiki-article h2').textContent,/从当前论文添加词条/);
- f.input('难词或短语').value='synthetic';assert.equal(f.input('PDF 页码').value,'2');f.submit();await tick();
+ f.input('单词或词组').value='synthetic';assert.equal(f.input('PDF 页码').value,'2');f.submit();await tick();
  const req=f.calls.find(x=>x.action==='vocabulary_create');assert.equal(req.id,'synthetic');assert.equal(req.source_sentence,'A synthetic sentence.');assert.equal(req.author_background.kind,'unknown');
  assert.equal(f.w.document.querySelectorAll('.wiki-bilingual>div').length,2);assert.match(f.w.document.querySelector('.wiki-article').textContent,/作者语言背景未知/);f.click('Synthetic paper · 第 2 页');assert.equal(f.jumps[0].paperId,'synthetic');
  assert.equal(f.calls.some(x=>x.action==='encyclopedia_put'),false);
 });
 test('failed create retains inputs and request identity; changed inputs get a new identity',async t=>{
- const f=fixture(t,async()=>{throw Error('保存未完成');});f.ui.show('words');await tick();f.click('从当前论文添加');f.input('难词或短语').value='synthetic';
- f.submit();await tick();f.submit();await tick();let req=f.calls.filter(x=>x.action==='vocabulary_create');assert.equal(req[0].request_id,req[1].request_id);assert.equal(f.input('难词或短语').value,'synthetic');
+ const f=fixture(t,async()=>{throw Error('保存未完成');});f.ui.show('words');await tick();f.click('从当前论文添加');f.input('单词或词组').value='synthetic';
+ f.submit();await tick();f.submit();await tick();let req=f.calls.filter(x=>x.action==='vocabulary_create');assert.equal(req[0].request_id,req[1].request_id);assert.equal(f.input('单词或词组').value,'synthetic');
  f.input('原句（保留原文，需包含上方词条）').value='Another synthetic sentence.';f.submit();await tick();req=f.calls.filter(x=>x.action==='vocabulary_create');assert.notEqual(req[1].request_id,req[2].request_id);
 });
 test('author background needs explicit evidence and labels it as user-supplied, not inferred',async t=>{
- const f=fixture(t,async args=>result(args));f.ui.show('words');await tick();f.click('从当前论文添加');f.input('难词或短语').value='synthetic';f.w.document.querySelector('[aria-label="作者语言背景"]').value='mixed';f.submit();await tick();assert.equal(f.calls.filter(x=>x.action==='vocabulary_create').length,0);
+ const f=fixture(t,async args=>result(args));f.ui.show('words');await tick();f.click('从当前论文添加');f.input('单词或词组').value='synthetic';f.w.document.querySelector('[aria-label="作者语言背景"]').value='mixed';f.submit();await tick();assert.equal(f.calls.filter(x=>x.action==='vocabulary_create').length,0);
  f.input('核实依据（如作者自述或介绍链接）').value='Synthetic author self-description';f.submit();await tick();assert.match(f.w.document.querySelector('.wiki-article').textContent,/混合语言背景作者 · 用户注明/);
 });
 test('late create result cannot replace a different tab and duplicate submits send only once',async t=>{
- let release;const f=fixture(t,args=>new Promise(resolve=>release=()=>resolve(result(args))));f.ui.show('words');await tick();f.click('从当前论文添加');f.input('难词或短语').value='synthetic';f.submit();f.submit();assert.equal(f.calls.filter(x=>x.action==='vocabulary_create').length,1);
+ let release;const f=fixture(t,args=>new Promise(resolve=>release=()=>resolve(result(args))));f.ui.show('words');await tick();f.click('从当前论文添加');f.input('单词或词组').value='synthetic';f.submit();f.submit();assert.equal(f.calls.filter(x=>x.action==='vocabulary_create').length,1);
  f.click('百科');await tick();release();await tick();assert.match(f.w.document.querySelector('.wiki-article').textContent,/创建百科词条/);assert.equal(f.w.document.querySelector('.wiki-bilingual'),null);
 });
 test('new words can be saved independently while a paper is open or closed',async t=>{

@@ -9,7 +9,7 @@
 | `pdfs/` 中的受管 PDF | PDF 文件、PDF 内的标准批注，以及可能内嵌的 `paper-library.csl.json` 单篇题录 | 保留 |
 | `catalog.sqlite3` | 文献、数据集、阅读项目、标签与收藏、知识图谱/草稿记录、分析记录等目录数据 | 丢失 |
 | `<library>/.paper-library/` | 不可变引用快照 `snapshots/`、请求绑定 `requests/`，以及其他资料库侧文件 | 丢失 |
-| `$DSH_HOME/paper-library/<文献库哈希>/state/` | 阅读位置、草稿、引用选择、语言记录、难词本、伴学/分析检查点等 Paper Library 私有状态 | 丢失 |
+| `$DSH_HOME/paper-library/<文献库哈希>/state/` | 阅读位置、草稿、引用选择、语言记录、词典与词组、全局草稿、伴学/分析检查点等 Paper Library 私有状态 | 丢失 |
 
 因此，复制 PDF 只能带走 PDF 和随 PDF 保存的单篇信息。导入带内嵌题录的 PDF 时，结果会提示：**单篇元数据可随 PDF 迁移；项目/知识/分析/阅读状态需要整库备份。**
 

@@ -125,11 +125,13 @@ Headless analysis is also available for explicitly configured GLM, Kimi, or Deep
 
 ## Language and entries
 
-**Language & Entries** combines translation, writing support, reading history, and bilingual vocabulary. Keep it in a large window or dock it beside the PDF while selecting text. The translation control shows the effective target language, including when it follows a saved preference or automatic detection.
+**翻译与词典** (the in-reader language and dictionary workspace) combines translation, writing support, reading history, and bilingual vocabulary. Keep it in a large window or dock it beside the PDF while selecting text. The translation control shows the effective target language, including when it follows a saved preference or automatic detection.
 
 Writing support offers five directions: **grammar**, **conciseness**, **academic wording**, **logical flow**, and **plain-language explanation**. The prompts preserve meaning, numbers, and the strength of the original claims. Translation and vocabulary records retain the source sentence, its translation, and the associated paper. AI definitions remain marked as such and can be edited.
 
 The shared wiki-style browser supports encyclopedia entries, aliases, links between entries, and sorting by date or alphabet. Author background is recorded only when supported or explicitly supplied; it is not inferred from a name.
+
+DSH's right sidebar **更多工具** (More tools) also offers a separate **百科/词典** entry, labelled **Dictionary & Encyclopedia** in English locales. It opens a global workspace without selecting or loading a paper, with top-level **词典**, **翻译**, **百科**, and **记录** views. Dictionary lookup accepts single words and multi-word phrases, supports independent entries with an optional meaning, and offers an AI lookup form for a missing query without inventing a paper source. Standalone translation and writing improvement use the same model and language settings, keep a separate draft and history, and never offer to insert a global result into a paper conversation. In-reader tools remain available with paper provenance and per-paper history.
 
 ## Boards, datasets, and writing
 

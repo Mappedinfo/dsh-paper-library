@@ -938,3 +938,45 @@ test('native research persists the selected mode and falls back for ordinary sea
   assert.deepEqual(standard.word.explanation, word.explanation)
   assert.deepEqual(calls.at(-1), { fallback: explain.query })
 })
+
+test('global translation and polish need no paper and keep separate history and vocabulary provenance', async () => {
+  const f = fixture()
+  const global = { action: 'language_generate', scope: 'global', mode: 'translate', text: source, request_id: 'global-translate' }
+  const result = await f.handle(global)
+  assert.equal(result.status, 'complete')
+  assert.equal(result.paper_id, null)
+  assert.equal(result.page, null)
+  assert.equal(result.paper_title, null)
+  assert.equal(result.target_language, 'zh-CN')
+  assert.deepEqual(f.kernelCalls, [], 'global text never looks up a paper through the Python worker')
+  assert.equal(f.calls.length, 1)
+
+  const polish = await f.handle({ ...global, mode: 'polish', target_language: 'en', request_id: 'global-polish' })
+  assert.equal(polish.target_language, 'source')
+  assert.equal(polish.paper_id, null)
+  assert.equal(f.calls.length, 2)
+  assert.equal(f.kernelCalls.length, 0)
+
+  const history = await f.handle({ action: 'language_history', scope: 'global' })
+  assert.equal(history.total, 2)
+  assert.deepEqual(history.items.map(item => item.request_id).sort(), ['global-polish', 'global-translate'])
+  assert.ok(history.items.every(item => item.paper_id === null && item.page === null))
+  assert.equal((await f.handle({ action: 'language_history', id: 'paper-a' })).total, 0)
+
+  const [word] = (await f.handle({ action: 'vocabulary_list' })).items
+  assert.equal(word.encounters[0].paper_id, null)
+  assert.equal(word.encounters[0].page, null)
+  assert.equal(word.encounters[0].title, null)
+  assert.equal(word.encounters[0].source_sentence, source)
+  assert.deepEqual(word.linked_papers, [])
+
+  const replay = await f.handle(global)
+  assert.equal(replay.replayed, true)
+  assert.equal(f.calls.length, 2, 'a durable global replay does not call the model again')
+
+  await assert.rejects(f.handle({ ...global, id: 'paper-a', request_id: 'global-with-paper' }), /不能同时关联文献/)
+  await assert.rejects(f.handle({ ...global, page: 2, request_id: 'global-with-page' }), /不关联 PDF 页码/)
+  await assert.rejects(f.handle({ ...global, scope: 'other', request_id: 'global-bad-scope' }), /处理范围无效/)
+  await assert.rejects(f.handle({ action: 'language_history', scope: 'global', id: 'paper-a' }), /不能指定文献/)
+  assert.equal(f.calls.length, 2)
+})

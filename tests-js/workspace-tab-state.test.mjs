@@ -58,7 +58,7 @@ test('explicit paper entry takes precedence over saved and late host workspace r
 })
 
 test('entry types and two tabs for the same paper have distinct bounded durable keys', async () => {
-  const urls = ['', '?view=latex', '?view=board', '?paper=paper-a&workspace=first', '?paper=paper-a&workspace=second', '?workspace=标签/长标识'.repeat(15)]
+  const urls = ['', '?view=latex', '?view=board', '?paper=paper-a&workspace=first', '?paper=paper-a&workspace=second', '?workspace=标签/长标识'.repeat(15), '?view=language&workspace=language-tab']
   const keys = await Promise.all(urls.map(url => fixture(url).context.workspaceStateKey()))
   assert.equal(new Set(keys).size, keys.length)
   for (const key of keys) { assert.match(key, /^workspace:last:[A-Za-z0-9_-]{1,160}$/); assert.ok(key.length <= 240) }
@@ -68,6 +68,11 @@ test('entry types and two tabs for the same paper have distinct bounded durable 
 test('a dedicated writer entry stays in writing and does not restore the shared reader workspace', async () => {
   const f = fixture('?view=latex&workspace=writer-tab', new Map([['workspace:last:main', { section: 'paper', current: null, table: true }]]))
   await f.context.initialize(); assert.deepEqual(f.calls, [['entry', 'latex']]); assert.deepEqual(f.reads, [])
+})
+
+test('a dedicated language entry opens the global workspace without loading a paper catalog', async () => {
+  const f = fixture('?view=language&workspace=language-tab', new Map([['workspace:last:main', { section: 'paper', current: null, table: true }]]))
+  await f.context.initialize(); assert.deepEqual(f.calls, [['entry', 'language']]); assert.deepEqual(f.reads, [])
 })
 
 test('standalone browser tabs isolate navigation and retain their identity on refresh without changing the URL', async () => {

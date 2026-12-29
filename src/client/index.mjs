@@ -29,6 +29,10 @@ const LATEX_ID = `${ID}/latex`
 const LATEX_KIND = 'paper-library-latex'
 const SLIDES_ID = `${ID}/slides`
 const SLIDES_KIND = 'paper-library-slides'
+/** 百科/词典 is a global workspace: it needs no selected paper, while the
+ *  library tab keeps its in-reader encyclopedia and language tools. */
+const LANGUAGE_ID = `${ID}/language`
+const LANGUAGE_KIND = 'paper-library-language'
 /** Coloured sheet glyphs for the start page's capsules, drawn at the seat's size. */
 function LibraryGlyph({ size = 20, className }) {
   return createElement('svg', { width: size, height: size, viewBox: '0 0 24 24', className, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
@@ -52,6 +56,11 @@ function SlidesGlyph({ size = 20, className }) {
     createElement('rect', { x: 3, y: 3, width: 18, height: 13, rx: 1.5 }),
     createElement('path', { d: 'M12 16v5m-4 0h8M7 8h10M7 11h6' }))
 }
+function DictionaryGlyph({ size = 20, className }) {
+  return createElement('svg', { width: size, height: size, viewBox: '0 0 24 24', className, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+    createElement('path', { d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16.5H6.5A2.5 2.5 0 0 0 4 22z' }),
+    createElement('path', { d: 'M4 5.5V22M8 7.5h7M8 11h4.5' }))
+}
 export const name = 'paper-library-client'
 export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'modelDirectories', 'sessions', 'conversation', 'inputTriggers']
 
@@ -65,6 +74,7 @@ export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailabl
   const canvas = view === 'board'
   const latex = view === 'latex'
   const slides = view === 'slides'
+  const language = view === 'language'
   const paperTab = view === 'paper'
   const { tab } = useTabInfo()
   const frame = useRef(null)
@@ -73,7 +83,7 @@ export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailabl
   const bridgeActive = tab.visible || paperTab
   const [flowActive, setFlowActive] = useState(false)
   const requestedPaper = paperTab ? paperTabId(tab.navigation?.address || tab.contentId)
-    : !canvas && !latex && !slides ? tab.navigation?.params?.paper : undefined
+    : !canvas && !latex && !slides && !language ? tab.navigation?.params?.paper : undefined
   const requestedSlides = slides && /^pd-[a-f0-9]{32}$/.test(tab.navigation?.params?.project || '') ? tab.navigation.params.project : undefined
   const paperForFrame = useRef(requestedPaper)
   if (!flowActive) paperForFrame.current = requestedPaper
@@ -86,7 +96,7 @@ export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailabl
     return conversationBridge.attach(frame.current.contentWindow, tab.id, () => frameVisible.current)
   }, [conversationBridge, bridgeActive, tab.id])
   useEffect(() => {
-    if (!tab.signal || canvas || latex || slides) return undefined
+    if (!tab.signal || canvas || latex || slides || language) return undefined
     const closed = () => conversationBridge.forgetTabLabel(tab.id)
     tab.signal.addEventListener('abort', closed, { once: true })
     return () => tab.signal.removeEventListener('abort', closed)
@@ -120,10 +130,11 @@ export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailabl
     return bindReturnToDsh({ window, target: frame.current.contentWindow, tabId: tab.id, sessionId, sidebar: sidebarRight })
   }, [sidebarRight, sessionId, tab.id, tab.visible])
   // A dedicated reader keeps its page, search, and any in-progress selection in place.
-  if (!paperTab && !retainFlowFrame({ visible: tab.visible, slides, flowActive })) return null
+  if (!paperTab && !retainFlowFrame({ visible: tab.visible, slides: slides || language, flowActive })) return null
   const src = canvas ? '/api/paper-library/?view=board'
     : latex ? '/api/paper-library/?view=latex'
     : slides ? `/api/paper-library/slides.html${initialSlides ? `?project=${encodeURIComponent(initialSlides)}` : ''}`
+    : language ? '/api/paper-library/?view=language'
     : paperForFrame.current ? `/api/paper-library/?paper=${encodeURIComponent(paperForFrame.current)}`
     : '/api/paper-library/'
   // Host tab identity isolates navigation memory even when two tabs read the same paper.
@@ -131,7 +142,7 @@ export function LibraryPane({ useTabInfo, t, sessionId, directory, modelAvailabl
     ? `${src}${src.includes('?') ? '&' : '?'}workspace=${encodeURIComponent(tab.id)}` : src
   return createElement('iframe', {
     ref: frame,
-    title: t(canvas ? 'canvas.title' : latex ? 'latex.title' : slides ? 'slides.title' : 'title'),
+    title: t(canvas ? 'canvas.title' : latex ? 'latex.title' : slides ? 'slides.title' : language ? 'language.title' : 'title'),
     src: scopedSrc,
     loading: 'lazy',
     referrerPolicy: 'same-origin',
@@ -255,8 +266,8 @@ export function apply(ctx) {
   ctx.effect(() => ctx.inputTriggers.registerSource(annotationReferences.source), 'paper-library: annotation references')
   ctx.effect(() => ctx.inputTriggers.registerSource(boardReferences.source), 'paper-library: board references')
   ctx.effect(() => ctx.locale.register(NS, {
-    zh: { 'slides.title': 'Slides 工作台', 'slides.description': '使用 PlainDeck 制作、编辑与导出本地演示文稿', title: '文献库', description: '检索、引用、PDF 批注与论文对话', 'canvas.title': '画板', 'canvas.description': '自由画布、连线与自动排版；可关联论文与阅读项目', 'latex.title': 'LaTeX 工作台', 'latex.description': '管理、编辑并编译本地 LaTeX 项目，与文献库并排写作', 'reference.title': '论文批注引用', 'reference.preview': '查看引用', 'reference.close': '收起', 'reference.loading': '正在读取引用快照…', 'reference.frozen': '发送材料快照', 'reference.notes': '条批注', 'reference.page': '第', 'reference.morePages': '其他页数：', 'board.title': '画板引用', 'board.close': '收起', 'board.loading': '正在读取画板快照…', 'board.frozen': '画板材料快照' },
-    en: { 'slides.title': 'Slides Workbench', 'slides.description': 'Create, edit and export local presentations with PlainDeck', title: 'Paper Library', description: 'Search, cite, annotate PDFs and discuss each paper', 'canvas.title': 'Whiteboard', 'canvas.description': 'A free canvas with connectors and automatic layout; link papers and reading projects', 'latex.title': 'LaTeX Workbench', 'latex.description': 'Manage, edit and compile local LaTeX projects beside the library', 'reference.title': 'Paper annotation references', 'reference.preview': 'Inspect reference', 'reference.close': 'Close', 'reference.loading': 'Loading reference snapshot…', 'reference.frozen': 'Frozen reference material', 'reference.notes': 'annotations', 'reference.page': 'Page', 'reference.morePages': 'More pages:', 'board.title': 'Whiteboard references', 'board.close': 'Close', 'board.loading': 'Loading whiteboard snapshot…', 'board.frozen': 'Frozen whiteboard material' },
+    zh: { 'slides.title': 'Slides 工作台', 'slides.description': '使用 PlainDeck 制作、编辑与导出本地演示文稿', title: '文献库', description: '检索、引用、PDF 批注与论文对话', 'canvas.title': '画板', 'canvas.description': '自由画布、连线与自动排版；可关联论文与阅读项目', 'latex.title': 'LaTeX 工作台', 'latex.description': '管理、编辑并编译本地 LaTeX 项目，与文献库并排写作', 'language.title': '百科/词典', 'language.description': '无需打开论文，查词典与词组、浏览百科、翻译或优化文本', 'reference.title': '论文批注引用', 'reference.preview': '查看引用', 'reference.close': '收起', 'reference.loading': '正在读取引用快照…', 'reference.frozen': '发送材料快照', 'reference.notes': '条批注', 'reference.page': '第', 'reference.morePages': '其他页数：', 'board.title': '画板引用', 'board.close': '收起', 'board.loading': '正在读取画板快照…', 'board.frozen': '画板材料快照' },
+    en: { 'slides.title': 'Slides Workbench', 'slides.description': 'Create, edit and export local presentations with PlainDeck', title: 'Paper Library', description: 'Search, cite, annotate PDFs and discuss each paper', 'canvas.title': 'Whiteboard', 'canvas.description': 'A free canvas with connectors and automatic layout; link papers and reading projects', 'latex.title': 'LaTeX Workbench', 'latex.description': 'Manage, edit and compile local LaTeX projects beside the library', 'language.title': 'Dictionary & Encyclopedia', 'language.description': 'Look up words and phrases, browse encyclopedia entries, translate or polish text without opening a paper', 'reference.title': 'Paper annotation references', 'reference.preview': 'Inspect reference', 'reference.close': 'Close', 'reference.loading': 'Loading reference snapshot…', 'reference.frozen': 'Frozen reference material', 'reference.notes': 'annotations', 'reference.page': 'Page', 'reference.morePages': 'More pages:', 'board.title': 'Whiteboard references', 'board.close': 'Close', 'board.loading': 'Loading whiteboard snapshot…', 'board.frozen': 'Frozen whiteboard material' },
   }), 'paper-library: locale')
   const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.sidebarRightTabs.register({
@@ -307,6 +318,14 @@ export function apply(ctx) {
     title: () => t('slides.title'),
     guide: [{ order: 18, title: () => t('slides.title'), description: () => t('slides.description'), icon: SlidesGlyph }],
   }), 'paper-library: slides tab type')
+  ctx.effect(() => ctx.sidebarRightTabs.register({
+    id: LANGUAGE_ID,
+    kind: LANGUAGE_KIND,
+    keepMounted: true,
+    priority: 'extension',
+    title: () => t('language.title'),
+    guide: [{ order: 19, title: () => t('language.title'), description: () => t('language.description'), icon: DictionaryGlyph }],
+  }), 'paper-library: language tab type')
   const paneProps = sessionId => ({
     sessionId,
     conversationBridge,
@@ -346,6 +365,12 @@ export function apply(ctx) {
     locale: NS,
     inject: paneProps,
   }, props => createElement(LibraryPane, { ...props, t, view: 'slides' }))), 'paper-library: slides tab body')
+  ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+    name: 'sidebar.right.pane.tab',
+    key: LANGUAGE_ID,
+    locale: NS,
+    inject: paneProps,
+  }, props => createElement(LibraryPane, { ...props, t, view: 'language' }))), 'paper-library: language tab body')
   ctx.effect(() => ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
     name: 'conversation.input.overlay',
     id: ID,

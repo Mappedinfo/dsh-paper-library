@@ -5,23 +5,23 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{JSDOM}=require(process.env.JSDOM_MODULE||'jsdom');
 const sources=await Promise.all(['encyclopedia.js','settings-models.js','language-learning.js'].map(file=>readFile(new URL('../web/'+file,import.meta.url),'utf8')));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-function fixture(t,{words=[],synthesizeSpeech,generatePronunciation}={}){
+function fixture(t,{words=[],synthesizeSpeech,generatePronunciation,global=false}={}){
  const dom=new JSDOM('',{url:'https://synthetic.invalid',runScripts:'outside-only'}),w=dom.window,doc=w.document,calls=[],writes=[],messages=[];
- let paper={id:'paper-a',title:'Synthetic paper'},selection={id:'paper-a',page:3,text:'A synthetic sentence.'};
+ let paper=global?null:{id:'paper-a',title:'Synthetic paper'},selection=global?null:{id:'paper-a',page:3,text:'A synthetic sentence.'};
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;this.dataset.testModal='true';};w.HTMLDialogElement.prototype.show=function(){this.open=true;this.dataset.testModal='false';};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};w.confirm=()=>true;
  w.PaperFloatingWindows={attach(element){assert.equal(element.tagName,'DIALOG','Embedded language tools must not create another floating window');return {refresh(){}};}};
  for(const source of sources)w.eval(source);
  const api=async(action,args={})=>{calls.push({action,...args});
   if(action==='language_settings_get')return {revision:'settings-1',value:{target_language:'zh-CN'},models:[]};
   if(action==='language_settings_update')return {revision:'settings-2',value:args.value};
-  if(action==='language_generate')return {id:'result-a',paper_id:args.id,page:args.page,mode:args.mode,source_text:args.text,result:'合成的译文。',status:'complete',vocabulary:[]};
-  if(action==='vocabulary_create')return {id:'word-a',term:args.term,meaning:'合成的',status:'learning',encounters:[{paper_id:args.id,page:args.page,quote:args.source_sentence,sentence_translation:'一个合成句子。'}]};
+  if(action==='language_generate')return {id:'result-a',paper_id:args.scope==='global'?null:args.id,page:args.page??null,mode:args.mode,source_text:args.text,result:'合成的译文。',status:'complete',vocabulary:[]};
+  if(action==='vocabulary_create')return args.mode==='manual'?{id:'word-a',revision:'w1',term:args.term,meaning:args.meaning||'',status:'learning',encounters:[]}:{id:'word-a',revision:'w1',term:args.term,meaning:'合成的',status:'learning',encounters:[{paper_id:args.id,page:args.page,source_sentence:args.source_sentence,sentence_translation:'一个合成句子。'}]};
   if(action==='vocabulary_list')return {items:words,total:words.length};
   if(action==='vocabulary_pronunciation')return generatePronunciation(args);
   return {items:[],total:0};
  };
- const wiki=w.PaperEncyclopedia.create({api,toast:()=>{},openReference:()=>{},synthesizeSpeech,getSource:()=>({paper_id:paper.id,title:paper.title,page:selection.page,quote:selection.text})});
- const language=w.PaperLanguageLearning.create({api,embedded:true,onOpen:next=>wiki.openLanguage(next),onClose:()=>wiki.close(),openVocabulary:()=>wiki.show('words'),getPaper:()=>paper,getSelection:()=>selection,toast:value=>messages.push(value),persistence:{get:async()=>null,put:async(...args)=>writes.push(args),flush:async()=>{}}});
+ const wiki=w.PaperEncyclopedia.create({api,toast:()=>{},openReference:()=>{},synthesizeSpeech,standalone:global,getSource:()=>global?null:{paper_id:paper.id,title:paper.title,page:selection.page,quote:selection.text}});
+ const language=w.PaperLanguageLearning.create({api,embedded:true,global,onOpen:next=>wiki.openLanguage(next),onClose:()=>wiki.close(),openVocabulary:()=>wiki.show('words'),getPaper:()=>paper,getSelection:()=>selection,toast:value=>messages.push(value),persistence:{get:async()=>null,put:async(...args)=>writes.push(args),flush:async()=>{}}});
  wiki.attachLanguage(language);language.setAvailable(true);
  const click=label=>[...doc.querySelectorAll('button')].find(button=>button.textContent===label).click();
  t.after(()=>{language.dispose();w.close();});
@@ -63,7 +63,7 @@ test('pronunciation and source playback send only the requested text and stop wh
  f.click('朗读原句');await tick();
  assert.deepEqual(requests.map(({text})=>text),[term,sentence]);
  assert.equal(requests[0].signal.aborted,true);
- f.click('翻译与表述');await tick();
+  f.click('翻译与优化');await tick();
  assert.deepEqual(stopped,['blob:test-1','blob:test-2']);
  assert.deepEqual(revoked,stopped);
  f.wiki.show('words');await tick();f.click('朗读原句');await tick();assert.equal(requests.at(-1).text,sentence);
@@ -76,13 +76,13 @@ test('language and vocabulary share one large dialog and one header navigation',
  assert.equal(f.language.element.hidden,true);assert.equal(f.doc.querySelector('.wiki-layout').hidden,false);
  assert.ok(dialog.querySelector('header .wiki-language-tabs'));assert.ok(dialog.querySelector('header #language-settings-open'));
  assert.equal(f.doc.querySelector('.language-heading').hidden,true);assert.equal(f.doc.querySelector('#language-tab-words').textContent,'词条');
- f.click('翻译与表述');assert.equal(f.language.element.hidden,false);assert.equal(f.doc.querySelector('.wiki-layout').hidden,true);assert.equal(f.doc.querySelector('.wiki-search').hidden,true);
- f.click('百科');await tick();assert.equal(f.language.element.hidden,true);assert.equal(f.doc.querySelector('.wiki-language-tabs').hidden,true);assert.equal(f.doc.querySelector('.wiki-layout').hidden,false);
- f.click('语言与词条');assert.equal(f.language.element.hidden,false);assert.equal(f.language.snapshot().view,'work');
+  f.click('翻译与优化');assert.equal(f.language.element.hidden,false);assert.equal(f.doc.querySelector('.wiki-layout').hidden,true);assert.equal(f.doc.querySelector('.wiki-search').hidden,true);
+  f.click('百科');await tick();assert.equal(f.language.element.hidden,true);assert.equal(f.doc.querySelector('.wiki-language-tabs').hidden,true);assert.equal(f.doc.querySelector('.wiki-layout').hidden,false);
+  f.click('翻译与词典');assert.equal(f.language.element.hidden,false);assert.equal(f.language.snapshot().view,'work');
 });
 test('translation draft DOM and text survive vocabulary, encyclopedia, close and reopen',async t=>{
  const f=fixture(t);await f.open();f.language.show();const input=f.doc.getElementById('language-source');input.value='My unfinished expression.';input.dispatchEvent(new f.w.Event('input'));
- f.click('词条');await tick();f.click('百科');await tick();f.click('语言与词条');await tick();f.click('翻译与表述');
+  f.click('词条');await tick();f.click('百科');await tick();f.click('翻译与词典');await tick();f.click('翻译与优化');
  assert.equal(f.doc.getElementById('language-source'),input);assert.equal(input.value,'My unfinished expression.');f.wiki.close();f.language.show();assert.equal(input.value,'My unfinished expression.');assert.ok(f.writes.some(([,v])=>v.text==='My unfinished expression.'));
  assert.equal(f.calls.some(call=>call.action==='language_generate'),false);
 });
@@ -135,5 +135,53 @@ test('docking does not discard edited vocabulary and preserves its close confirm
 
 test('floating geometry is suspended in side mode and large-window placement remains available',async t=>{
  const f=fixture(t);await f.open();f.w.eval(await readFile(new URL('../web/floating-windows.js',import.meta.url),'utf8'));const manager=f.w.PaperFloatingWindows.start();
- try{f.language.show();await tick();const dialog=f.doc.querySelector('.wiki-dialog'),grip=dialog.querySelector('.paper-floating-grip');f.doc.getElementById('wiki-dock').click();await tick();assert.equal(grip.disabled,true);assert.equal(dialog.style.left,'');assert.equal(dialog.style.width,'');f.doc.getElementById('wiki-dock').click();await tick();assert.equal(grip.disabled,false);}finally{manager.dispose();}
+  try{f.language.show();await tick();const dialog=f.doc.querySelector('.wiki-dialog'),grip=dialog.querySelector('.paper-floating-grip');f.doc.getElementById('wiki-dock').click();await tick();assert.equal(grip.disabled,true);assert.equal(dialog.style.left,'');assert.equal(dialog.style.width,'');f.doc.getElementById('wiki-dock').click();await tick();assert.equal(grip.disabled,false);}finally{manager.dispose();}
+});
+
+test('standalone 百科/词典 opens with a single top-level navigation and global translation ready',async t=>{
+  const f=fixture(t,{global:true});await f.open();assert.equal(f.language.snapshot().scope,'global');
+  assert.equal(f.wiki.openWorkspace('work'),true);await tick();
+  const dialog=f.doc.querySelector('.wiki-dialog'),workspaceTabs=f.doc.querySelector('.wiki-workspace-tabs');
+  assert.equal(dialog.open,true);assert.ok(dialog.classList.contains('wiki-standalone'));
+  assert.equal(workspaceTabs.hidden,false);assert.equal(f.doc.querySelector('.wiki-tabs').hidden,true);
+  assert.equal(f.doc.querySelector('.wiki-language-tabs').hidden,true);assert.equal(f.doc.getElementById('wiki-dock').hidden,true);
+  assert.equal(dialog.querySelector(':scope > .wiki-header > button:last-child').hidden,true);
+  assert.equal(f.doc.getElementById('language-panel').hidden,false);
+  assert.equal(f.doc.getElementById('language-source').disabled,false);
+  assert.equal(f.doc.getElementById('language-translate').disabled,false);
+  assert.match(f.doc.getElementById('language-paper').textContent,/全局模式/);
+  const tab=label=>[...workspaceTabs.querySelectorAll('button')].find(button=>button.textContent===label);
+  tab('词典').click();await tick();
+  assert.equal(f.language.element.hidden,true);assert.equal(f.doc.querySelector('.wiki-layout').hidden,false);
+  assert.equal(f.doc.querySelector('.wiki-search').hidden,false);
+  assert.equal([...f.doc.querySelectorAll('button')].find(button=>button.textContent==='从当前论文添加').hidden,true);
+  tab('百科').click();await tick();assert.equal(tab('百科').getAttribute('aria-pressed'),'true');
+  assert.match(f.doc.querySelector('.wiki-article').textContent,/还没有词条/);
+  tab('记录').click();await tick();
+  assert.equal(f.doc.getElementById('language-panel').hidden,false);assert.equal(f.language.snapshot().view,'history');
+  assert.equal(f.calls.some(call=>call.action==='language_history'&&call.scope==='global'),true);
+});
+
+test('global translation sends explicit global scope and never claims paper conversation provenance',async t=>{
+  const f=fixture(t,{global:true});await f.open();f.wiki.openWorkspace('work');await tick();
+  const input=f.doc.getElementById('language-source');input.value='A global synthetic expression.';input.dispatchEvent(new f.w.Event('input'));
+  f.doc.getElementById('language-translate').click();await tick();await tick();
+  const call=f.calls.find(entry=>entry.action==='language_generate');
+  assert.equal(call.scope,'global');assert.equal(Object.hasOwn(call,'id'),false);assert.equal(Object.hasOwn(call,'page'),false);
+  assert.match(f.doc.getElementById('language-result').textContent,/合成的译文/);
+  assert.equal(f.doc.getElementById('language-discuss'),null);
+  assert.ok(f.writes.some(([key])=>key==='language-draft:global'));
+  const history=[...f.doc.querySelectorAll('.wiki-workspace-tabs button')].find(button=>button.textContent==='记录');history.click();await tick();
+  assert.equal(f.calls.some(entry=>entry.action==='language_history'&&entry.scope==='global'&&!Object.hasOwn(entry,'id')),true);
+});
+
+test('global dictionary can add a missing word or phrase and open AI lookup without a paper',async t=>{
+  const f=fixture(t,{global:true});await f.open();f.wiki.openWorkspace('words');await tick();
+  const form=f.doc.querySelector('.wiki-search'),input=form.querySelector('input[type="search"]');
+  input.value='synthetic phrase';form.dispatchEvent(new f.w.Event('submit',{cancelable:true}));await tick();
+  f.click('将「synthetic phrase」加入词典并 AI 查询');await tick();await tick();
+  const call=f.calls.find(entry=>entry.action==='vocabulary_create');
+  assert.deepEqual({mode:call.mode,term:call.term,hasPaper:Object.hasOwn(call,'id')},{mode:'manual',term:'synthetic phrase',hasPaper:false});
+  assert.match(f.doc.querySelector('.wiki-article h2').textContent,/synthetic phrase/);
+  assert.match(f.doc.querySelector('.wiki-article').textContent,/AI 检索与解释/);
 });

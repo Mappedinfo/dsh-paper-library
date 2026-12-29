@@ -1,5 +1,5 @@
 'use strict';
-window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesizeSpeech,getSource=()=>null}){
+window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesizeSpeech,getSource=()=>null,standalone=false}){
   const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   const button=(label,action)=>{const b=node('button',label,'button subtle');b.type='button';b.addEventListener('click',action);return b;};
   const dialog=node('dialog',undefined,'wiki-dialog');dialog.setAttribute('aria-label','阅读百科与语言词条');
@@ -87,9 +87,18 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
   const index=node('div',undefined,'wiki-index-list'),article=node('article',undefined,'wiki-article');
   const sortLabel=node('label','排序','wiki-index-sort');sortLabel.append(sortControl);
   sidebar.append(sortLabel,index);layout.append(sidebar,article);dialog.append(header,search,layout);document.body.append(dialog);
-  const tabButtons={};for(const [value,label]of [['encyclopedia','百科'],['words','语言与词条']]){tabButtons[value]=button(label,()=>showSection(value==='words'&&language?'language':value));tabs.append(tabButtons[value]);}
+  const tabButtons={};for(const [value,label]of [['encyclopedia','百科'],['words','翻译与词典']]){tabButtons[value]=button(label,()=>showSection(value==='words'&&language?'language':value));tabs.append(tabButtons[value]);}
+  // The standalone 百科/词典 workspace uses one clear navigation row instead of
+  // nesting the encyclopedia tabs and the language tabs inside each other.
+  const workspaceTabs=node('nav',undefined,'wiki-workspace-tabs'),workspaceButtons={};
+  workspaceTabs.setAttribute('aria-label','词典、翻译与百科');workspaceTabs.hidden=true;heading.insertBefore(workspaceTabs,status);
+  const workspaceTab=(key,label,action)=>{const control=button(label,action);workspaceButtons[key]=control;workspaceTabs.append(control);};
+  workspaceTab('words','词典',()=>showSection('words'));
+  workspaceTab('translate','翻译',()=>{if(language)language.show('work');});
+  workspaceTab('encyclopedia','百科',()=>showSection('encyclopedia'));
+  workspaceTab('history','记录',()=>{if(language)language.show('history');});
   function discard(){if(dirty&&!window.confirm('词条尚未保存，放弃本次编辑？'))return false;dirty=false;stopSpeech();return true;}
-  function leave(){if(!discard())return;++ticket;language?.hide();dialog.close();}
+  function leave(){if(standalone||!discard())return;++ticket;language?.hide();dialog.close();}
   function dockPosition(){if(docked){const bottom=document.querySelector('.topbar')?.getBoundingClientRect().bottom||8;dialog.style.setProperty('--wiki-dock-top',`${Math.max(8,Math.min(bottom+8,window.innerHeight-240))}px`);}}
   function openWindow(){dialog.setAttribute('aria-modal',String(!docked));dockPosition();if(!dialog.open){if(docked)dialog.show();else dialog.showModal();}}
   function setDocked(value){
@@ -107,7 +116,12 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
     queryInput.placeholder=mode==='words'?'检索词条、释义与备注':'检索词条、别名与释义';
     dialog.classList.toggle('wiki-language-active',inLanguage);
     for(const [key,b]of Object.entries(tabButtons))b.setAttribute('aria-pressed',String(key==='words'?inLanguage:!inLanguage));
-    if(language){language.navigation.hidden=!inLanguage;language.settingsButton.hidden=!inLanguage;
+    if(standalone){
+      dialog.classList.add('wiki-standalone');tabs.hidden=true;workspaceTabs.hidden=false;dock.hidden=true;close.hidden=true;
+      for(const [key,b]of Object.entries(workspaceButtons))b.setAttribute('aria-pressed',String(
+        key==='encyclopedia'?mode==='encyclopedia':key==='words'?mode==='words':key==='history'?mode==='language'&&languageView==='history':mode==='language'&&languageView!=='history'));
+    }else workspaceTabs.hidden=true;
+    if(language){language.navigation.hidden=standalone||!inLanguage;language.settingsButton.hidden=standalone?(mode!=='language'):!inLanguage;
       if(mode!=='language')language.hide();
       for(const name of ['work','history','words'])document.getElementById(`language-tab-${name}`).setAttribute('aria-pressed',String(inLanguage&&name===languageView));
     }
@@ -120,6 +134,12 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
     query=phrase;queryInput.value=query;pendingSource=source||(mode==='words'?getSource():null);offset=0;present();void load();
   }
   function openLanguage(next){if(!discard())return false;++ticket;mode='language';languageView=next;present();return true;}
+  function openWorkspace(next='words'){
+    if(!standalone)return false;
+    if(next==='words'||next==='encyclopedia'){showSection(next);return true;}
+    if(!language)return false;
+    language.show(next==='history'?'history':'work');return true;
+  }
   function attachLanguage(value){
     language=value;dialog.append(language.element);header.insertBefore(language.navigation,close);header.insertBefore(language.settingsButton,close);
     language.navigation.classList.add('wiki-language-tabs');language.navigation.hidden=true;language.settingsButton.hidden=true;
@@ -127,7 +147,7 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
     language.element.querySelector('.language-heading').hidden=true;
     const context=node('div',undefined,'language-context-row');context.append(document.getElementById('language-paper'),document.getElementById('language-status'));language.element.insertBefore(context,language.element.firstChild);
   }
-  dialog.addEventListener('cancel',event=>{event.preventDefault();leave();});
+  dialog.addEventListener('cancel',event=>{event.preventDefault();if(!standalone)leave();});
   function markup(text){const root=node('div',undefined,'wiki-prose');for(const line of String(text||'尚未填写释义。').split('\n')){const p=node(line.startsWith('## ')?'h3':'p');let end=0;const raw=line.replace(/^## /,'');for(const match of raw.matchAll(/\[\[([^\]\n]{1,200})\]\]/g)){p.append(document.createTextNode(raw.slice(end,match.index)),button(match[1],()=>{if(!discard())return;query=match[1];queryInput.value=query;offset=0;void load();}));end=match.index+match[0].length;}p.append(document.createTextNode(raw.slice(end)));root.append(p);}return root;}
   async function load(preferred=null){if(!discard())return;const seq=++ticket;setStatus('正在读取词条…');for(const [key,b]of Object.entries(tabButtons))b.setAttribute('aria-pressed',String(key===mode));
     try{
@@ -163,12 +183,13 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
       setStatus(`${result.total} 个词条${result.truncated?' · 达到读取上限，请缩小检索范围':''}${syncWarning}`);
       const item=preferred ? items.find(entry=>entry.id===preferred.id)||preferred : items[0];
       if(item)show(item);
-      else {selected=null;article.replaceChildren(node('p','还没有匹配词条。'),button(mode==='words'?'新建单词或词组':'创建百科词条',()=>edit(null)));}
+      else {selected=null;article.replaceChildren(node('p',query?`还没有与「${query}」匹配的词条。`:'还没有词条。'),button(mode==='words'?'新建单词或词组':'创建百科词条',()=>edit(null)));
+        if(mode==='words'&&query&&query.length<=80){const lookup=button(`将「${query}」加入词典并 AI 查询`,async()=>{lookup.disabled=true;setStatus('正在加入词典…');try{const saved=await api('vocabulary_create',{mode:'manual',term:query});if(seq!==ticket)return;query=saved.term||query;queryInput.value=query;show(saved);explainWord(saved);}catch(error){if(seq===ticket)setStatus(error.message);}finally{lookup.disabled=false;}});article.append(lookup);}}
     }
     catch(error){if(seq===ticket)setStatus(error.message);}}
   function sources(root,items,word=null){
     const section=node('section',undefined,'wiki-sources');section.append(node('h3','文献来源'));
-    if(!items.length)section.append(node('p','尚未关联文献。'));
+    if(!items.length)section.append(node('p',word&&standalone?'尚未关联论文；当前为全局词条。':'尚未关联文献。'));
     const shownPapers=new Set();
     function sourceActions(source){
       const row=node('div',undefined,'wiki-source-actions');
@@ -371,7 +392,7 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
   function showWord(item){
     if(item.pronunciation||/\p{Script=Latin}/u.test(item.term)&&!/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(item.term))article.append(pronunciationRow(item));
     const provenance=item.meaning?(item.meaning_source==='user'?'人工释义':'AI 释义 · 待核对'):'尚无释义';
-    article.append(node('p',`${provenance} · ${item.status==='mastered'?'已掌握':'待学习'}`,'small muted'));
+    article.append(node('p',`${/\s/u.test(item.term.trim())?'词组':'单词'} · ${provenance} · ${item.status==='mastered'?'已掌握':'待学习'}`,'small muted'));
     if(item.meaning&&(item.meaning_source==='user'||item.meaning!==item.explanation?.definition?.text))article.append(markup(item.meaning));
     const controls=node('div',undefined,'wiki-source-actions');
     controls.append(button(item.explanation||item.explanation_search?'重新检索与解释':'AI 检索与解释',()=>explainWord(item)));
@@ -384,10 +405,10 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
       }catch(error){if(owner===ticket)setStatus(error.message);}
       finally{usage.disabled=false;}
     });
-    if(searchUsage)controls.append(usage);
+    if(searchUsage&&!standalone)controls.append(usage);
     const attach=button('补充原句与译文',()=>createWord(item));
     attach.disabled=!(pendingSource||getSource())?.paper_id;
-    controls.append(button('编辑释义',()=>editWord(item,'meaning')),attach,mastery);
+    controls.append(button('编辑释义',()=>editWord(item,'meaning')));if((pendingSource||getSource())?.paper_id)controls.append(attach);controls.append(mastery);
     const note=node('section',undefined,'wiki-word-note'),head=node('div',undefined,'wiki-source-actions');
     head.append(node('h3','备注'),button(item.note?'编辑备注':'添加备注',()=>editWord(item,'note')));
     note.append(head);
@@ -450,11 +471,11 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
     if(!discard())return;
     const seq=++ticket,source=pendingSource||getSource();
     article.replaceChildren(node('h2',item?'补充原句与译文':'从当前论文添加词条'));
-    if(!source?.paper_id){article.append(node('p','请先打开来源论文，再新建难词以关联原句。'));return;}
+    if(!source?.paper_id){article.append(node('p','请先打开来源论文，再新建词条以关联原句。'));return;}
     const form=node('form',undefined,'wiki-word-form');
     const field=(label,value,max,rows)=>{const input=wordField(form,label,value,max,rows);input.required=true;return input;};
     form.append(node('p',`来源：${source.title||'当前论文'}`,'small muted'));
-    const term=field('难词或短语',item?.term||query,80),page=field('PDF 页码',String(source.page||1),4);page.type='number';page.min='1';page.max='2000';
+    const term=field('单词或词组',item?.term||query,80),page=field('PDF 页码',String(source.page||1),4);page.type='number';page.min='1';page.max='2000';
     term.readOnly=Boolean(item);
     const sentence=field('原句（保留原文，需包含上方词条）',source.quote||'',1000,4);
     const detail=node('details'),summary=node('summary','作者语言背景（默认未知）');detail.append(summary);
@@ -474,11 +495,11 @@ window.PaperEncyclopedia={create({api,toast,openReference,searchUsage,synthesize
       setStatus('正在翻译词条与原句…');
       try{
         const saved=await api('vocabulary_create',{...payload,request_id:request});
-        if(seq!==ticket){toast('难词已保存，可在难词本查看。');return;}
-        dirty=false;pendingSource=null;setStatus('难词与原句译文已保存 · AI 译文待核对');show(saved);
+        if(seq!==ticket){toast('词条已保存，可在词典与词组查看。');return;}
+        dirty=false;pendingSource=null;setStatus('词条与原句译文已保存 · AI 译文待核对');show(saved);
       }catch(error){if(seq===ticket){setStatus(error.message);if(error.retry_with_new_request)request=null;}}
       finally{busy=false;save.disabled=false;for(const input of form.querySelectorAll('input,textarea,select'))input.disabled=false;}
     });
   }
-  return {show:showSection,openLanguage,attachLanguage,close:leave};
+  return {show:showSection,openLanguage,attachLanguage,openWorkspace,close:leave};
 }};
