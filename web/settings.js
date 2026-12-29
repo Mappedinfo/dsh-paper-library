@@ -89,7 +89,7 @@ window.PaperLibrarySettings = (() => {
     const path=make('p','settings-path');storage.append(path,make('p','','文献、PDF、草稿和设置均保存在主机磁盘，不写入浏览器 localStorage。更换资料库目录需要修改部署配置，已有数据不会自动搬迁。'));
     const maintenance=make('section','settings-maintenance');maintenance.setAttribute('aria-label','导出与维护');
     maintenance.append(make('strong','','导出与维护'),make('p','','导出文献与数据集的 BibLaTeX 引用资料。演示文稿请在 Slides 工作台中导出。'));
-    const exportLibrary=document.getElementById?.('export-library');if(exportLibrary)maintenance.append(exportLibrary);
+    const exportLibrary=make('button','button subtle','导出文献库 BibLaTeX');exportLibrary.type='button';exportLibrary.id='settings-export-library';exportLibrary.addEventListener('click',()=>{document.getElementById?.('export-library')?.click();});maintenance.append(exportLibrary);
     const footer=make('footer'),reload=make('button','button subtle','重新读取'),reset=make('button','button subtle','恢复默认');reload.type=reset.type='button';reload.addEventListener('click',()=>{void refresh();if(storage.open)void modelSettings?.refresh();});reset.addEventListener('click',()=>void save(null));footer.append(reload,reset);
     const layout=make('div','settings-layout'),body=make('div','settings-body'),sections=make('nav','settings-sections');
     sections.setAttribute('aria-label','设置目录');

@@ -8,7 +8,18 @@ window.PaperLibraryChat = {
     const chat = { available: false, paperId: null, sessionId: null, visible: false, ticket: 0, notes: [], catalog: [], catalogReady: false, catalogTotal: 0, catalogTruncated: false, catalogPromise: null, offset: 0, selection: null, busy: false, timer: null, historyLoading: false, failed: null, ensure: null, suggestions: new Set(), draftLoading:false, storedDraft:false };
     const drafts = new Map();
     let bulkSelecting=false,bulkBusy=false;
-    let settingsWritable=true,autoPreferenceSaving=false,preferenceRevision=0,hostCompanion=false;
+    let settingsWritable=true,autoPreferenceSaving=false,preferenceRevision=0,hostCompanion=false,settingsRevision=null,autoEnabled=false;
+    async function writeAutoSetting(requested){
+      for(let attempt=0;attempt<2;attempt++){
+        try{
+          return await api('settings_update',{patch:{'auto-paper-conversation':requested},...(settingsRevision!==null?{expected_revision:settingsRevision}:{})});
+        }catch(error){
+          const conflict=error?.status===409||error?.code==='STATE_CONFLICT'||/revision|expected_revision|conflict|已更新|冲突/i.test(String(error?.message||''));
+          if(attempt===0&&conflict){try{const fresh=await api('settings_get');if(fresh?.revision!==undefined)settingsRevision=fresh.revision;}catch{}continue;}
+          throw error;
+        }
+      }
+    }
     const pending = new Map();
     const element = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
     const nonce = () => window.crypto.randomUUID();
@@ -385,11 +396,11 @@ window.PaperLibraryChat = {
       // draft locally without publishing it under the new paper's identity.
       remember(false); stopTimer();
       bulkSelecting=false;bulkBusy=false;chat.paperId = item.id; chat.sessionId = null; ++chat.ticket; chat.catalog = []; chat.catalogReady = false; chat.catalogTotal = 0; chat.catalogTruncated = false; chat.catalogPromise = null; chat.offset = 0; chat.usageRevision = null; chat.suggestions = new Set(); chat.busy = false;
-      const ticket=chat.ticket,preferenceTicket=preferenceRevision;let previous=drafts.get(item.id),preferences=null;
+      const ticket=chat.ticket,preferenceTicket=preferenceRevision;let previous=drafts.get(item.id);
       chat.storedDraft=false;chat.draftLoading=Boolean(persistence);controls();
       if(persistence){
         chat.notes=[];chat.selection=null;chat.failed=null;$('paper-chat-input').value='';$('paper-chat-messages').replaceChildren();contextLabel();status('正在读取这篇论文的对话草稿…');
-        try{[previous,preferences]=await Promise.all([persistence.get(`chat:${item.id}`),persistence.get('preferences')]);if(!isCurrent(item.id,ticket))return;chat.storedDraft=previous!==null;}
+        try{previous=await persistence.get(`chat:${item.id}`);if(!isCurrent(item.id,ticket))return;chat.storedDraft=previous!==null;}
         catch(error){if(isCurrent(item.id,ticket)){chat.storedDraft=true;status(`暂时无法读取对话草稿：${error.message}。请点击刷新重试。`,true);}return;}
       }
       if(previous&&(!Array.isArray(previous.annotationRefs)||typeof previous.draft!=='string'||previous.draft.length>12000)){status('保存的对话草稿格式无效，请先导出并检查本地状态。',true);return;}
@@ -398,7 +409,7 @@ window.PaperLibraryChat = {
       chat.historyKey = undefined;
       chat.feedbackKey = undefined;
       $('paper-chat-input').value = previous?.draft || ''; $('paper-chat-messages').replaceChildren(); closeDrawer(); contextLabel(); controls();
-      if(preferenceTicket===preferenceRevision)$('paper-chat-auto').checked = settingsWritable&&(preferences?.['auto-paper-conversation']===true||preferences?.['auto-paper-conversation']==='true');
+      if(preferenceTicket===preferenceRevision)$('paper-chat-auto').checked = settingsWritable&&autoEnabled;
       if (!chat.available) { status('请从 DSH 右侧的文献库打开，便可为每篇论文建立对话。'); return; }
       status('正在准备这篇论文的 DSH 对话…');
       try { await ensure(item.id); if (chat.paperId !== item.id) return; await catalog(); if (chat.visible) await history(); } catch (error) { if (chat.paperId === item.id) status(error.message, true); }
@@ -449,15 +460,17 @@ window.PaperLibraryChat = {
     $('paper-reference-prev').addEventListener('click', () => { chat.offset = Math.max(0, chat.offset - PAGE_SIZE); renderCatalog(); });
     $('paper-reference-next').addEventListener('click', () => { chat.offset += PAGE_SIZE; renderCatalog(); });
     $('paper-chat-auto').addEventListener('change', async () => {
-      const requested=$('paper-chat-auto').checked,preferenceTicket=++preferenceRevision;$('paper-chat-auto').checked=!requested;autoPreferenceSaving=true;controls();
-      try{if(persistence)await persistence.patch('preferences',{'auto-paper-conversation':requested});if(preferenceTicket===preferenceRevision)$('paper-chat-auto').checked=requested;if(requested&&$('paper-chat-auto').checked)toast('已开启。新保存的批注会发送到这篇论文的 DSH 对话并使用模型额度。');}
-      catch(error){toast(`自动发送偏好尚未保存：${error.message}`,true);}
+      if(!settingsWritable||autoPreferenceSaving){controls();return;}
+      const requested=$('paper-chat-auto').checked,previous=autoEnabled,preferenceTicket=++preferenceRevision;
+      autoEnabled=requested;autoPreferenceSaving=true;controls();
+      try{const result=await writeAutoSetting(requested);if(preferenceTicket===preferenceRevision){if(result?.revision!==undefined)settingsRevision=result.revision;autoEnabled=result?.value?result.value['auto-paper-conversation']===true:requested;$('paper-chat-auto').checked=settingsWritable&&autoEnabled;}if(requested&&$('paper-chat-auto').checked)toast('已开启。新保存的批注会发送到这篇论文的 DSH 对话并使用模型额度。');}
+      catch(error){if(preferenceTicket===preferenceRevision){autoEnabled=previous;$('paper-chat-auto').checked=settingsWritable&&previous;}toast(`自动发送偏好尚未保存：${error.message}`,true);}
       finally{autoPreferenceSaving=false;controls();}
     });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stopTimer(); else if (chat.visible) void history(); });
     controls();
     return {
-      applyPreferences(value,writable=true){preferenceRevision++;settingsWritable=writable;$('paper-chat-auto').checked=writable&&value['auto-paper-conversation']===true;controls();},
+      applyPreferences(value,writable=true,descriptor){preferenceRevision++;if(descriptor?.revision!==undefined)settingsRevision=descriptor.revision;settingsWritable=writable;autoEnabled=value['auto-paper-conversation']===true;$('paper-chat-auto').checked=writable&&autoEnabled;controls();},
       setAvailable(value) { chat.available = Boolean(value); controls(); },
       setHostCompanion(value) {hostCompanion=Boolean(value);},
       available: () => chat.available,

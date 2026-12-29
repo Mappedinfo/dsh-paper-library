@@ -241,7 +241,17 @@ window.PaperWorkbench = (() => {
     $('toolbar-reader').append(revealCurrent);
     const selectedActions=node('span',undefined,'catalog-selection-actions');selectedActions.setAttribute('role','group');selectedActions.setAttribute('aria-label','选中条目的操作');selectedActions.append(read,editSelected);
     if(openAbstract){selectedActions.append(abstractSelected);$('toolbar-actions').append(abstractCurrent);}
-    selectedActions.append(editTags,findRank,revealSelected,archive);controls.append(selectedActions);
+    const moreSelection=node('details',undefined,'catalog-selection-more');
+    const moreSummary=node('summary','⋯','button subtle');moreSummary.title='更多选中项操作';moreSummary.setAttribute('aria-label','更多选中项操作');moreSummary.setAttribute('aria-haspopup','true');
+    const morePanel=node('div',undefined,'catalog-selection-more-panel');
+    morePanel.append(editTags,findRank,revealSelected,archive);
+    moreSelection.append(moreSummary,morePanel);
+    selectedActions.append(moreSelection);
+    const selectionBar=node('div',undefined,'catalog-selection-bar');selectionBar.append(selectedActions);
+    const railRow=node('div',undefined,'catalog-filter-rail-row');
+    railFilters.replaceWith(railRow);railRow.append(railFilters,selectionBar);
+    document.addEventListener?.('click',event=>{if(moreSelection.open&&!moreSelection.contains(event.target))moreSelection.open=false;});
+    document.addEventListener?.('keydown',event=>{if(event.key==='Escape'&&moreSelection.open){moreSelection.open=false;moreSummary.focus?.();}});
     function syncCatalogActions(){const item=selectedItem(),valid=Boolean(item),live=valid&&!item.archived,slide=item?.resource_kind==='slides';read.disabled=!live;read.textContent=slide?'打开':item?.resource_kind==='dataset'?'浏览':'阅读';editSelected.disabled=!live||slide;findRank.disabled=!live||!isPaper(item);abstractSelected.disabled=findRank.disabled;editTags.disabled=findRank.disabled||!organization?.();revealSelected.disabled=!live||!item.pdf||revealing;archive.disabled=!valid||slide;archive.textContent=item?.archived?'恢复':'移入回收站';revealCurrent.disabled=!state.active?.pdf||state.active?.archived||Boolean(state.catalogSlideId)||revealing;}
     syncCatalogActions();
     const rankDialog=node('dialog',undefined,'paper-tag-editor');
@@ -483,7 +493,7 @@ window.PaperWorkbench = (() => {
         if(key==='citations')catalogCitations?.mountHeader(th);
         headerRow.append(th);
       }head.append(headerRow);grid.append(head);
-      const body=node('tbody');for(const item of state.items){const selected=state.active?.id===item.id||state.catalogSlideId===item.id;const row=node('tr',undefined,selected?'selected':'');row.dataset.paperId=item.id;row.tabIndex=0;row.setAttribute('aria-selected',String(selected));const choose=()=>selectPaper(item);row.addEventListener('click',e=>{if(!e.target.closest('button,a,input,select,textarea,summary'))choose();});row.addEventListener('keydown',e=>{if(e.target===row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();choose();}});
+      const body=node('tbody');for(const item of state.items){const selected=state.active?.id===item.id||state.catalogSlideId===item.id;const row=node('tr',undefined,selected?'selected':'');row.dataset.paperId=item.id;row.tabIndex=0;row.setAttribute('aria-selected',String(selected));const choose=()=>selectPaper(item);row.addEventListener('click',e=>{if(!e.target.closest('button,a,input,select,textarea,summary'))choose();});row.addEventListener('keydown',e=>{if(e.target===row&&e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();openCatalogItem(item);}else if(e.target===row&&e.key===' '){e.preventDefault();choose();}});row.addEventListener('dblclick',e=>{if(!e.target.closest?.('button, a, input, select, textarea, summary, details'))openCatalogItem(item);});
         const dates=item.publication_dates||{},kind=typeOf(item);
         const venue=item.resource_kind==='dataset'?item.publisher:(kind==='paper-conference'&&item['event-title'])||item['container-title']||(kind==='preprint'&&item.archive);
         const values=[item.title,(item.author||[]).map(name).join(' · '),item.issued?.['date-parts']?.[0]?.[0],venue,ranking(item),item.citekey,item.DOI||(item.doi_status==='not-applicable'?'无 DOI':null),null,institutions(item).join('；'),

@@ -77,7 +77,7 @@ test('reading and drawing feedback stays in the active tools without a separate 
   w.eval(source);
   const ui = w.PaperReadingShell.create({
     state: {active:{id:'synthetic', pdf:true},page:1,tab:'reader'},
-    workbench:()=>({isTable:()=>false}), panels:()=>({visible:()=>false}),
+    workbench:()=>({isTable:()=>false}), panels:()=>({visible:(id)=>id==='annotations'}),
     reader:()=>({setTool(){}}), navigate(){}, toast(){},
   });
   try {

@@ -28,7 +28,7 @@ window.PaperReadingShell = (() => {
       disclosure.addEventListener('toggle',toggle);menus.push({disclosure,panel,toggle});
     };
     let context='reader', tool='select', inkWidth=2, markup='highlight', focused=false, saveLayoutTimer=null, penOnly=false, darkPdf=false, bionic=false, appearanceTouched=false;
-    let contextBox=null, workspaceEntryMenu=null, workspaceEntryPanel=null, ribbonMore=null, ribbonMorePanel=null, paperMore=null, paperMorePanel=null;
+    let contextBox=null, workspaceEntryMenu=null, workspaceEntryPanel=null, ribbonMore=null, ribbonMorePanel=null, paperMore=null, paperMorePanel=null, ribbonExportLibrary=null;
     let ribbonGroups=[], toolbarGroups=[];
     const arrangeTopbarContext=()=>{
       if(!top)return;
@@ -339,7 +339,8 @@ window.PaperReadingShell = (() => {
       const table=Boolean(workbench()?.isTable()), active=Boolean(state.active&&!state.active.archived&&state.active.resource_kind!=='dataset'), pdf=active&&Boolean(state.active.pdf);
       if((table||state.active?.resource_kind==='dataset')&&focused)leaveFocus();
       panels()?.setReadingActive?.(!table&&active&&state.tab!=='graph',{focused});
-      const surface=table?'library':context;
+      const annotationsPanelOpen=Boolean(!table&&active&&state.tab!=='graph'&&panels()?.visible('annotations'));
+      const surface=table?'library':(annotationsPanelOpen||(context==='annotations'&&tool!=='select'))?'annotations':context==='annotations'?'reader':context;
       document.body.classList.toggle('library-mode',table);document.body.classList.toggle('has-paper',active);
       library.setAttribute('aria-pressed',String(table));
       citations.hidden=!active||!['library','reader','annotations'].includes(surface);if(citations.hidden)citations.open=false;
@@ -408,9 +409,10 @@ window.PaperReadingShell = (() => {
       group(ribbon,'阅读面板',[tabFor('annotations'),tabFor('conversation')],'reader-panel-toggles');
       group(ribbon,'阅读显示',[appearance,fullscreen]);
       ribbon.append(ribbonMore);
-      group(ribbonMorePanel,'文献资料',[$('metadata-open'),$('paper-reveal')]);
+      if(!ribbonExportLibrary)ribbonExportLibrary=button('ribbon-export-library','导出文献库',()=>{$('export-library')?.click();if(ribbonMore)ribbonMore.open=false;});
+      group(ribbonMorePanel,'文献资料',[$('metadata-open'),$('paper-reveal'),ribbonExportLibrary]);
       group(ribbonMorePanel,'研究材料',[$('paper-datasets'),$('knowledge-open')]);
-      group(ribbonMorePanel,'语言与参考',[$('ribbon-vocabulary'),$('ribbon-language'),$('ribbon-encyclopedia')]);
+      group(ribbonMorePanel,'语言与参考',[$('ribbon-vocabulary'),$('ribbon-encyclopedia')]);
       ribbon.append(ribbonStatus);
 
       const find=$('reader-find');

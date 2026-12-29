@@ -14,11 +14,11 @@ window.PaperAnnotationEditor = { legacyQa:paperLegacyAnnotationQa, create({api,p
   const papers=new Map(), delay=650;
   const captions=window.PaperAnnotationCaptions?.create({api,getPaper,getNotes,available:captionAvailable,saved:refresh});
   const previews=window.PaperAnnotationPreviews?.create({api,getPaper,onPreview:(box,note,result)=>captions?.decorate(box,note,result?.source_version)});
-  // 仅窗口标识放在 sessionStorage；草稿正文仍保存到本地服务。
-  // 不同窗口编辑同篇论文时，不争抢一个整篇草稿记录。
+  // 草稿按论文共享存储，跨窗口可恢复；旧版按窗口 UUID 分键的草稿只在首次加载时迁移一次。
   let client=crypto.randomUUID();
-  try{const saved=sessionStorage.getItem('paper-annotation-client');if(/^[a-f0-9-]{36}$/.test(saved||''))client=saved;else sessionStorage.setItem('paper-annotation-client',client);}catch{toast('窗口草稿标识暂不可保存，请在关闭前确认批注已写入 PDF。',true);}
-  const key=id=>`annotation-edits:${id}:${client}`;
+  try{const saved=sessionStorage.getItem('paper-annotation-client');if(/^[a-f0-9-]{36}$/.test(saved||''))client=saved;}catch{}
+  const key=id=>`annotation-edits:${id}`;
+  const legacyKey=id=>`annotation-edits:${id}:${client}`;
   const node=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls;if(text!==undefined)n.textContent=text;return n;};
   const clone=value=>JSON.parse(JSON.stringify(value));
   function paper(id) { if(!papers.has(id))papers.set(id,{id,rows:new Map(),loaded:false,loading:null});return papers.get(id); }
@@ -32,7 +32,18 @@ window.PaperAnnotationEditor = { legacyQa:paperLegacyAnnotationQa, create({api,p
     const p=paper(id);if(p.loaded)return p;if(p.loading)return p.loading;
     p.loading=(async()=>{
       const value=await persistence?.get(key(id));
-      for(const draft of value?.drafts||[]) {
+      let drafts=value?.drafts||[];
+      if(!value?.migratedLegacy){
+        const legacy=await persistence?.get(legacyKey(id));
+        if(legacy?.drafts?.length){
+          const merged=new Map(drafts.filter(d=>d?.note?.id).map(d=>[d.note.id,d]));
+          for(const draft of legacy.drafts)if(draft?.note?.id&&!merged.has(draft.note.id))merged.set(draft.note.id,draft);
+          drafts=[...merged.values()];
+          await persistence?.put(key(id),{drafts,migratedLegacy:true});
+          try{await persistence?.delete?.(legacyKey(id));}catch{}
+        }
+      }
+      for(const draft of drafts) {
         if(!draft?.note?.id)continue;
         const current=p.rows.get(draft.note.id);if(current&&(dirty(current)||current.revision))continue;
         const r=row(id,draft.note,draft.payload||null);r.note=clone(draft.note);r.comment=draft.comment;r.saved=draft.saved;r.payload=draft.payload||null;r.conflict=Boolean(draft.conflict);if(r.ui)r.ui.input.value=r.comment;r.error='未保存草稿已恢复，请核对后重试保存。';
@@ -41,8 +52,18 @@ window.PaperAnnotationEditor = { legacyQa:paperLegacyAnnotationQa, create({api,p
     })().finally(()=>{p.loading=null;});return p.loading;
   }
   function checkpoint(p) {
-    const drafts=[...p.rows.values()].filter(dirty).map(r=>({note:r.note,comment:r.comment,saved:r.saved,payload:r.payload,conflict:r.conflict||false}));
-    return persistence?.put(key(p.id),{drafts});
+    const write=async()=>{
+      const existing=await persistence?.get(key(p.id));
+      const merged=new Map((existing?.drafts||[]).filter(d=>d?.note?.id).map(d=>[d.note.id,d]));
+      for(const [noteId,r] of p.rows){
+        if(dirty(r))merged.set(noteId,{note:r.note,comment:r.comment,saved:r.saved,payload:r.payload,conflict:r.conflict||false});
+        else merged.delete(noteId);
+      }
+      await persistence?.put(key(p.id),{drafts:[...merged.values()],migratedLegacy:true});
+    };
+    const result=(p.writing||Promise.resolve()).then(write,write);
+    p.writing=result.catch(()=>{});
+    return result;
   }
   function paint(r) {
     if(!r.ui)return;

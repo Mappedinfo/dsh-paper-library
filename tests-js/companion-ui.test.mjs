@@ -50,7 +50,7 @@ function fixture(t, request) {
   const refreshed = []
   const ui = window.PaperCompanion.create({
     getPaper: () => paper,
-    api: async (action, args) => { calls.push({ action, ...plain(args) }); return request?.(action, args) ?? { enabled, entries: [] } },
+    api: async (action, args) => { calls.push({ action, ...plain(args) }); if (action === 'settings_update') { enabled = args.patch['auto-paper-conversation']; return { value: { 'auto-paper-conversation': enabled }, revision: 2 } } return request?.(action, args) ?? { enabled, entries: [] } },
     persistence: { async patch(_key, value) { enabled = value['auto-paper-conversation'] } },
     refreshAnnotations: async id => { refreshed.push(id); return refreshed.length > 1 },
     toast: message => errors.push(message),

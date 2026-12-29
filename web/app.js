@@ -1755,8 +1755,25 @@ $('feedback-model').addEventListener('change', () => { const model = manualModel
 $('link-open').addEventListener('click', openLink); $('link-form').addEventListener('submit', saveLink); $('link-search').addEventListener('input', debounce(loadLinkTargets));
 function activateGraphNode(event) { const node = event.target.closest('[data-graph-id]'); if (node && node.dataset.nodeType !== 'tag') openPaper(node.dataset.graphId); }
 $('graph-stage').addEventListener('click', activateGraphNode); $('graph-stage').addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activateGraphNode(event); } });
+function shouldHandleGlobalSearchKey(event, env = {}) {
+  if (!event || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey) return false;
+  if (!(event.metaKey || event.ctrlKey) || String(event.key || '').toLowerCase() !== 'k') return false;
+  const target = event.target;
+  const doc = env.document || (typeof document !== 'undefined' ? document : null);
+  if (target?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""], .cm-editor, .cm-content')) return false;
+  if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || ''))) return false;
+  if (env.latexOpen || env.body?.classList?.contains?.('latex-focused') || doc?.body?.classList?.contains?.('latex-focused')) return false;
+  const latexView = doc?.getElementById?.('latex-view');
+  if (latexView && latexView.hidden === false) return false;
+  if (env.boardOpen) {
+    const inBoard = !target || target === (env.body || doc?.body) || target.closest?.('#board-view, .board-view, #board-canvas, .board-canvas') || env.boardCanvasFocused;
+    if (inBoard) return false;
+  }
+  return true;
+}
+window.PaperAppKeyGuards = { shouldHandleGlobalSearchKey };
 document.addEventListener('keydown', async (event) => {
-  if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
+  if (!shouldHandleGlobalSearchKey(event, { latexOpen: latexUI?.isOpen(), boardOpen: boardUI?.isOpen() })) return;
   event.preventDefault();
   if(annotationSaveBusy){toast('批注正在保存，请稍候再检索。',true);return;}
   if(!await dismissAnnotation())return;
@@ -1849,7 +1866,7 @@ async function applyReaderSnapshot(snapshot,legacyChat=false) {
     if (['reader', 'annotations', 'conversation', 'graph'].includes(snapshot.tab)) await switchTab(snapshot.panels && snapshot.tab!=='graph' ? 'reader' : snapshot.tab);
     if(snapshot.paperId!==state.active?.id||!readerSurfaceActive())return;
     if (readingPanels && snapshot.panels) {
-      readingPanels.setSide(snapshot.panels.side);
+      readingPanels.setSide(snapshot.panels.side, { persist: false });
       if(snapshot.panels.annotations)readingPanels.show('annotations');else readingPanels.close('annotations');
       if(snapshot.panels.metadata)workbenchUI?.edit(state.active);else readingPanels.close('metadata');
       if(snapshot.panels.chat)readingPanels.show('chat');else readingPanels.close('chat');
@@ -2525,8 +2542,8 @@ settingsUI = window.PaperLibrarySettings?.create({onLanguageSettings:()=>languag
   const annotationSize=value.annotation_font_size;
   document.documentElement.style.setProperty('--annotation-font-size',`${Number.isInteger(annotationSize)&&annotationSize>=12&&annotationSize<=24?annotationSize:14}px`);
   analysisUI?.applyPreferences(value,descriptor.writable);
-  paperChatUI?.applyPreferences(value,descriptor.writable);
-  companionUI?.applyPreferences(value,descriptor.writable);
+  paperChatUI?.applyPreferences(value,descriptor.writable,descriptor);
+  companionUI?.applyPreferences(value,descriptor.writable,descriptor);
   if(value['reading-panel-side'])readingPanels?.setSide(value['reading-panel-side'],{persist:false});
 }});
 /** Boards are their own files: the shelf lists them and shows which paper each one is linked to. */
@@ -3101,7 +3118,7 @@ window.addEventListener('message', event => {
   });
 }
 // Shared local Lucide decoration survives later label/status updates.
-for(const[id,icon]of [['library-graph-open','waypoints'],['library-graph-refresh','refresh-cw'],['library-graph-fullscreen','layout-dashboard'],['catalog-expand','maximize-2'],['refresh','refresh-cw'],['settings-open','settings'],['settings-expand','layout-dashboard'],['settings-language','languages'],['slides-open','presentation'],['latex-open','file-text'],['board-open','layout-dashboard'],['paper-board-new','plus'],['paper-board-open','layout-dashboard'],['import-open','download'],['export-library','download'],['build-bibliography','file-text'],['catalog-archive','trash-2'],['metadata-open','circle-help'],['metadata-enrich','sparkles'],['ribbon-language','languages'],['ribbon-vocabulary','book-open'],['workspace-library','library'],['paper-datasets','layout-dashboard'],['knowledge-open','file-text'],['language-settings-open','settings'],['language-close','x'],['open-in-pane','panel-left'],['copy-apa','file-text'],['export-bib','download'],['project-new','plus'],['project-edit','pencil'],['project-archive','archive']]){const button=$(id);if(button&&window.PaperIcons){if(button.classList.contains('icon-button'))button.textContent='';window.PaperIcons.decorate(button,icon);}}
+for(const[id,icon]of [['library-graph-open','waypoints'],['library-graph-refresh','refresh-cw'],['library-graph-fullscreen','layout-dashboard'],['catalog-expand','maximize-2'],['refresh','refresh-cw'],['settings-open','settings'],['settings-expand','layout-dashboard'],['settings-language','languages'],['slides-open','presentation'],['latex-open','file-text'],['board-open','layout-dashboard'],['paper-board-new','plus'],['paper-board-open','layout-dashboard'],['import-open','download'],['export-library','download'],['build-bibliography','file-text'],['catalog-archive','trash-2'],['metadata-open','circle-help'],['metadata-enrich','sparkles'],['ribbon-vocabulary','book-open'],['workspace-library','library'],['paper-datasets','layout-dashboard'],['knowledge-open','file-text'],['language-settings-open','settings'],['language-close','x'],['open-in-pane','panel-left'],['copy-apa','file-text'],['export-bib','download'],['project-new','plus'],['project-edit','pencil'],['project-archive','archive']]){const button=$(id);if(button&&window.PaperIcons){if(button.classList.contains('icon-button'))button.textContent='';window.PaperIcons.decorate(button,icon);}}
 for(const tab of document.querySelectorAll('[data-tab]')){const icon={reader:'book-open',annotations:'pencil',conversation:'sparkles',graph:'waypoints'}[tab.dataset.tab];if(icon)window.PaperIcons?.decorate(tab,icon);}
 {
   const hint=workbenchUI?.searchShortcutHint?.(navigator.userAgentData?.platform||navigator.platform||navigator.userAgent)||'Ctrl K';

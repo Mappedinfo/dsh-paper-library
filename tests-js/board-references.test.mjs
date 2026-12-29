@@ -120,7 +120,7 @@ test('the chip codec carries identity only and its preview reads the frozen snap
     assert.deepEqual(await references.source.candidates({ sessionId: 's-1' }, { query: '', signal: new AbortController().signal }), []);
     references.remember('s-1', { ref: token, label: '画板：技术路线', clipboardText: token });
     const candidates = await references.source.candidates({ sessionId: 's-1' }, { query: '路线', signal: new AbortController().signal });
-    assert.deepEqual(candidates, [{ name: '画板：技术路线', value: token }]);
+    assert.deepEqual(candidates, [{ name: '画板：技术路线', label: '画板：技术路线', hint: '画板快照', section: '画板快照', value: token }]);
     assert.deepEqual(await references.source.candidates({ sessionId: 's-2' }, { query: '', signal: new AbortController().signal }), [], 'another session sees nothing');
     assert.deepEqual(references.source.onPick({ session: { sessionId: 's-1' }, candidate: { value: token } }), { insert: { source: 'paper-library-boards', ref: token, label: '画板：技术路线', clipboardText: token } });
     assert.equal(references.source.onPick({ session: { sessionId: 's-2' }, candidate: { value: token } }), undefined);
@@ -160,7 +160,8 @@ test('the bridge places a board chip in the composer without sending anything', 
     setTimeout: fn => { timers.set(++sequence, fn); return sequence },
     clearTimeout: id => timers.delete(id),
   };
-  const scope = { bail: (subject, name, request) => { edits.push({ name, request }); return true } };
+  let currentDraft = '';
+  const scope = {};
   const ctx = {
     sessions: {
       refresh: async () => { operations.push('refresh') },
@@ -170,70 +171,72 @@ test('the bridge places a board chip in the composer without sending anything', 
       list: { getSnapshot: () => ({ current }) },
     },
     conversation: {
-      input: { for: () => ({ state: { getSnapshot: () => state }, notify: () => {} }) },
+      input: {
+        for: () => ({
+          state: { getSnapshot: () => state }, notify: () => {}, focus: () => {},
+          canInsertReferences: () => true,
+          insertReference: (insert, span) => { edits.push({ name: 'reference', reference: insert, span }); state.draft += ` ${insert.clipboardText}`; state.draftRev++; return true; },
+        }),
+        requestDraftInitialization: (_binding, options) => { edits.push({ name: 'text', request: options }); currentDraft = state.draft; state.draft = state.draft ? `${state.draft}\n\n${options.prompt}` : options.prompt; state.draftRev++; return 'applied'; },
+      },
       blocks: { storeFor: () => ({ getSnapshot: () => undefined }) },
     },
-    sidebarRight: { openTab: () => operations.push('tab') },
+    sidebarRight: { openTab: () => operations.push('tab'), openResource: () => operations.push('resource') },
   };
   const bridge = createConversationBridge({ window, ctx, rememberBoardReference: (sessionId, reference) => remembered.push({ sessionId, reference }) });
   const target = { postMessage: (value, origin) => messages.push({ value, origin }) };
   const detach = bridge.attach(target);
-  const frame = () => { for (const [id, fn] of [...frames]) { frames.delete(id); fn() } };
   const action = (action, extra = {}) => {
-    for (const listener of listeners) listener({ source: target, origin: window.location.origin, data: { type: 'paper-library:conversation-action', version: 1, requestId: 'r-1', action, sessionId: 'session-1', ...extra } });
+    for (const listener of listeners) listener({ source: target, origin: window.location.origin, data: { type: 'paper-library:conversation-action', version: 1, requestId: 'r-' + Math.random(), action, sessionId: 'session-1', ...extra } });
   };
   try {
-    // The composer seat for the target session must be mounted, as in a real sidebar.
-    bridge.mountedSession('session-1');
     action('board_draft', { board_id: 'b-0123456789ab', snapshot_id: 'c'.repeat(64), title: '技术路线' });
-    await new Promise(resolve => setImmediate(resolve));
-    frame();
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(operations.filter(value => value.startsWith('open:')), ['open:session-1']);
     assert.equal(remembered.length, 1, 'the chip is remembered for the @ menu');
     assert.equal(remembered[0].reference.label, '画板：技术路线');
-    const inserted = edits.find(edit => edit.name === 'slash/input-insert-text');
-    assert.match(inserted.request.text, /^引用画板：技术路线\n\[\[paper-library-board:v1:b-0123456789ab:c{64}\]\]$/);
-    const chip = edits.find(edit => edit.name === 'slash/input-insert-reference');
-    assert.equal(chip.request.reference.source, 'paper-library-boards');
-    assert.equal(chip.request.reference.ref, `[[paper-library-board:v1:b-0123456789ab:${'c'.repeat(64)}]]`);
-    assert.equal(operations.includes('open:session-1'), true);
-    // Nothing is sent: the bridge only prepares a draft.
+    assert.ok(edits.some(edit => edit.name === 'text' && edit.request.prompt === '引用画板：技术路线'));
+    const chip = edits.find(edit => edit.name === 'reference');
+    assert.equal(chip.reference.source, 'paper-library-boards');
+    assert.equal(chip.reference.ref, `[[paper-library-board:v1:b-0123456789ab:${'c'.repeat(64)}]]`);
     assert.equal(operations.some(value => value.startsWith('send')), false);
+    assert.equal(operations.includes('tab'), false, 'draft handoff never switches sidebar away from paper');
 
-    // Forged or malformed payloads are refused before any input edit.
     edits.length = 0;
     action('board_draft', { board_id: 'not a board', snapshot_id: 'c'.repeat(64), title: 'x' });
     action('board_draft', { board_id: 'b-0123456789ab', snapshot_id: 'short', title: 'x' });
     action('board_draft', { board_id: 'b-0123456789ab', snapshot_id: 'c'.repeat(64), title: '   ' });
     action('board_draft', { board_id: 'b-0123456789ab', snapshot_id: 'c'.repeat(64), title: 'x'.repeat(201) });
     await new Promise(resolve => setImmediate(resolve));
-    frame();
-    await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(edits, [], 'an invalid board reference never reaches the composer');
   } finally { detach(); bridge.dispose(); }
 });
 
-test('the annotation chip path is unchanged by the shared draft writer', async () => {
+test('the annotation chip path inserts a structured chip and trailing question text via public SessionInput', async () => {
   const edits = [];
-  const scope = { bail: (subject, name, request) => { edits.push({ name, request }); return true } };
-  const state = { draft: 'existing note', phase: 'plain', occurrences: [], draftRev: 7 };
+  let state = { draft: 'existing note', phase: 'plain', occurrences: [], draftRev: 7 };
   const ctx = {
     sessions: {
-      binding: () => ({ ctx: scope, session: { getSnapshot: () => ({ removed: false }) } }),
+      binding: () => ({ ctx: {}, session: { getSnapshot: () => ({ removed: false }) } }),
       subagentAddress: () => undefined,
     },
-    conversation: { input: { for: () => ({ state: { getSnapshot: () => state }, notify: () => {} }) }, blocks: { storeFor: () => ({ getSnapshot: () => undefined }) } },
+    conversation: {
+      input: {
+        for: () => ({
+          state: { getSnapshot: () => state }, notify: () => {}, focus: () => {}, canInsertReferences: () => true,
+          insertReference: (reference, span) => { edits.push({ name: 'reference', reference, span }); state = { ...state, draftRev: state.draftRev + 1, occurrences: [...state.occurrences, { ref: reference.ref, length: reference.clipboardText.length }] }; return true; },
+        }),
+        requestDraftInitialization: (_binding, options) => { edits.push({ name: 'text', request: options }); state = { ...state, draft: `${state.draft}\n\n${options.prompt}`, draftRev: state.draftRev + 1 }; return 'applied'; },
+      },
+      blocks: { storeFor: () => ({ getSnapshot: () => undefined }) },
+    },
   };
   const ref = `[[paper-library-ref:v1:paper_a:${'d'.repeat(64)}]]`;
   const applied = appendConversationDraft(ctx, 'session-1', `问题\n${ref}`, { ref, label: '批注 2 条', clipboardText: ref });
   assert.equal(applied, true);
-  assert.equal(edits[0].name, 'slash/input-insert-text');
-  // Only the appended block travels: the existing draft is already in the composer,
-  // which is why the span starts at its end.
-  assert.equal(edits[0].request.text, `\n\n问题\n${ref}`);
-  assert.equal(edits[0].request.span.start, 'existing note'.length);
-  const chip = edits.find(edit => edit.name === 'slash/input-insert-reference');
-  assert.equal(chip.request.reference.source, 'paper-library-annotations');
-  assert.equal(chip.request.reference.ref, ref);
+  assert.equal(edits[0].name, 'text');
+  assert.equal(edits[0].request.prompt, '问题');
+  assert.equal(edits[1].name, 'reference');
+  assert.equal(edits[1].reference.ref, ref);
+  assert.equal(edits[1].span.draftRev, 8);
 });

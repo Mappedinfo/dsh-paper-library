@@ -203,59 +203,46 @@ test('closing refuses to discard a writing-tool draft', async () => {
   f.ui.dispose()
 })
 
-test('the annotation rail keeps drafts without a separate writing panel', async () => {
-  const registered = []; let active = null
-  const setActive = id => {
-    active = id
-    for (const item of registered) item.element.hidden = item.id !== active
-  }
-  const rail = {
-    registerPanel(panel) { registered.push(panel); panel.element.hidden = true },
-    setExternal(value) { if (!value) setActive(null) },
-    show: setActive, close(id) { if (active === id) setActive(null) }, visible: id => active === id,
-  }
+test('DSH collaboration tab hosts manual review and drafts without a shared rail panel', async () => {
+  const registered = []
+  const rail = { registerPanel(panel) { registered.push(panel) }, show() { throw new Error('unexpected shared rail show') }, visible: () => false }
   const f = await fixture(undefined, { review: true, rail })
-  assert.equal(registered.length, 1)
-  assert.equal(registered[0].id, 'latex-ai')
-  assert.equal(registered[0].label, '批注与写作')
-  assert.deepEqual(Array.from(registered[0].aliases), ['latex-review'])
-  const panel = registered[0].element
+  assert.equal(registered.length, 0, 'LaTeX does not register a shared rail panel')
+  const panel = f.ids.get('latex-writing-panel'), paneAi = f.ids.get('latex-pane-ai')
+  assert.equal(panel.parentElement, paneAi)
   const navigator = f.ids.get('latex-navigator'), navToggle = f.ids.get('latex-nav-toggle')
-  assert.equal(panel.hidden, true, 'Rail starts closed until the user opens it')
+  assert.equal(paneAi.hidden, true, 'AI tab starts closed until the user opens it')
+  assert.equal(f.ui.testHooks.state().tab, 'pdf')
   await f.ids.get('latex-ai-open').dispatch('click')
-  assert.equal(panel.hidden, false)
+  assert.equal(paneAi.hidden, false)
+  assert.equal(f.ui.testHooks.state().tab, 'ai')
   assert.equal(navigator.hidden, false)
   await navToggle.dispatch('click')
   assert.equal(navigator.hidden, true)
-  assert.equal(panel.hidden, false, 'Collapsing project navigation keeps annotations visible')
+  assert.equal(paneAi.hidden, false, 'Collapsing project navigation keeps the AI tab visible')
   await navToggle.dispatch('click')
   assert.equal(f.ids.get('latex-review-panel').parentElement, panel)
-  assert.deepEqual(panel.children.map(child => child.id), ['latex-review-panel'])
   assert.equal(f.ids.get('latex-review-open').hidden, true)
   const reviewSwitch = f.ids.get('latex-ai-open')
   assert.equal(reviewSwitch.textContent, '批注与写作')
-  const toolbarItems = navToggle.parentElement.children
-  assert.equal(toolbarItems[toolbarItems.indexOf(navToggle) + 1], reviewSwitch)
-  assert.equal(f.ids.get('latex-review-export-pdf').type, 'button')
-  for (const id of ['latex-writing-history', 'latex-writing-history-body', 'latex-ai-input', 'latex-ai-ask', 'latex-ai-propose', 'latex-ai-add-note', 'latex-ai-scope']) assert.equal(f.ids.has(id), false)
-  assert.doesNotMatch(panel.textContent, /我的批注/)
-  await f.ids.get('latex-source-note').dispatch('click')
-  f.ids.get('latex-review-comment').value = 'Synthetic manual annotation'
-  assert.equal(active, 'latex-ai')
-  assert.equal(f.ids.get('latex-review-composer').hidden, false)
   assert.equal(reviewSwitch.getAttribute('role'), 'switch')
   assert.equal(reviewSwitch.getAttribute('aria-checked'), 'true')
+  assert.equal(f.ids.get('latex-review-export-pdf').type, 'button')
+  await f.ids.get('latex-source-note').dispatch('click')
+  f.ids.get('latex-review-comment').value = 'Synthetic manual annotation'
+  assert.equal(f.ui.testHooks.state().tab, 'ai')
+  assert.equal(f.ids.get('latex-review-composer').hidden, false)
   await reviewSwitch.dispatch('click')
   assert.equal(reviewSwitch.getAttribute('aria-checked'), 'false')
-  assert.equal(active, null)
-  assert.equal(panel.hidden, true)
-  assert.equal(navigator.hidden, false, 'Closing annotations keeps project navigation visible')
+  assert.equal(f.ui.testHooks.state().tab, 'pdf')
+  assert.equal(paneAi.hidden, true)
+  assert.equal(navigator.hidden, false, 'Closing the AI tab keeps project navigation visible')
   await reviewSwitch.dispatch('click')
   assert.equal(reviewSwitch.getAttribute('aria-checked'), 'true')
-  assert.equal(active, 'latex-ai')
+  assert.equal(paneAi.hidden, false)
   assert.equal(f.ids.get('latex-review-comment').value, 'Synthetic manual annotation')
   await f.ui.close()
-  assert.equal(f.ui.isOpen(), true, 'Hiding the combined rail never discards an unfinished manual note')
+  assert.equal(f.ui.isOpen(), true, 'Closing the AI surface never discards an unfinished manual note')
   await f.ids.get('latex-review-cancel').dispatch('click')
   await f.ui.close()
   assert.equal(f.ui.isOpen(), false)
@@ -267,7 +254,7 @@ test('standalone review actions open the same combined preview instead of an add
   assert.equal(f.ui.testHooks.state().tab, 'pdf', 'Opening the writer still starts on its PDF')
   await f.ids.get('latex-source-note').dispatch('click')
   assert.equal(f.ui.testHooks.state().tab, 'ai')
-  assert.equal(f.ids.get('latex-tab-ai').textContent, '批注与写作')
+  assert.equal(f.ids.get('latex-tab-ai').textContent, 'DSH 协作')
   assert.equal(f.ids.get('latex-review-panel').parentElement, f.ids.get('latex-writing-panel'))
   assert.equal(f.ids.has('latex-ai'), false)
   assert.equal(f.ids.get('latex-review-composer').hidden, false)
@@ -1579,7 +1566,7 @@ test('preview actions share a toolbar and switch with the active preview', async
   assert.equal(f.ids.get('latex-media-prev').parentElement.parentElement, bar)
   assert.equal(f.ids.get('latex-page-prev').parentElement.hidden, false)
   assert.equal(f.ids.get('latex-media-prev').parentElement.hidden, true)
-  await f.ids.get('latex-tab-media').dispatch('click')
+  await f.ui.testHooks.openMedia('figures/diagram.png'); await tick()
   assert.equal(f.ids.get('latex-page-prev').parentElement.hidden, true)
   assert.equal(f.ids.get('latex-tool-highlight').parentElement.hidden, true)
   assert.equal(f.ids.get('latex-media-prev').parentElement.hidden, false)
@@ -1597,7 +1584,9 @@ test('media preview opens the project picker and identifies the selected file', 
   const [diagram, reference] = media.querySelectorAll('button');
   await f.ids.get('latex-nav-toggle').dispatch('click');
   assert.equal(navigator.hidden, true);
-  await f.ids.get('latex-tab-media').dispatch('click');
+  await f.ui.testHooks.openMedia(first); await tick();
+  assert.equal(f.ui.testHooks.state().tab, 'media');
+  if (navigator.hidden) await f.ids.get('latex-nav-toggle').dispatch('click');
   assert.equal(navigator.hidden, false);
   assert.equal(f.ids.get('latex-nav-media').getAttribute('aria-selected'), 'true');
   await diagram.dispatch('click'); await tick();

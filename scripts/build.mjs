@@ -16,7 +16,7 @@ await build({
   platform: 'browser',
   target: 'es2022',
   minify: true,
-  external: ['react'],
+  external: ['react', 'react-dom'],
   banner: { js: `window.__ModuleLoader__.load({ id: ${JSON.stringify(packageId)}, factory: (require) => { var module = { exports: {} }; var exports = module.exports;` },
   footer: { js: 'return module.exports; } });' },
 })

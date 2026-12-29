@@ -36,7 +36,7 @@ test('shelf toggles expose separate full-width panels using the original details
   assert.equal(ids.get('latex-version-shelf-panel').hidden, false)
 })
 
-test('settings moves the original export control and retains its click handler', () => {
+test('settings keeps the original export control in place and adds a delegate button', () => {
   const ids = new Map()
   class Element {
     constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.events = {}; this.classList = { toggle() {} }; this.open = false; this.value = '' }
@@ -45,6 +45,7 @@ test('settings moves the original export control and retains its click handler',
     setAttribute(name, value) { this[name] = value }
     removeAttribute(name) { delete this[name] }
     addEventListener(name, fn) { this.events[name] = fn }
+    click() { this.events.click?.() }
     removeEventListener() {}
     showModal() { this.open = true } close() { this.open = false }
   }
@@ -55,9 +56,12 @@ test('settings moves the original export control and retains its click handler',
   const window = { parent: null, location: { origin: 'http://local' }, addEventListener() {}, removeEventListener() {} }; window.parent = window
   vm.runInNewContext(settings, { window, document, setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask })
   const ui = window.PaperLibrarySettings.create({ api: async () => ({}), getLibrary: () => '' })
-  assert.equal(oldParent.children.length, 0)
-  assert.equal(exportButton.parentElement.className, 'settings-maintenance')
-  exportButton.events.click(); assert.equal(clicks, 1)
+  assert.equal(oldParent.children.length, 1)
+  assert.equal(exportButton.parentElement, oldParent)
+  const settingsExport = ids.get('settings-export-library')
+  assert.ok(settingsExport)
+  assert.equal(settingsExport.textContent, '导出文献库 BibLaTeX')
+  settingsExport.events.click(); assert.equal(clicks, 1)
   ui.dispose()
 })
 

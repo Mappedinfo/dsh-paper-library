@@ -123,8 +123,8 @@
 .library-rail-filters>.library-filterbar{border-bottom:0}
 .library-rail-filters .project-bar{flex-wrap:wrap}
 .library-rail-filters .project-bar select{max-width:100%}
-.library-rail-filters+#search-summary{display:block;flex:none;padding:0 10px;font-size:11px}
-.library-rail-filters+#search-summary:empty{display:none}
+.catalog-filter-rail-row+#search-summary{display:block;flex:none;padding:0 10px;font-size:11px}
+.catalog-filter-rail-row+#search-summary:empty{display:none}
 .paper-organization-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;flex-basis:100%}
 .catalog-controls>.paper-organization-filters{flex:0 1 auto}
 .catalog-selection-actions{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;padding-left:6px;border-left:1px solid var(--line,#ddd)}
@@ -201,3 +201,13 @@
 .reading-distribution-placeholder{height:12px;border:1px dashed var(--line);border-radius:3px;background:transparent}
 .reading-distribution:focus-visible{outline:2px solid var(--accent,var(--teal))}
 .paper-entry .reading-distribution{flex-basis:100%;width:100%;margin:4px 0}
+.catalog-filter-rail-row{position:relative;flex:none;min-width:0}
+.catalog-filter-rail-row .library-rail-filters>summary{padding-right:172px}
+.catalog-selection-bar{position:absolute;right:8px;top:0;height:100%;display:flex;align-items:center;gap:4px;padding:0;margin:0;border:0;z-index:2}
+.catalog-selection-bar .catalog-selection-actions{display:inline-flex;align-items:center;flex:none;flex-wrap:nowrap;gap:3px;border-left:0;padding-left:0}
+.catalog-selection-bar .catalog-selection-actions>button,.catalog-selection-bar .catalog-selection-more>summary{padding:1px 7px;font-size:12px;line-height:1.3;min-height:0;height:23px}
+.catalog-selection-more{position:relative}
+.catalog-selection-more>summary{list-style:none;display:inline-flex;align-items:center;cursor:pointer}
+.catalog-selection-more>summary::-webkit-details-marker{display:none}
+.catalog-selection-more-panel{position:absolute;right:0;top:calc(100% + 4px);z-index:45;min-width:148px;display:flex;flex-direction:column;gap:2px;padding:6px;background:var(--dsw-alias-bg-base,var(--bg,#fff));border:1px solid var(--line,#ddd);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.catalog-selection-more-panel>button{width:100%;text-align:left;white-space:nowrap}

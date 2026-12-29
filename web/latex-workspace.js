@@ -148,6 +148,13 @@ window.PaperLatexWorkspace = (() => {
     const sidebarDivider = make('span', 'latex-toolbar-divider'); sidebarDivider.setAttribute('role', 'separator'); sidebarDivider.setAttribute('aria-orientation', 'vertical');
     const navToggle = make('button', 'button subtle paper-switch', '侧边导航'); navToggle.id = 'latex-nav-toggle'; navToggle.type = 'button';
     navToggle.setAttribute('aria-controls', 'latex-navigator'); navToggle.setAttribute('aria-expanded', 'true');
+    const hostFullscreen = make('button', 'button subtle latex-host-fullscreen', '⤢'); hostFullscreen.id = 'latex-host-fullscreen'; hostFullscreen.type = 'button';
+    hostFullscreen.title = '在 DSH 侧栏全屏展开 / 退出全屏'; hostFullscreen.setAttribute('aria-label', '在 DSH 侧栏全屏展开 / 退出全屏');
+    hostFullscreen.style.flex = 'none';
+    hostFullscreen.hidden = !(window.parent && window.parent !== window);
+    hostFullscreen.addEventListener('click', () => {
+      if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'paper-library:sidebar-fullscreen', version: 1 }, window.location.origin);
+    });
     const layoutControls = make('div', 'latex-layout-controls'); layoutControls.setAttribute('role', 'group'); layoutControls.setAttribute('aria-label', '工作区视图');
     const layoutButtons = new Map();
     for (const [mode, label] of [['split', '并排'], ['source', '仅源码'], ['pdf', '仅 PDF']]) {
@@ -495,12 +502,12 @@ window.PaperLatexWorkspace = (() => {
 
     const right = make('section', 'latex-preview-pane'); right.setAttribute('aria-label', '预览与协作');
     const tabs = make('div', 'latex-tabs'); tabs.setAttribute('role', 'tablist');
-    const tabSpecs = rail ? [['pdf', 'PDF'], ['media', '媒体'], ['version', '版本']] : [['pdf', 'PDF'], ['media', '媒体'], ['ai', '批注与写作'], ['version', '版本']];
+    const tabSpecs = [['pdf', 'PDF'], ['ai', 'DSH 协作'], ['version', '版本']];
     const tabButtons = new Map();
     for (const [name, label] of tabSpecs) {
       const button = make('button', 'latex-tab', label); button.id = `latex-tab-${name}`; button.type = 'button';
       button.setAttribute('role', 'tab'); button.setAttribute('aria-controls', `latex-pane-${name}`);
-      button.addEventListener('click', () => { setTab(name); if (name === 'media') showMediaNavigator(); });
+      button.addEventListener('click', () => setTab(name));
       tabButtons.set(name, button); tabs.append(button);
     }
     const buildInfo = make('span', 'latex-build-info'); buildInfo.id = 'latex-build-info';
@@ -522,7 +529,7 @@ window.PaperLatexWorkspace = (() => {
     const darkPdfToggle = make('button', 'button subtle latex-layout-button', '深色 PDF'); darkPdfToggle.id = 'latex-pdf-dark'; darkPdfToggle.type = 'button';
     darkPdfToggle.setAttribute('aria-pressed', 'false'); darkPdfToggle.title = '切换 PDF 页面配色';
     pdfDisplay.append(zoomSelect, spreadToggle, darkPdfToggle);
-    toolbar.append(title, projectSelect, favoriteProject, memoryRetry, mainLabel, saveState, compile, editorFontControls, autoToggle, diagnosticsToggle, navToggle, aiToggle, reviewToggle, sidebarDivider, editorModeSelect, layoutControls, swapPanes, pdfDisplay);
+    toolbar.append(title, projectSelect, favoriteProject, memoryRetry, mainLabel, saveState, compile, editorFontControls, autoToggle, diagnosticsToggle, navToggle, hostFullscreen, aiToggle, reviewToggle, sidebarDivider, editorModeSelect, layoutControls, swapPanes, pdfDisplay);
     const renderState = make('span', 'latex-render-state'); renderState.id = 'latex-render-state'; renderState.setAttribute('role', 'status');
     const pdfTools = make('div', 'latex-pdf-tools');
     for (const [mode, label] of [['select', '选择'], ['highlight', '高亮'], ['underline', '下划线'], ['strikeout', '删除线'], ['comment', '批注'], ['note', '区域']]) {
@@ -553,7 +560,7 @@ window.PaperLatexWorkspace = (() => {
     const errors = make('ul', 'latex-errors'); errors.id = 'latex-errors'; errors.hidden = true;
     panePdf.append(syncHint, preview);
     const paneMedia = make('div', 'latex-pane'); paneMedia.id = 'latex-pane-media'; paneMedia.setAttribute('role', 'tabpanel');
-    paneMedia.setAttribute('aria-labelledby', 'latex-tab-media');
+    paneMedia.setAttribute('aria-label', '媒体预览');
     const mediaHead = make('div', 'latex-preview-head');
     const mediaPick = make('button', 'button subtle', '选择媒体'); mediaPick.id = 'latex-media-pick'; mediaPick.type = 'button';
     mediaPick.setAttribute('aria-controls', 'latex-media');
@@ -569,7 +576,7 @@ window.PaperLatexWorkspace = (() => {
     const mediaPreview = make('div', 'latex-preview'); mediaPreview.id = 'latex-media-preview';
     paneMedia.append(mediaCrumb, mediaInfo, mediaPreview);
 
-    const paneAi = make('div', 'latex-pane'); paneAi.id = 'latex-pane-ai'; paneAi.setAttribute('role', 'tabpanel'); paneAi.hidden = Boolean(rail);
+    const paneAi = make('div', 'latex-pane'); paneAi.id = 'latex-pane-ai'; paneAi.setAttribute('role', 'tabpanel'); paneAi.hidden = true;
     const writingPanel = make('section', 'latex-writing-panel'); writingPanel.id = 'latex-writing-panel'; writingPanel.setAttribute('aria-label', '批注与写作');
     const aiModel = make('select'); aiModel.id = 'latex-ai-model'; aiModel.setAttribute('aria-label', 'DSH 写作模型');
     const writingModelLabel = make('label', 'latex-menu-label', 'DSH 写作模型'); writingModelLabel.htmlFor = aiModel.id;
@@ -762,7 +769,7 @@ window.PaperLatexWorkspace = (() => {
       if (name !== 'pdf') clearPdfSelection();
       tab = name;
       syncPdfDisplay();
-      if (!rail) syncRailToggle();
+      syncRailToggle();
       previewHead.hidden = name !== 'pdf'; pdfTools.hidden = name !== 'pdf'; mediaHead.hidden = name !== 'media';
       for (const [candidate, button] of tabButtons) {
         const active = candidate === name;
@@ -770,7 +777,7 @@ window.PaperLatexWorkspace = (() => {
         button.setAttribute('aria-selected', String(active));
       }
       for (const [candidate, pane] of [['pdf', panePdf], ['media', paneMedia], ['ai', paneAi], ['version', paneVersion]]) pane.hidden = candidate !== name;
-      if (name === 'ai' && project) void aiStatus();
+      if (name === 'ai' && project) { void aiStatus(); void reviewer?.refresh(); }
       if (name === 'version') setVersionMode(version);
       if (name === 'pdf' && pageCount) requestResize();
     }
@@ -1598,7 +1605,7 @@ window.PaperLatexWorkspace = (() => {
       lastBuildOk = project.pdf_present ? true : null;
       autoPaused = false; updateAutoToggle();
       // Whichever surface hosts the collaboration, a project switch re-reads its state.
-      if (tab === 'ai' || rail?.visible?.('latex-ai')) void aiStatus();
+      if (tab === 'ai') void aiStatus();
       notifyContext();
     }
 
@@ -1830,7 +1837,7 @@ window.PaperLatexWorkspace = (() => {
         if (project.pdf_present) await loadLayout(); else setPreviewMessage('这个主入口还没有 PDF；点「编译」生成。');
         say(`已切换主入口 ${path}`);
         void reviewer?.refresh();
-        if (tab === 'ai' || rail?.visible?.('latex-ai')) void aiStatus();
+        if (tab === 'ai') void aiStatus();
       } catch (error) { mainSelect.value = project.main_path; say(`切换入口失败：${error.message}`, true); }
       finally { switching = false; mainSelect.disabled = false; compile.disabled = false; }
     });
@@ -3147,10 +3154,8 @@ window.PaperLatexWorkspace = (() => {
         document.body.classList.add('latex-focused');
         setTab('pdf');
         syncNarrowNavigator();
-        if (rail) {
-          if (userPreferredRail) showRail(true);
-          else if (rail.visible?.('latex-ai') || (!rail.setExternal && tab === 'ai')) showRail(false);
-        }
+        if (userPreferredRail) showRail(true);
+        else showRail(false);
         void refreshWorkspace();
         if (wanted) await selectProject(wanted);
         else { project = null; await renderEmpty(); }
@@ -3179,43 +3184,19 @@ window.PaperLatexWorkspace = (() => {
       notifyContext(true);
     }
 
-    /** Manual annotations and DSH collaboration share one rail and keep their own records. */
-    if (rail?.registerPanel) {
-      try { rail.registerPanel({ id: 'latex-ai', aliases: ['latex-review'], label: '批注与写作', element: writingPanel }); }
-      catch (error) { say(`侧栏不可用：${error.message}`, true); }
-    }
-    function showRail(open, { release = false } = {}) {
+    /** Manual annotations and DSH collaboration live in the built-in AI tab. */
+    function showRail(open) {
       if (!open) cancelAiRun();
-      if (!rail?.setExternal) {
-        if (open) { if (layout === 'source') setLayout('split'); setTab('ai'); void reviewer?.refresh(); }
-        else if (tab === 'ai') setTab('pdf');
-        syncRailToggle();
-        return;
-      }
-      try {
-        if (open) {
-          rail.setExternal(true);
-          rail.show('latex-ai');
-          void aiStatus();
-          void reviewer?.refresh();
-        } else {
-          rail.close('latex-ai');
-          if (release) rail.setExternal(false);
-        }
-        syncRailToggle();
-      } catch (error) { say(`侧栏不可用：${error.message}`, true); }
+      if (open) { if (layout === 'source') setLayout('split'); setTab('ai'); void reviewer?.refresh(); }
+      else if (tab === 'ai') setTab('pdf');
+      syncRailToggle();
     }
-    function syncRailToggle() { aiToggle.setAttribute('aria-checked', String(rail ? Boolean(rail.visible?.('latex-ai')) : tab === 'ai')); }
+    function syncRailToggle() { aiToggle.setAttribute('aria-checked', String(tab === 'ai')); }
     aiToggle.addEventListener('click', () => {
-      const open = rail ? !rail.visible?.('latex-ai') : tab !== 'ai';
+      const open = tab !== 'ai';
       userPreferredRail = open;
       showRail(open);
       if (open) void aiStatus();
-    });
-    // The rail's own × lives in the rail; keep the toolbar toggle honest about it.
-    document.querySelector('.library-pane.shared-reading-sidebar')?.addEventListener('click', event => {
-      if (event.target?.id === 'reading-sidebar-close' || event.target?.closest?.('#reading-sidebar-close')) { cancelAiRun(); syncRailToggle(); }
-      else if (event.target?.id === 'reading-sidebar-side') syncRailToggle();
     });
 
     back.addEventListener('click', () => void close());
@@ -3251,13 +3232,13 @@ window.PaperLatexWorkspace = (() => {
         setTab,
         setEditorMode, setPaneOrder, setLayout,
         showRail,
-        railVisible: () => Boolean(rail?.visible?.('latex-ai')),
+        railVisible: () => tab === 'ai',
         setSplit: (percent, persist) => setSplit(percent, { persist: persist === true }),
         create: (name, starter) => api('latex_ws_create', { name, starter }),
         attachSync: () => api('latex_ws_sync_attach'),
         status: () => refreshWorkspace(),
         state: () => ({
-          project: project?.id || null, file, revision, dirty, pageCount, page, tab, pdfSource: { ...pdfSource }, split: settings.latex_split, editorMode, paneOrder, layout, rail: Boolean(rail), railOpen: Boolean(rail?.visible?.('latex-ai')),
+          project: project?.id || null, file, revision, dirty, pageCount, page, tab, pdfSource: { ...pdfSource }, split: settings.latex_split, editorMode, paneOrder, layout, rail: Boolean(rail), railOpen: tab === 'ai',
           auto: settings.latex_auto_compile !== false, autoPaused, lastBuildOk, root: workspace.root,
           syncCovered: Boolean(workspace.sync?.covered), conflict: Boolean(pendingConflict),
           ai: { available: ai.available, proposal: ai.proposal?.id || null },

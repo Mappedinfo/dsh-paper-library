@@ -17,7 +17,11 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
   new Script(readFileSync(bundle, 'utf8')).runInNewContext({
     window: { location: { origin: 'http://localhost:3080' }, addEventListener: () => {}, removeEventListener: () => {}, __ModuleLoader__: { load: entry => {
       assert.equal(entry.id, '@mappedinfo/dsh-paper-library')
-      plugin = entry.factory(name => { assert.equal(name, 'react'); return react })
+      plugin = entry.factory(name => {
+        if (name === 'react') return react
+        if (name === 'react-dom') return { createPortal: node => node }
+        throw new Error(`Unexpected external module: ${name}`)
+      })
     } } },
   })
   const ctx = {
@@ -28,9 +32,13 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
     sessions: { subagentAddress: () => undefined },
     inputTriggers: { registerSource: source => { sources.push(source); return () => { const index = sources.indexOf(source); if (index >= 0) sources.splice(index, 1) } } },
     slots: {
-      inject: (name, callback) => { assert.ok(['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'conversation.input.overlay', 'conversation.input.dock', 'settings.section'].includes(name)); return callback() },
+      inject: (name, callback) => { assert.ok(['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'conversation.input.overlay', 'conversation.input.dock', 'settings.section', 'conversation.input.reference.icon', 'conversation.user.text.node', 'shell.overlay'].includes(name)); return callback() },
       register: (definition, component) => {
-        const key = definition.name.startsWith('sidebar.right.pane.tab') ? `${definition.name}:${definition.key}` : definition.name === 'conversation.input.dock' ? `dock:${definition.id}` : definition.name === 'settings.section' ? `settings:${definition.id}` : 'mount'
+        const key = definition.name.startsWith('sidebar.right.pane.tab') ? `${definition.name}:${definition.key}`
+          : definition.name === 'conversation.input.dock' ? `dock:${definition.id}`
+          : definition.name === 'shell.overlay' ? `shell:${definition.id}`
+          : definition.name === 'conversation.input.reference.icon' || definition.name === 'conversation.user.text.node' ? `keyed:${definition.name}:${definition.key}`
+          : definition.name === 'settings.section' ? `settings:${definition.id}` : 'mount'
         if (definition.name === 'sidebar.right.pane.tab') bodies.set(definition.key, { definition, component })
         registrations.set(key, { definition, component })
         return () => { registrations.delete(key); bodies.delete(definition.key) }
@@ -81,12 +89,15 @@ test('published client bundle registers entry tabs and preserves hidden slide dr
   assert.deepEqual(guideRows(languageTab), [[19, 'Dictionary', 'language.description']])
   assert.equal(typeof libraryTab.guide[0].icon, 'function')
   assert.equal(typeof canvasTab.guide[0].icon, 'function')
-  // Both reference families are registered on the same trigger, in a stable order.
-  assert.deepEqual(sources.map(source => source.name), ['paper-library-annotations', 'paper-library-boards'])
-  assert.deepEqual(sources.map(source => source.trigger), ['@', '@'])
-  assert.deepEqual(sources.map(source => source.order), [20, 30])
+  assert.deepEqual(Array.from(libraryTab.guide, entry => [entry.id, entry.commandId]), [['library', 'paperLibrary.openLibrary']])
+  for (const tab of [libraryTab, canvasTab, latexTab, slidesTab, languageTab]) assert.ok(tab.guide[0].id && tab.guide[0].commandId)
+  // Both frozen reference families stay registered alongside the live paper reference source.
+  assert.deepEqual(sources.map(source => source.name), ['paper-library-annotations', 'paper-library-boards', 'paper-library-papers'])
+  assert.deepEqual(sources.map(source => source.trigger), ['@', '@', '@'])
+  assert.deepEqual(sources.map(source => source.order), [20, 30, 10])
   assert.equal(sources[0].showGroupTitle, false)
   assert.equal(sources[1].showGroupTitle, false)
+  assert.equal(paperFrame.props.style.minHeight, 0)
   assert.equal(bodies.get(libraryTab.id).definition.key, libraryTab.id)
   assert.equal(bodies.get(canvasTab.id).definition.key, canvasTab.id)
   assert.equal(bodies.get(libraryTab.id).definition.locale, 'paperLibrary')

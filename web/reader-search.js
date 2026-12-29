@@ -197,7 +197,7 @@ window.PaperReaderSearch = (() => {
     input.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();close.click();}else if(event.key==='Enter'&&searchQuery===input.value.trim()&&hits.length){event.preventDefault();move(event.shiftKey?-1:1);}});
     function hidePDF(){if(!panels)cancelSearch();pdfForm.hidden=true;document.body.classList.remove('pdf-search-open');pdfToggle.setAttribute('aria-expanded','false');update();pdfToggle.focus();}
     function showPDF(){sync();if(pdfToggle.disabled)return;pdfForm.hidden=false;document.body.classList.add('pdf-search-open');pdfToggle.setAttribute('aria-expanded','true');input.focus();input.select();}
-    const keydown=event=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='f'&&!event.altKey&&!event.target.closest('input,textarea,[contenteditable=true]')&&!document.querySelector('dialog[open]')){sync();if(!pdfToggle.disabled){event.preventDefault();showPDF();}}};document.addEventListener('keydown',keydown);
+    const keydown=event=>{if(shouldHandlePdfSearchKey(event)){sync();if(!pdfToggle.disabled){event.preventDefault();showPDF();}}};document.addEventListener('keydown',keydown);
     function sync(){const paper=getPaper(),id=paper?.id||null;if(id!==paperId){paperId=id;cancelSearch();replaceHits();cursor=null;input.value=resultsInput.value='';searchMessage=searchQuery='';precedingSection=null;scanned=total=noText=0;pdfForm.hidden=true;queries.clear();annotationSourceFilter='all';annotationMatch='all';annotationMatches=[];annotationIndex=-1;scopeInput.value='';onAnnotationSearch('');}
       pdfToggle.disabled=!paper?.pdf||Boolean($('toolbar-reader')?.hidden);if(pdfToggle.disabled)pdfForm.hidden=true;document.body.classList.toggle('pdf-search-open',!pdfForm.hidden);pdfToggle.setAttribute('aria-expanded',String(!pdfForm.hidden));
       const nextScope=rail?.dataset.sidebarPanel||'library';if(nextScope!==scope){scope=nextScope;scopeInput.value=queries.get(scope)||'';}
@@ -208,5 +208,17 @@ window.PaperReaderSearch = (() => {
     }
     sync();return {sync,showPDF,clearAnnotationFilter(){queries.delete('annotations');annotationSourceFilter='all';annotationMatch='all';if(scope==='annotations')scopeInput.value='';sync();},filter:group=>{const result=filterThreads(group,queries.get('annotations'),{source:annotationSourceFilter,match:annotationMatch});const selected=annotationMatches[annotationIndex]?.id;annotationMatches=[...result.notes.map((note,index)=>({id:note.id,offset:Math.floor(index/40)*40})),...result.unlinked.map(note=>({id:note.id,offset:0}))];annotationIndex=selected?annotationMatches.findIndex(note=>note.id===selected):-1;updateAnnotationNav();return result;},dispose(){disposed=true;cancelSearch();document.removeEventListener('keydown',keydown);document.body.classList.remove('pdf-search-open');scopeToggle.remove();scopeForm.remove();pdfToggle.remove();pdfForm.remove();}};
   }
-  return {create,filterThreads};
+  function shouldHandlePdfSearchKey(event, doc = document) {
+    if (!event || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey) return false;
+    if (!(event.metaKey || event.ctrlKey) || String(event.key || '').toLowerCase() !== 'f') return false;
+    const target = event.target;
+    if (target?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""], .cm-editor')) return false;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName || ''))) return false;
+    if (doc?.body?.classList?.contains?.('latex-focused') || doc?.body?.classList?.contains?.('board-focused')) return false;
+    if (doc?.getElementById?.('latex-view')?.hidden === false) return false;
+    if (doc?.getElementById?.('board-view')?.hidden === false) return false;
+    if (doc?.querySelector?.('dialog[open]')) return false;
+    return true;
+  }
+  return {create,filterThreads,shouldHandlePdfSearchKey};
 })();

@@ -218,7 +218,7 @@ test('handwriting handoff accepts blank boards, full worker dimensions and Unico
 function environment({ modern = false } = {}) {
   const listeners = new Set(), frames = new Map(), timers = new Map(), messages = []
   let sequence = 0, current = 'source', state = { draft: '', phase: 'plain', occurrences: [], attachmentIds: [], draftRev: 1 }
-  const operations = [], inputEdits = [], tabOptions = []
+  const operations = [], inputEdits = [], refInserts = [], draftWrites = [], tabOptions = [], resourceOptions = []
   const window = {
     location: { origin: 'http://localhost:3080' },
     addEventListener: (_, listener) => listeners.add(listener),
@@ -229,8 +229,20 @@ function environment({ modern = false } = {}) {
     clearTimeout: id => timers.delete(id),
   }
   let block, applied = true
-  const scope = { bail: (subject, name, request) => { assert.equal(subject, scope, 'Input edits must dispatch with the exact Session context subject'); inputEdits.push({ name, request }); return applied ? true : undefined } }
+  const scope = {}
   const binding = { ctx: scope, session: { getSnapshot: () => ({ removed: false }) } }
+  const sessionInput = {
+    state: { getSnapshot: () => state },
+    focus: () => {},
+    notify: (level, text) => { inputEdits.push({ name: 'notify', request: { level, text } }) },
+    canInsertReferences: () => !['adjudicating', 'submitting', 'sending'].includes(state.phase) && !block,
+    insertReference: (insert, span) => {
+      refInserts.push({ insert, span })
+      if (!applied) return false
+      state = { ...state, draft: `${state.draft}${state.draft ? ' ' : ''}${insert.clipboardText} `, draftRev: state.draftRev + 1, occurrences: [...state.occurrences, { ref: insert.ref, offset: state.draft.length, length: insert.clipboardText.length }] }
+      return true
+    },
+  }
   const ctx = {
     sessions: {
       refresh: async () => { operations.push('refresh') },
@@ -240,10 +252,22 @@ function environment({ modern = false } = {}) {
       list: { getSnapshot: () => ({ current }) },
     },
     conversation: {
-      input: { for: actx => { assert.equal(actx, scope); return { state: { getSnapshot: () => state } } } },
+      input: {
+        for: actx => { assert.equal(actx, scope); return sessionInput },
+        requestDraftInitialization: (target, options) => {
+          assert.equal(target, binding)
+          draftWrites.push({ prompt: options.prompt, whenDraftExists: options.whenDraftExists })
+          if (!applied) return 'blocked'
+          state = { ...state, draft: state.draft ? `${state.draft}\n\n${options.prompt}` : options.prompt, draftRev: state.draftRev + 1 }
+          return 'applied'
+        },
+      },
       blocks: { storeFor: () => ({ getSnapshot: () => block }) },
     },
-    sidebarRight: { openTab: (kind, options) => { operations.push(`tab:${current}:${kind}`); tabOptions.push({ kind, options }) } },
+    sidebarRight: {
+      openTab: (kind, options) => { operations.push(`tab:${current}:${kind}`); tabOptions.push({ kind, options }) },
+      openResource: (address, options) => { resourceOptions.push({ address, options }) },
+    },
   }
   if (modern) {
     let retained = false, refreshes = 0
@@ -271,24 +295,21 @@ function environment({ modern = false } = {}) {
   }
   const frame = () => { for (const [id, fn] of [...frames]) { frames.delete(id); fn() } }
   const action = (action, extra = {}) => message({ type: 'paper-library:conversation-action', requestId: 'request-1', action, sessionId: 'paper', ...extra })
-  return { window, ctx, bridge, target, detach, message, action, frame, timers, messages, operations, inputEdits, listeners, tabOptions,
+  return { window, ctx, bridge, target, detach, message, action, frame, timers, messages, operations, inputEdits, refInserts, draftWrites, listeners, tabOptions, resourceOptions, getDraft: () => state.draft,
     setState: value => { state = { ...state, ...value } },
     setCurrent: value => { current = value }, setBlock: value => { block = value }, setApplied: value => { applied = value },
   }
 }
 
-test('current DSH opens an existing cold session and holds it through the composer mount', async () => {
+test('current DSH appends the draft while retaining the cold session without stealing the right sidebar tab', async () => {
   const e = environment({ modern: true })
   assert.equal(e.ctx.sessions.binding('paper'), undefined)
   e.action('draft', { text: 'Synthetic paper question' })
   await tick()
-  assert.deepEqual(e.operations, ['refresh', 'refresh', 'retain:paper', 'open:paper'])
-  assert.equal(e.inputEdits.length, 0)
-  e.bridge.mountedSession('paper')
-  e.frame()
-  await tick()
-  assert.deepEqual(e.operations, ['refresh', 'refresh', 'retain:paper', 'open:paper', 'tab:paper:paper-library', 'release:paper'])
-  assert.equal(e.inputEdits[0].request.text, 'Synthetic paper question')
+  assert.deepEqual(e.operations, ['refresh', 'refresh', 'retain:paper', 'open:paper', 'release:paper'])
+  assert.deepEqual(e.draftWrites, [{ prompt: 'Synthetic paper question', whenDraftExists: 'append' }])
+  assert.equal(e.tabOptions.length, 0)
+  assert.equal(e.getDraft(), 'Synthetic paper question')
   assert.equal(e.messages.at(-1).value.ok, true)
   e.bridge.dispose()
 })
@@ -312,104 +333,90 @@ test('only the registered iframe, same origin and supported message version may 
   e.bridge.dispose()
 })
 
-test('draft waits for the target composer and restores the library after the old iframe unmounts', async () => {
+test('draft appends onto an existing draft via host CAS API and never reopens a generic library tab', async () => {
   const e = environment()
+  e.setState({ draft: '已有问题', draftRev: 9 })
   e.action('draft', { text: '第 3 页：这个假设成立吗？' })
   await tick()
   assert.deepEqual(e.operations, ['refresh', 'open:paper'])
-  assert.equal(e.inputEdits.length, 0)
-  e.detach()
-  // Harness restores persisted text when this previously unopened session mounts.
-  e.setState({ draft: '已有问题', draftRev: 9 })
-  const unmount = e.bridge.mountedSession('paper')
-  e.frame()
-  await tick()
-  assert.deepEqual(e.operations, ['refresh', 'open:paper', 'tab:paper:paper-library'])
-  assert.deepEqual(e.inputEdits, [{ name: 'slash/input-insert-text', request: { text: '\n\n第 3 页：这个假设成立吗？', span: { start: 4, end: 4, draftRev: 9 } } }])
+  assert.deepEqual(e.draftWrites, [{ prompt: '第 3 页：这个假设成立吗？', whenDraftExists: 'append' }])
+  assert.equal(e.getDraft(), '已有问题\n\n第 3 页：这个假设成立吗？')
+  assert.equal(e.tabOptions.length, 0)
   assert.equal(e.messages.at(-1).value.ok, true)
   assert.equal(e.timers.size, 0)
-  unmount(); e.bridge.dispose()
+  e.bridge.dispose()
 })
 
-test('appending to chip-bearing drafts uses detect coordinates while leaving attachments and chip values untouched', () => {
+test('appending to chip-bearing drafts preserves existing chips and attachments', () => {
   const e = environment()
   const occurrences = [{ offset: 2, length: 11, ref: 'opaque-file' }, { offset: 14, length: 6, ref: 'opaque-session' }]
   const attachmentIds = ['image-1']
   e.setState({ draft: '看 @paper.pdf  和 @其他会话', occurrences, attachmentIds, draftRev: 23 })
-  const before = e.ctx.conversation.input.for(e.ctx.sessions.binding('paper').ctx).state.getSnapshot()
   appendConversationDraft(e.ctx, 'paper', '引用的原文')
-  const edit = e.inputEdits[0].request
-  assert.equal(edit.span.start, before.draft.length - (11 - 1) - (6 - 1))
-  assert.equal(edit.span.end, edit.span.start)
-  assert.equal(edit.span.draftRev, 23)
-  assert.equal(edit.text, '\n\n引用的原文')
-  assert.equal(before.occurrences, occurrences)
-  assert.equal(before.attachmentIds, attachmentIds)
+  assert.deepEqual(e.draftWrites, [{ prompt: '引用的原文', whenDraftExists: 'append' }])
+  const after = e.ctx.conversation.input.for(e.ctx.sessions.binding('paper').ctx).state.getSnapshot()
+  assert.equal(after.occurrences, occurrences)
+  assert.equal(after.attachmentIds, attachmentIds)
+  assert.ok(after.draft.includes('引用的原文'))
   e.bridge.dispose()
 })
 
 const harness = resolve(process.env.DSH_CHECKOUT ?? join(dirname(fileURLToPath(import.meta.url)), '../../../deepseek-ai/deepseek-harness'))
 const cordisModule = join(harness, 'vendor/cordis/lib/index.js')
-test('actual Cordis dispatch routes the append only to the target session, despite an earlier hidden composer listener', { skip: !existsSync(cordisModule) && 'Set DSH_CHECKOUT to a built Harness checkout' }, async () => {
-  const { Context } = await import(pathToFileURL(cordisModule))
-  const root = new Context()
-  const tag = Symbol('fixture.session')
-  const scope = id => root.extend({ [tag]: id, [Context.filter]: listener => listener[tag] === undefined || listener[tag] === id })
-  const hidden = scope('hidden-a'), target = scope('target-b')
+test('public SessionInput resolver targets the requested retained binding without touching other sessions', () => {
   const drafts = { hidden: 'Hidden draft A.', target: 'Existing draft B.' }
-  try {
-    hidden.on('slash/input-insert-text', ({ text }) => { drafts.hidden += text; return true })
-    target.on('slash/input-insert-text', ({ text }) => { drafts.target += text; return true })
-    const ctx = {
-      sessions: { binding: () => ({ ctx: target, session: { getSnapshot: () => ({ removed: false }) } }), subagentAddress: () => undefined },
-      conversation: {
-        input: { for: () => ({ state: { getSnapshot: () => ({ phase: 'plain', draft: drafts.target, draftRev: 1, occurrences: [] }) } }) },
-        blocks: { storeFor: () => ({ getSnapshot: () => undefined }) },
+  const makeInput = key => ({ state: { getSnapshot: () => ({ phase: 'plain', draft: drafts[key], draftRev: 1, occurrences: [] }) }, focus: () => {} })
+  const inputs = { hidden: makeInput('hidden'), target: makeInput('target') }
+  const bindings = { hidden: { ctx: 'ctx-hidden', session: { getSnapshot: () => ({ removed: false }) } }, target: { ctx: 'ctx-target', session: { getSnapshot: () => ({ removed: false }) } } }
+  const ctx = {
+    sessions: { binding: id => bindings[id], subagentAddress: () => undefined },
+    conversation: {
+      input: {
+        for: actx => actx === 'ctx-hidden' ? inputs.hidden : inputs.target,
+        requestDraftInitialization: (binding, options) => { drafts.target = `${drafts.target}\n\n${options.prompt}`; return 'applied' },
       },
-    }
-    appendConversationDraft(ctx, 'target-b', 'The quoted paper passage.')
-    assert.equal(drafts.hidden, 'Hidden draft A.')
-    assert.equal(drafts.target, 'Existing draft B.\n\nThe quoted paper passage.')
-  } finally { await root.fiber.dispose() }
+      blocks: { storeFor: () => ({ getSnapshot: () => undefined }) },
+    },
+  }
+  appendConversationDraft(ctx, 'target', 'The quoted paper passage.')
+  assert.equal(drafts.hidden, 'Hidden draft A.')
+  assert.equal(drafts.target, 'Existing draft B.\n\nThe quoted paper passage.')
 })
 
-test('command, submission and blocked inputs reject append without changing any draft', () => {
+test('submission and blocked inputs reject append while claimed chip drafts accept it', () => {
   const e = environment()
-  for (const phase of ['claimed', 'adjudicating', 'submitting']) {
+  for (const phase of ['adjudicating', 'submitting', 'sending']) {
     e.setState({ draft: '/model pending', phase })
     assert.throws(() => appendConversationDraft(e.ctx, 'paper', 'new note'), /现有草稿已保留/)
   }
+  e.setState({ draft: '/model pending', phase: 'claimed' })
+  assert.equal(appendConversationDraft(e.ctx, 'paper', 'new note'), true)
   e.setState({ phase: 'plain' }); e.setBlock({ reason: '模型尚未加载' })
   assert.throws(() => appendConversationDraft(e.ctx, 'paper', 'new note'), /模型尚未加载/)
-  assert.equal(e.inputEdits.length, 0)
+  assert.equal(e.draftWrites.length, 1)
   e.setBlock(undefined); e.setApplied(false)
-  assert.throws(() => appendConversationDraft(e.ctx, 'paper', 'new note'), /刚刚发生变化/)
+  assert.throws(() => appendConversationDraft(e.ctx, 'paper', 'new note'), /现有草稿已保留/)
   e.bridge.dispose()
 })
 
-test('open has no composer mutation and respects a later user navigation', async () => {
+test('open completes immediately without composer mutation or sidebar tab switching', async () => {
   const e = environment()
   e.action('open')
   await tick()
-  e.bridge.mountedSession('paper')
-  e.setCurrent('other')
-  e.frame()
-  await tick()
   assert.deepEqual(e.operations, ['refresh', 'open:paper'])
-  assert.equal(e.inputEdits.length, 0)
-  assert.equal(e.messages.at(-1).value.ok, false)
-  assert.match(e.messages.at(-1).value.error, /已取消/)
+  assert.equal(e.draftWrites.length, 0)
+  assert.equal(e.tabOptions.length, 0)
+  assert.equal(e.messages.at(-1).value.ok, true)
   e.bridge.dispose()
 })
 
 test('same-frame duplicate request IDs replay results without a second insertion', async () => {
   const e = environment()
-  e.bridge.mountedSession('paper')
   e.action('draft', { text: 'one note' }); e.action('draft', { text: 'one note' })
-  await tick(); e.frame(); await tick()
+  await tick()
   e.action('draft', { text: 'one note' })
   await tick()
-  assert.equal(e.inputEdits.length, 1)
+  assert.equal(e.draftWrites.length, 1)
   assert.deepEqual(e.messages.at(-1).value, e.messages.at(-2).value)
   e.bridge.dispose()
 })
@@ -422,37 +429,36 @@ test('missing sessions, invalid actions, and invalid draft payloads leave naviga
   await tick()
   assert.equal(e.messages.length, 3)
   assert.ok(e.messages.every(message => message.value.ok === false))
-  assert.equal(e.inputEdits.length, 0)
+  assert.equal(e.draftWrites.length, 0)
   assert.ok(e.operations.every(operation => operation === 'refresh'))
   e.bridge.dispose()
 })
 
-test('navigation timeout reports recovery and plugin disposal releases its listener and timers', async () => {
+test('reference navigation timeout cleans up and plugin disposal releases its listener and timers', async () => {
   const e = environment()
+  const hash = 'a'.repeat(64)
+  const timedOut = e.bridge.openReference({ sessionId: 'source', paperId: 'paper-1', page: 3, snapshot_id: hash })
+  const check = assert.rejects(timedOut, /超时/)
+  for (const fn of e.timers.values()) fn()
+  await check
+  assert.equal(e.timers.size, 0)
+  assert.equal(e.resourceOptions.length, 1)
   e.action('open')
   await tick()
-  for (const fn of e.timers.values()) fn()
-  await tick()
-  assert.match(e.messages.at(-1).value.error, /从右侧栏打开文献库/)
-  assert.equal(e.timers.size, 0)
-  e.action('open', { requestId: 'again' })
-  await tick()
-  const before = e.messages.length
+  const pending = e.bridge.openReference({ sessionId: 'paper', paperId: 'paper-1', page: 3, snapshot_id: hash })
+  const rejected = assert.rejects(pending, /文献库插件已卸载/)
   e.bridge.dispose()
-  await tick()
+  await rejected
   assert.equal(e.listeners.size, 0)
   assert.equal(e.timers.size, 0)
-  assert.equal(e.messages.length, before)
 })
 
-test('a terminal navigation result reaches the replacement frame once and never repeats on later mounts', async () => {
+test('a terminal navigation failure reaches a replacement frame once and never repeats on later mounts', async () => {
   const e = environment()
+  e.setState({ phase: 'submitting' })
   e.action('draft', { text: 'My annotation' })
-  await tick()
   e.detach()
-  e.setState({ phase: 'claimed' })
-  e.bridge.mountedSession('paper')
-  e.frame(); await tick()
+  await tick()
   const replacement = { postMessage: (value, origin) => e.messages.push({ value, origin }) }
   const detach = e.bridge.attach(replacement)
   e.message({ type: 'paper-library:ready' }, replacement)
@@ -471,16 +477,14 @@ test('a terminal navigation result reaches the replacement frame once and never 
   e.bridge.dispose()
 })
 
-test('a replacement frame already ready receives the terminal result without another handshake', async () => {
+test('an unmounting source frame still delivers the completed result to a ready replacement frame', async () => {
   const e = environment()
   e.action('open')
-  await tick()
   e.detach()
   const replacement = { postMessage: (value, origin) => e.messages.push({ value, origin }) }
   e.bridge.attach(replacement)
   e.message({ type: 'paper-library:ready' }, replacement)
-  e.bridge.mountedSession('paper')
-  e.frame(); await tick()
+  await tick()
   assert.equal(e.messages.at(-1).value.relay, true)
   assert.equal(e.messages.at(-1).value.ok, true)
   e.bridge.dispose()
@@ -578,34 +582,33 @@ test('up to 1000 annotation identities and revisions restore without retaining n
   assert.throws(() => readerSnapshot({ paperId: 'paper-1', page: 1, chatContext: { annotationRefs: [{ id: 'note', version: 'stale?' }] } }), /版本/)
 })
 
-test('the bridge transfers canonical draft tokens as chips and rejects mismatched snapshot identity', async () => {
+test('the bridge transfers canonical draft tokens as structured chips and rejects mismatched snapshot identity', async () => {
   const e = environment()
   const hash = 'a'.repeat(64), ref = `[[paper-library-ref:v1:paper-1:${hash}]]`
   const reference = { ref, label: '批注 3 条', clipboardText: ref }
-  e.bridge.mountedSession('paper')
   e.action('draft', { text: 'Readable snapshot', draft_text: `${ref}\n\n我的问题`, reference, snapshot_id: hash })
-  await tick(); e.frame(); await tick()
-  assert.equal(e.inputEdits[0].name, 'slash/input-insert-text')
-  assert.equal(e.inputEdits[0].request.text, `${ref}\n\n我的问题`)
-  assert.equal(e.inputEdits[1].name, 'slash/input-insert-reference')
-  assert.equal(e.inputEdits[1].request.reference.ref, ref)
+  await tick()
+  assert.equal(e.refInserts.length, 1)
+  assert.equal(e.refInserts[0].insert.ref, ref)
+  assert.equal(e.refInserts[0].insert.source, 'paper-library-annotations')
+  assert.equal(e.draftWrites.at(-1).prompt, '我的问题')
   e.action('draft', { requestId: 'wrong', text: 'Readable snapshot', draft_text: ref, reference, snapshot_id: 'b'.repeat(64) })
   await tick()
   assert.match(e.messages.at(-1).value.error, /快照不一致/)
-  assert.equal(e.inputEdits.length, 2)
+  assert.equal(e.refInserts.length, 1)
   e.bridge.dispose()
 })
 
-test('reference page navigation waits for an authorized ready iframe and never edits a composer', async () => {
+test('reference page navigation uses an existing ready reader or opens the paper resource without touching composer', async () => {
   const e = environment()
-  e.setCurrent('paper'); e.bridge.mountedSession('paper')
+  e.setCurrent('paper')
   const pending = e.bridge.openReference({ sessionId: 'paper', paperId: 'paper-1', page: 8, snapshot_id: 'a'.repeat(64) })
-  e.frame(); await pending
-  assert.equal(e.messages.length, 0)
+  assert.equal(e.resourceOptions[0]?.address, 'dsh-resource://paper-library/paper/paper-1')
   e.message({ type: 'paper-library:ready' })
+  await pending
   assert.equal(e.messages.at(-1).value.type, 'paper-library:reference-open')
   assert.equal(e.messages.at(-1).value.page, 8)
-  assert.equal(e.inputEdits.length, 0)
+  assert.equal(e.draftWrites.length, 0)
   e.setCurrent('other')
   await assert.rejects(e.bridge.openReference({ sessionId: 'paper', paperId: 'paper-1', page: 8, snapshot_id: 'a'.repeat(64) }), /其他对话/)
   e.bridge.dispose()
@@ -634,13 +637,14 @@ test('each sidebar tab restores only its own reading snapshot', () => {
   e.bridge.dispose()
 })
 
-test('the reader may ask for a split pane, bounded to a paper id', () => {
+test('the reader may ask for a split pane, opened as a reload-safe paper resource address', () => {
   const e = environment()
   e.message({ type: 'paper-library:open-pane', id: 'paper-9' })
-  assert.deepEqual(e.tabOptions, [{ kind: 'paper-library', options: { preferNewPane: true, params: { paper: 'paper-9' } } }])
+  assert.deepEqual(e.resourceOptions, [{ address: 'dsh-resource://paper-library/paper/paper-9', options: { kind: 'paper-library-paper', preferNewPane: true } }])
   e.message({ type: 'paper-library:open-pane', id: '' })
   e.message({ type: 'paper-library:open-pane', id: 'x'.repeat(201) })
-  assert.equal(e.tabOptions.length, 1)
+  assert.equal(e.resourceOptions.length, 1)
+  assert.equal(e.tabOptions.length, 0)
   assert.equal(e.messages.at(-1).value.type, 'paper-library:reader-state-error')
   e.bridge.dispose()
 })
@@ -704,9 +708,8 @@ test('reference jumps land in the pane the reader last touched', async () => {
   e.message({ type: 'paper-library:ready' }, targetB)
   // Without the activity hint the older bridge delivered to the newest frame (B).
   e.message({ type: 'paper-library:reader-state', snapshot: { paperId: 'paper-1', page: 2 } })
-  e.setCurrent('paper'); e.bridge.mountedSession('paper')
-  const pending = e.bridge.openReference({ sessionId: 'paper', paperId: 'paper-1', page: 9, snapshot_id: 'a'.repeat(64) })
-  e.frame(); await pending
+  e.setCurrent('paper')
+  await e.bridge.openReference({ sessionId: 'paper', paperId: 'paper-1', page: 9, snapshot_id: 'a'.repeat(64) })
   assert.equal(b.filter(m => m.value.type === 'paper-library:reference-open').length, 0)
   assert.equal(e.messages.at(-1).value.type, 'paper-library:reference-open')
   assert.equal(e.messages.at(-1).value.page, 9)

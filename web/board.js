@@ -518,6 +518,17 @@
     empty.append(el('strong', null, '空白画板'), el('span', null, '选择形状后点击画布，或把文献拖进来。'));
     stage.replaceChildren(svg, editorLayer, empty);
 
+    const hostFullscreen = el('button', 'button subtle board-host-fullscreen', '⤢');
+    hostFullscreen.type = 'button'; hostFullscreen.id = 'board-host-fullscreen';
+    hostFullscreen.title = '在 DSH 侧栏全屏展开 / 退出全屏';
+    hostFullscreen.setAttribute('aria-label', '在 DSH 侧栏全屏展开 / 退出全屏');
+    hostFullscreen.style.flex = 'none';
+    hostFullscreen.hidden = !(window.parent && window.parent !== window);
+    hostFullscreen.addEventListener('click', () => {
+      if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'paper-library:sidebar-fullscreen', version: 1 }, window.location.origin);
+    });
+    $('board-fullscreen')?.parentNode?.append(hostFullscreen);
+
     const byId = id => board.nodes.find(node => node.id === id);
     const selectedNodes = () => board.nodes.filter(node => selection.has(node.id));
     const currentContext = () => open && ready && boardId ? { kind: 'board', id: boardId, title: board.title || '未命名画板' } : null;
@@ -1225,14 +1236,15 @@
         return;
       }
       if (meta) return;
-      // Typing with a single node selected edits that node. The advertised tool letters only apply
-      // when there is nothing to type into, because an IME needs the printable keys to reach the
-      // editor — otherwise 「便签」 could never be typed after clicking a shape.
+      // With one node selected, tool letters switch tools first; IME composition or other
+      // printable characters enter text editing without losing the first keystroke.
       const single = selectedNodes();
-      if (single.length === 1) {
+      if (single.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
         if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); startTextEdit(single[0]); return; }
-        if (event.isComposing || event.key === 'Process') { event.preventDefault(); startTextEdit(single[0]); return; }
-        if (event.key.length === 1 && !event.ctrlKey && !event.altKey) { event.preventDefault(); startTextEdit(single[0], event.key); return; }
+        if (event.isComposing || event.key === 'Process' || event.keyCode === 229) { event.preventDefault(); startTextEdit(single[0]); return; }
+        const toolKey = TOOL_KEYS[event.key.toLowerCase()];
+        if (toolKey) { event.preventDefault(); setTool(toolKey); return; }
+        if (event.key.length === 1) { event.preventDefault(); startTextEdit(single[0], event.key); return; }
       }
       const next = TOOL_KEYS[event.key.toLowerCase()];
       if (next) setTool(next);

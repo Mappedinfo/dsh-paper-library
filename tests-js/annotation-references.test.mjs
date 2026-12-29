@@ -80,38 +80,67 @@ test('missing and oversized immutable references surface a recoverable error bef
   manager.dispose()
 })
 
-test('programmatic insertion preserves existing text, chips and attachments and guards the new revision', () => {
-  const oldChip = { ref: '@old-file', length: 9, offset: 6 }
-  let state = { phase: 'plain', draft: 'Hello @old-file', draftRev: 7, occurrences: [oldChip], attachmentIds: ['attachment'] }
+test('programmatic insertion preserves existing chips and attachments via public SessionInput APIs', () => {
+  const oldChip = { ref: '@old-file', length: 9, offset: 6, clipboardText: '@old-file' }
+  let state = { phase: 'claimed', draft: 'Hello @old-file', draftRev: 7, occurrences: [oldChip], attachmentIds: ['attachment'] }
   const calls = []
-  const scope = { bail(subject, event, payload) {
-    assert.equal(subject, scope)
-    calls.push({ event, payload })
-    if (event === 'slash/input-insert-text') state = { ...state, draft: state.draft + payload.text, draftRev: 8 }
-    return true
-  } }
-  const ctx = { sessions: { binding: () => ({ ctx: scope, session: { getSnapshot: () => ({ removed: false }) } }), subagentAddress: () => undefined }, conversation: { input: { for: () => ({ state: { getSnapshot: () => state } }) }, blocks: { storeFor: () => ({ getSnapshot: () => undefined }) } } }
-  const oldEnd = state.draft.length - (oldChip.length - 1)
-  appendConversationDraft(ctx, 'paper', `${ref}\n\nQuestion`, reference)
-  assert.equal(calls[0].payload.span.start, oldEnd)
-  assert.equal(calls[1].event, 'slash/input-insert-reference')
-  assert.deepEqual(calls[1].payload.span, { start: oldEnd + 2, end: oldEnd + 2 + ref.length, draftRev: 8 })
+  const scope = {}
+  const input = {
+    state: { getSnapshot: () => state },
+    focus: () => {},
+    canInsertReferences: () => true,
+    insertReference: (ref, span) => {
+      calls.push({ kind: 'reference', ref, span })
+      state = { ...state, draftRev: state.draftRev + 1, occurrences: [...state.occurrences, { ref: ref.ref, length: ref.clipboardText.length, offset: span.start }] }
+      return true
+    },
+  }
+  const ctx = {
+    sessions: { binding: () => ({ ctx: scope, session: { getSnapshot: () => ({ removed: false }) } }), subagentAddress: () => undefined },
+    conversation: {
+      input: {
+        for: () => input,
+        requestDraftInitialization: (_binding, options) => {
+          calls.push({ kind: 'text', options })
+          state = { ...state, draft: `${state.draft}\n\n${options.prompt}`, draftRev: state.draftRev + 1 }
+          return 'applied'
+        },
+      },
+      blocks: { storeFor: () => ({ getSnapshot: () => undefined }) },
+    },
+  }
+  const oldDetectEnd = state.draft.length - (oldChip.length - 1)
+  assert.equal(appendConversationDraft(ctx, 'paper', `${ref}\n\nQuestion`, reference), true)
+  assert.deepEqual(calls.map(c => c.kind), ['reference', 'text'])
+  assert.deepEqual(calls[0].span, { start: oldDetectEnd, end: oldDetectEnd, draftRev: 7 })
+  assert.equal(calls[1].options.prompt, 'Question')
   assert.equal(state.occurrences[0], oldChip)
   assert.deepEqual(state.attachmentIds, ['attachment'])
   assert.throws(() => appendConversationDraft(ctx, 'paper', `${ref}${ref}`, reference), /一次/)
   assert.equal(calls.length, 2)
 })
 
-test('a refused chip decoration keeps a sendable canonical text draft without a second append', () => {
+test('a refused chip decoration keeps a sendable canonical text draft without dropping the token', () => {
   let state = { phase: 'plain', draft: '', draftRev: 1, occurrences: [], attachmentIds: [] }
   const notices = []
-  const scope = { bail(_subject, event, payload) {
-    if (event === 'slash/input-insert-reference') return undefined
-    state = { ...state, draft: payload.text, draftRev: 2 }
-    return true
-  } }
-  const ctx = { sessions: { binding: () => ({ ctx: scope, session: { getSnapshot: () => ({ removed: false }) } }), subagentAddress: () => undefined }, conversation: { input: { for: () => ({ state: { getSnapshot: () => state }, notify: (...args) => notices.push(args) }) }, blocks: { storeFor: () => ({ getSnapshot: () => undefined }) } } }
+  const input = {
+    state: { getSnapshot: () => state },
+    focus: () => {},
+    notify: (...args) => notices.push(args),
+    canInsertReferences: () => true,
+    insertReference: () => false,
+  }
+  const ctx = {
+    sessions: { binding: () => ({ ctx: {}, session: { getSnapshot: () => ({ removed: false }) } }), subagentAddress: () => undefined },
+    conversation: {
+      input: {
+        for: () => input,
+        requestDraftInitialization: (_binding, options) => { state = { ...state, draft: state.draft ? `${state.draft}\n\n${options.prompt}` : options.prompt, draftRev: state.draftRev + 1 }; return 'applied' },
+      },
+      blocks: { storeFor: () => ({ getSnapshot: () => undefined }) },
+    },
+  }
   assert.equal(appendConversationDraft(ctx, 'paper', `${ref}\n\nQuestion`, reference), false)
-  assert.equal(state.draft, `${ref}\n\nQuestion`)
+  assert.ok(state.draft.includes(ref) && state.draft.includes('Question'))
   assert.match(notices[0][1], /保留为文本/)
 })

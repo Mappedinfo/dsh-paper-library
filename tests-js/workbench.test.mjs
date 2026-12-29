@@ -669,7 +669,10 @@ test('plain catalog cells and keyboard select the row before metadata enrichment
  const row=f.element('catalog-table').querySelectorAll('tr').find(node=>node.dataset.paperId==='paper-b');
  await row.dispatch('click',{target:row.children[2]});
  assert.equal(f.state.active.id,b.id);assert.equal(f.element('metadata-enrich').disabled,false);assert.deepEqual(f.opens,[]);
- await row.dispatch('keydown',{target:row,key:'Enter'});assert.equal(f.selections.at(-1),b.id);assert.equal(f.workbench.isTable(),true);
+ await row.dispatch('keydown',{target:row,key:'Enter'});assert.deepEqual(f.opens,[b.id]);assert.equal(f.workbench.isTable(),false);
+ f.workbench.setTable(true);f.opens.length=0;
+ const spaceRow=f.element('catalog-table').querySelectorAll('tr').find(node=>node.dataset.paperId==='paper-b');
+ await spaceRow.dispatch('keydown',{target:spaceRow,key:' '});assert.equal(f.selections.at(-1),b.id);assert.deepEqual(f.opens,[]);assert.equal(f.workbench.isTable(),true);
 });
 
 test('metadata lookup adopts the complete author list in the review draft without another button',async()=>{

@@ -212,7 +212,13 @@ export function readerSnapshot(value) {
   return snapshot
 }
 
-/** Append through Harness's public span edit so existing reference chips and attachments survive. */
+/** Detect coordinates occupy one character per chip while InputState.draft uses clipboard-text length. */
+function detectEndOfDraft(state) {
+  const extra = Array.isArray(state.occurrences) ? state.occurrences.reduce((sum, occurrence) => sum + occurrence.length - 1, 0) : 0
+  return Math.max(0, state.draft.length - extra)
+}
+
+/** Append via public SessionInput APIs: preserves existing chips and attachments and accepts `claimed` phase. */
 export function appendConversationDraft(ctx, sessionId, text, reference, toInsert = annotationReferenceInsert) {
   if (typeof text !== 'string' || !text.trim() || text.length > TEXT_LIMIT) throw new Error('批注文本为空或超过 65,536 个字符')
   const insert = reference === undefined ? undefined : toInsert(reference)
@@ -221,32 +227,38 @@ export function appendConversationDraft(ctx, sessionId, text, reference, toInser
   const binding = ctx.sessions.binding(sessionId)
   if (!binding || binding.session.getSnapshot().removed) throw new Error('这篇论文的 DSH 对话不可用，请重新打开文献')
   if (ctx.sessions.subagentAddress(sessionId) !== undefined) throw new Error('子代理对话不支持接收阅读草稿')
+  if (typeof ctx.conversation.input.requestDraftInitialization !== 'function') throw new Error('宿主会话输入接口尚未就绪，请刷新 DSH 后重试；现有草稿已保留')
   const input = ctx.conversation.input.for(binding.ctx)
   const state = input.state.getSnapshot()
-  if (state.phase !== 'plain') throw new Error('主对话输入框正在处理命令或提交，请完成后再粘贴批注；现有草稿已保留')
+  if (state.phase !== 'plain' && state.phase !== 'claimed') throw new Error('主对话输入框正在处理命令或提交，请完成后再粘贴批注；现有草稿已保留')
   const block = ctx.conversation.blocks.storeFor(sessionId).getSnapshot()
   if (block) throw new Error(`主对话输入框暂不可用：${block.reason}`)
-  // InputState uses clipboard coordinates; a structured chip occupies one detect character.
-  const end = state.draft.length - state.occurrences.reduce((sum, occurrence) => sum + occurrence.length - 1, 0)
-  // Cordis requires the dispatch subject as well as the scoped method receiver;
-  // omitting it broadcasts to other mounted Session input listeners.
-  const applied = binding.ctx.bail(binding.ctx, 'slash/input-insert-text', {
-    text: `${state.draft ? '\n\n' : ''}${text}`,
-    span: { start: end, end, draftRev: state.draftRev },
-  })
-  if (applied !== true) throw new Error('主对话草稿刚刚发生变化，请重试；现有内容已保留')
-  if (insert) {
-    const next = input.state.getSnapshot()
-    const start = end + (state.draft ? 2 : 0) + referenceOffset
-    const inserted = binding.ctx.bail(binding.ctx, 'slash/input-insert-reference', {
-      reference: insert,
-      span: { start, end: start + insert.ref.length, draftRev: next.draftRev },
-    })
-    // A plain canonical token is still a complete, Host-resolvable draft. Do not
-    // reappend it after a decoration race or destroy the user's other inputs.
-    if (inserted !== true) input.notify?.('info', '批注引用已保留为文本，可直接发送；点击引用预览可查看材料')
-    return inserted === true
+  const appendPrompt = prompt => {
+    const status = ctx.conversation.input.requestDraftInitialization(binding, { prompt, whenDraftExists: 'append' })
+    if (status !== 'applied') throw new Error('主对话输入框暂不可用，现有草稿已保留')
   }
+  if (!insert) {
+    appendPrompt(text)
+    input.focus?.()
+    return true
+  }
+  if (typeof input.insertReference !== 'function' || (typeof input.canInsertReferences === 'function' && !input.canInsertReferences())) {
+    throw new Error('主对话输入框暂不可用，现有草稿已保留')
+  }
+  const beforeText = text.slice(0, referenceOffset).replace(/\s+$/, ''), after = text.slice(referenceOffset + insert.ref.length)
+  if (beforeText) appendPrompt(beforeText)
+  const current = input.state.getSnapshot(), end = detectEndOfDraft(current)
+  const inserted = input.insertReference(insert, { start: end, end, draftRev: current.draftRev })
+  const cleanAfter = after.trim() ? after.replace(/^\s+/, '') : ''
+  if (inserted !== true) {
+    // A plain canonical token remains a complete Host-resolvable reference; never drop it.
+    appendPrompt(insert.ref)
+    if (cleanAfter) appendPrompt(cleanAfter)
+    input.notify?.('info', '批注引用已保留为文本，可直接发送；点击引用预览可查看材料')
+    return false
+  }
+  if (cleanAfter) appendPrompt(cleanAfter)
+  input.focus?.()
   return true
 }
 
@@ -265,7 +277,6 @@ export function createConversationBridge({ window, ctx, rememberReference = () =
   let lastActiveTarget = null
   let active = true
   let navigation = null
-  let frameTimer = null
   let terminalRelay = null
   let pendingReference = null
   const post = (target, data) => { if (active) target.postMessage({ ...data, version: VERSION }, origin) }
@@ -283,14 +294,14 @@ export function createConversationBridge({ window, ctx, rememberReference = () =
 
   function relayReference() {
     if (!pendingReference) return
-    // With several panes open, deliver to the pane the reader last touched;
-    // fall back to the most recent ready frame when that pane is gone.
+    // Prefer a visible reader the user already has open so their right-sidebar layout is never disturbed.
     const recent = lastActiveTarget !== null ? frames.get(lastActiveTarget) : undefined
     const target = recent?.ready && recent.visible() ? lastActiveTarget
       : [...frames].reverse().find(([, frame]) => frame.ready && frame.visible())?.[0]
     if (!target) return
     post(target, { type: 'paper-library:reference-open', ...pendingReference })
     pendingReference = null
+    finishNavigation()
   }
 
   function relayResult(target) {
@@ -305,45 +316,28 @@ export function createConversationBridge({ window, ctx, rememberReference = () =
     if (!pending) return
     navigation = null
     window.clearTimeout(pending.timer)
-    if (frameTimer !== null) { window.cancelAnimationFrame(frameTimer); frameTimer = null }
-    if (error) pending.reject(error)
-    else pending.resolve()
-  }
-
-  function scheduleOpen() {
-    if (!active || !navigation || frameTimer !== null || !mounted.has(navigation.sessionId)) return
-    const pending = navigation
-    frameTimer = window.requestAnimationFrame(() => {
-      frameTimer = null
-      if (navigation !== pending || !active) return
-      if (!isMainSession(pending.sessionId)) {
-        finishNavigation(new Error('你已切换到其他对话，文献库导航已取消'))
-        return
-      }
-      try {
-        // Sidebar's own passive mount effect has published its current service binding by this frame.
-        ctx.sidebarRight.openTab('paper-library')
-        // Waiting for the composer mount also lets Harness restore its persisted draft first.
-        if (pending.text !== undefined) appendConversationDraft(ctx, pending.sessionId, pending.text, pending.reference, pending.toInsert)
-        relayReference()
-        finishNavigation()
-      } catch (error) {
-        finishNavigation(error)
-      }
-    })
+    if (error) {
+      pendingReference = null
+      pending.reject(error)
+    } else pending.resolve()
   }
 
   function openSession(sessionId, text, reference, toInsert) {
-    if (navigation) throw new Error('正在打开论文对话，请稍后重试')
+    if (navigation) finishNavigation(new Error('已被新的论文对话导航取代'))
     return new Promise((resolve, reject) => {
-      const timer = window.setTimeout(() => finishNavigation(new Error('论文对话已切换，但文献库面板未能重新打开；请从右侧栏打开文献库')), NAVIGATION_TIMEOUT)
-      navigation = { sessionId, text, reference, toInsert, resolve, reject, timer }
+      const timer = window.setTimeout(() => finishNavigation(new Error('论文引用定位超时，请手动在右侧栏打开该文献查看')), NAVIGATION_TIMEOUT)
+      navigation = { sessionId, resolve, reject, timer }
       try {
         const workspace = workspaceNavigation()
         if (typeof workspace?.openSession === 'function') workspace.openSession(sessionId)
         else if (typeof ctx.sessions.open === 'function') ctx.sessions.open(sessionId)
         else throw new Error('DSH 的会话导航尚未就绪，请稍后重试。')
-        scheduleOpen()
+        // Public SessionInput writes do not wait for a React composer mount; apply while the binding is retained.
+        if (text !== undefined) appendConversationDraft(ctx, sessionId, text, reference, toInsert || annotationReferenceInsert)
+        if (pendingReference) {
+          relayReference()
+          if (pendingReference) ctx.sidebarRight.openResource(paperTabAddress(pendingReference.paperId), { kind: paperTabKind })
+        } else finishNavigation()
       } catch (error) { finishNavigation(error) }
     })
   }
@@ -450,14 +444,10 @@ export function createConversationBridge({ window, ctx, rememberReference = () =
       return
     }
     if (data.type === 'paper-library:open-pane') {
-      // Split view: the reader asks for a second library tab in a new pane, so
-      // two papers stay visible side by side. Page tabs deduplicate within a
-      // pane, so the new tab only coexists when the sidebar can actually split;
-      // otherwise this reveals the existing tab, navigated to the same paper.
+      // A resource tab keyed by dsh-resource:// keeps its paper identity across reloads.
       try {
-        const paper = boundedString(data.id, 200)
-        if (!paper) throw new Error('文献标识无效')
-        ctx.sidebarRight.openTab('paper-library', { preferNewPane: true, params: { paper } })
+        const address = paperTabAddress(data.id)
+        ctx.sidebarRight.openResource(address, { kind: paperTabKind, preferNewPane: true })
       }
       catch (error) { post(event.source, { type: 'paper-library:reader-state-error', error: error.message }) }
       return
@@ -523,11 +513,11 @@ export function createConversationBridge({ window, ctx, rememberReference = () =
       post(target, { type: 'paper-library:open-paper', id: boundedString(paperId, 200) })
       return true
     },
-    /** Consume pending navigation after the target session's composer seat mounts. */
+    /** Keep track of mounted composer seats and flush any pending reference once frames are ready. */
     mountedSession(sessionId) {
       const token = {}
       mounted.set(sessionId, token)
-      scheduleOpen()
+      relayReference()
       return () => { if (mounted.get(sessionId) === token) mounted.delete(sessionId) }
     },
     dispose() {

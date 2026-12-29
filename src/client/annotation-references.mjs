@@ -29,16 +29,43 @@ export function annotationReferenceInsert(reference) {
   return { source: ANNOTATION_SOURCE, ref: reference.ref, label: reference.label, clipboardText: reference.ref }
 }
 
-/** One on-demand preview and at most twelve recent identities, with no document cache. */
+const RECENT_STORAGE_KEY = 'paper-library:recent-annotation-refs:v1'
+const RECENT_LIMIT = 24
+
+/** Persist only opaque identities and short labels so `@` history survives a refresh. */
+function loadRecentCache(storage) {
+  try {
+    const parsed = JSON.parse(storage?.getItem(RECENT_STORAGE_KEY) || '[]')
+    if (!Array.isArray(parsed)) return []
+    const clean = []
+    for (const item of parsed.slice(0, RECENT_LIMIT)) {
+      if (typeof item?.sessionId !== 'string' || !item.sessionId || item.sessionId.length > 200 || typeof item.label !== 'string') continue
+      try { clean.push({ sessionId: item.sessionId, reference: annotationReferenceInsert({ ref: item.ref, label: item.label, clipboardText: item.ref }) }) } catch { /* Skip malformed cache rows. */ }
+    }
+    return clean
+  } catch { return [] }
+}
+
+/** One on-demand preview and bounded recent identities, with no document cache. */
 export function createAnnotationReferences({ window, openPaper, notify }) {
   const listeners = new Set(), recent = new Map()
+  let storage = null
+  try { storage = window?.localStorage || null } catch { storage = null }
+  for (const entry of loadRecentCache(storage)) {
+    recent.set(entry.reference.ref, entry)
+  }
+  while (recent.size > RECENT_LIMIT) recent.delete(recent.keys().next().value)
+  const persistRecent = () => {
+    try { storage?.setItem(RECENT_STORAGE_KEY, JSON.stringify([...recent.values()].slice(-RECENT_LIMIT).map(({ sessionId, reference }) => ({ sessionId, ref: reference.ref, label: reference.label })))) } catch { /* Private mode or quota: in-memory cache still works. */ }
+  }
   let state = null, controller = null, active = true, sequence = 0
   const publish = value => { state = value; for (const listener of listeners) listener() }
   const remember = (sessionId, reference) => {
     const insert = annotationReferenceInsert(reference)
     recent.delete(insert.ref)
     recent.set(insert.ref, { sessionId, reference: insert })
-    while (recent.size > 12) recent.delete(recent.keys().next().value)
+    while (recent.size > RECENT_LIMIT) recent.delete(recent.keys().next().value)
+    persistRecent()
     return insert
   }
   function close() {
@@ -84,11 +111,12 @@ export function createAnnotationReferences({ window, openPaper, notify }) {
   }
   const source = {
     trigger: '@', name: ANNOTATION_SOURCE, order: 20, showGroupTitle: false,
-    async candidates({ sessionId }, { query, signal }) {
+    async candidates({ sessionId }, { query, signal, refreshAfter }) {
+      refreshAfter?.(5000)
       if (signal.aborted) return []
       return [...recent.values()].reverse().filter(item => item.sessionId === sessionId
         && (!query || item.reference.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())))
-        .slice(0, 5).map(({ reference }) => ({ name: reference.label, value: reference.ref }))
+        .slice(0, 5).map(({ reference }) => ({ name: reference.label, label: reference.label, hint: '论文批注快照', section: '批注快照', value: reference.ref }))
     },
     onPick({ session, candidate }) {
       const item = recent.get(candidate.value)
@@ -110,6 +138,7 @@ export function createAnnotationReferences({ window, openPaper, notify }) {
   }
   return {
     source, remember, preview, close,
+    labelFor(ref) { return recent.get(ref)?.reference.label || '论文批注快照' },
     async openPage(page) {
       if (!state?.snapshot || !Number.isSafeInteger(page) || page < 1 || page > 2000) return
       const current = state

@@ -1,7 +1,18 @@
 'use strict';
 window.PaperCompanion={create({api,persistence,getPaper,refreshAnnotations,beforeAsk,toast}){
   let available=false,disposed=false,paperId=null,enabled=false,writable=false,timer,busy=false,again=false,entries=[],savedKey='';
-  let entriesRevision=0,savedReadsFailed=0,savingToggle=false;
+  let entriesRevision=0,savedReadsFailed=0,savingToggle=false,settingsRevision=null;
+  async function writeAutoSetting(requested){
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        return await api('settings_update',{patch:{'auto-paper-conversation':requested},...(settingsRevision!==null?{expected_revision:settingsRevision}:{})});
+      }catch(error){
+        const conflict=error?.status===409||error?.code==='STATE_CONFLICT'||/revision|expected_revision|conflict|已更新|冲突/i.test(String(error?.message||''));
+        if(attempt===0&&conflict){try{const fresh=await api('settings_get');if(fresh?.revision!==undefined)settingsRevision=fresh.revision;}catch{}continue;}
+        throw error;
+      }
+    }
+  }
   const submitting=new Set();
   const operationKey=(id,annotationId)=>JSON.stringify([id,annotationId]);
   const processing=value=>value&&!value.recoverable&&['queued','preparing','sending','accepted'].includes(value.status);
@@ -13,9 +24,9 @@ window.PaperCompanion={create({api,persistence,getPaper,refreshAnnotations,befor
   function show(){toggle.setAttribute('aria-checked',String(enabled));toggle.disabled=!writable||savingToggle;}
   toggle.addEventListener('click',async()=>{
     if(!writable||savingToggle)return;
-    const requested=!enabled;savingToggle=true;show();
-    try{await persistence.patch('preferences',{'auto-paper-conversation':requested});enabled=requested;++entriesRevision;void refresh();}
-    catch(error){toast(error.message,true);}
+    const requested=!enabled;savingToggle=true;enabled=requested;show();
+    try{const result=await writeAutoSetting(requested);if(result?.value)enabled=result.value['auto-paper-conversation']===true;if(result?.revision!==undefined)settingsRevision=result.revision;++entriesRevision;void refresh();}
+    catch(error){enabled=!requested;toast(error.message,true);}
     finally{savingToggle=false;show();}
   });
   function decorate(){
@@ -106,7 +117,8 @@ window.PaperCompanion={create({api,persistence,getPaper,refreshAnnotations,befor
   return {sync,decorate,refresh,available:()=>available&&!disposed,setAvailable(v){
     const wasAvailable=available;available=Boolean(v);
     if(!sync()&&available!==wasAvailable){decorate();if(available)void refresh();}
-  },applyPreferences(value,canWrite){
+  },applyPreferences(value,canWrite,descriptor){
+    if(descriptor?.revision!==undefined)settingsRevision=descriptor.revision;
     const requested=value['auto-paper-conversation']===true,changed=requested!==enabled;
     enabled=requested;writable=canWrite;show();
     if(changed){++entriesRevision;decorate();void refresh();}
