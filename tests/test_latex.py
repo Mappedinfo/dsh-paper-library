@@ -489,3 +489,50 @@ def test_compiling_reports_a_missing_engine_or_bad_timeout(tmp_path):
         request(tmp_path, "latex_compile", id=project["id"], engine="tectonic")
     with pytest.raises(ValueError, match="超时必须在"):
         request(tmp_path, "latex_compile", id=project["id"], timeout_seconds=1)
+
+
+def test_parse_errors_joins_wrapped_fontspec_reason():
+    from dsh_paper_library.latex import _parse_errors
+    output = (
+        "c:/tex/ctex-fontset-fandol.def:100: Package fontspec Error:\n"
+        "  The font \"FandolSong-Regular.otf\" cannot be found.\n\n"
+        "l.100 \\setCJKmainfont\n"
+        "other.sty:12: Undefined control sequence.\n"
+    )
+    parsed = _parse_errors(output)
+    assert parsed == [
+        'c:/tex/ctex-fontset-fandol.def:100: Package fontspec Error: The font "FandolSong-Regular.otf" cannot be found.',
+        "other.sty:12: Undefined control sequence.",
+    ]
+
+
+def test_compile_env_prepends_user_font_dir_and_keeps_default_opentype(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from dsh_paper_library import latex as latex_module
+    font_dir = tmp_path / "fonts" / "opentype" / "fandol"
+    font_dir.mkdir(parents=True)
+    (tmp_path / "fonts" / "FandolSong-Regular.otf").write_bytes(b"synthetic")
+    monkeypatch.delenv("OPENTYPEFONTS", raising=False)
+    monkeypatch.setattr(latex_module, "_default_opentype_fonts", lambda: "DEFAULT_OTF_PATHS")
+    env = latex_module._compile_env(SimpleNamespace(root=tmp_path))
+    parts = env["OPENTYPEFONTS"].split(os.pathsep)
+    assert parts[0].startswith(str(tmp_path / "fonts"))
+    assert "DEFAULT_OTF_PATHS" in parts[1]
+    monkeypatch.setenv("OPENTYPEFONTS", "EXISTING_OTF")
+    env2 = latex_module._compile_env(SimpleNamespace(root=tmp_path))
+    assert env2["OPENTYPEFONTS"].endswith(os.pathsep + "EXISTING_OTF")
+    monkeypatch.delenv("OPENTYPEFONTS", raising=False)
+    monkeypatch.setattr(latex_module, "_default_opentype_fonts", lambda: "")
+    assert "OPENTYPEFONTS" not in latex_module._compile_env(SimpleNamespace(root=tmp_path))
+
+
+def test_compile_env_redirects_unwritable_temp_to_library_private_dir(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from dsh_paper_library import latex as latex_module
+    monkeypatch.setenv("TEMP", "forbidden-temp")
+    monkeypatch.setenv("TMP", "forbidden-temp")
+    monkeypatch.setenv("TEXMFVAR", "forbidden-var")
+    monkeypatch.setattr(latex_module, "_can_write_dir", lambda p: "forbidden" not in str(p))
+    env = latex_module._compile_env(SimpleNamespace(root=tmp_path))
+    assert env["TEMP"] == env["TMP"] == str(tmp_path / ".paper-library" / "tmp")
+    assert env["TEXMFVAR"] == str(tmp_path / ".paper-library" / "texmf-var")

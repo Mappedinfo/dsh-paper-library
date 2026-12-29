@@ -20,6 +20,7 @@ Boundaries that keep it predictable:
 from __future__ import annotations
 
 import difflib
+from functools import lru_cache
 import gzip
 import hashlib
 import json
@@ -638,13 +639,68 @@ def _synctex() -> str:
     raise ValueError("找不到 synctex；它随 TeX Live / MacTeX 一起安装，用于 PDF 与源码互跳")
 
 
-def _compile_env() -> dict:
+@lru_cache(maxsize=1)
+def _default_opentype_fonts() -> str:
+    exe = Path(_latexmk()).parent / ("kpsewhich.exe" if os.name == "nt" else "kpsewhich")
+    if not exe.is_file():
+        return ""
+    try:
+        completed = subprocess.run(
+            [str(exe), "--var-value=OPENTYPEFONTS"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=10, check=False,
+        )
+        return completed.stdout.decode("utf-8", "replace").strip() if completed.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def _extra_font_dir(library=None):
+    if library is not None and getattr(library, "root", None) is not None:
+        return Path(library.root) / "fonts"
+    home = os.environ.get("DSH_HOME", "").strip()
+    return (Path(home) / "paper-library" / "fonts") if home else None
+
+
+def _can_write_dir(path) -> bool:
+    try:
+        directory = Path(path)
+        directory.mkdir(parents=True, exist_ok=True)
+        probe = directory / f".write-probe-{os.getpid()}"
+        with open(probe, "wb"):
+            pass
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _compile_env(library=None) -> dict:
     env = dict(os.environ)
     path = env.get("PATH", "")
     if Path(TEXBIN).is_dir() and TEXBIN not in path.split(os.pathsep):
         env["PATH"] = os.pathsep.join([TEXBIN, path]) if path else TEXBIN
     # Keep the build non-interactive and reproducible for a hung or missing input.
+    lib_root = getattr(library, "root", None) if library is not None else None
     env.setdefault("TEXMFVAR", str(Path.home() / ".texlive" / "texmf-var"))
+    if not _can_write_dir(env["TEXMFVAR"]) and lib_root is not None:
+        env["TEXMFVAR"] = str(Path(lib_root) / ".paper-library" / "texmf-var")
+        _can_write_dir(env["TEXMFVAR"])
+    current_temp = env.get("TEMP") or env.get("TMP") or tempfile.gettempdir()
+    if lib_root is not None and not _can_write_dir(current_temp):
+        fallback_temp = str(Path(lib_root) / ".paper-library" / "tmp")
+        if _can_write_dir(fallback_temp):
+            env["TEMP"] = fallback_temp
+            env["TMP"] = fallback_temp
+            env["TMPDIR"] = fallback_temp
+    font_dir = _extra_font_dir(library)
+    if font_dir is not None and font_dir.is_dir():
+        # OPENTYPEFONTS replaces the whole kpathsea list when set, so keep the
+        # distribution default list and prepend recursive user font directories.
+        # Never clobber defaults with only the user directory when lookup fails.
+        default_fonts = env.get("OPENTYPEFONTS") or _default_opentype_fonts()
+        if default_fonts:
+            env["OPENTYPEFONTS"] = os.pathsep.join([str(font_dir) + "//", default_fonts])
     return env
 
 
@@ -673,7 +729,7 @@ def compile_project(library, id=None, engine="xelatex", timeout_seconds=None, in
     # A verified PDF/SyncTeX pair must come from this invocation, even when an
     # external editor replaced an output which latexmk's cache considers fresh.
     command = [_latexmk()]
-    env = _compile_env()
+    env = _compile_env(library)
     if local_web:
         # 浏览器只编译用户选定的本机稿件。跳过 latexmk 配置脚本，关闭引擎 shell escape。
         command.extend(["-norc", "-no-shell-escape"])
@@ -731,6 +787,11 @@ def compile_project(library, id=None, engine="xelatex", timeout_seconds=None, in
     if timed_out:
         warnings.append(f"latexmk 超过 {timeout} 秒未结束，已停止")
     errors = _parse_errors(output)
+    if exit_code not in (0, None) and any("fontspec" in item.lower() or "cannot be found" in item.lower() for item in errors):
+        font_dir = _extra_font_dir(library)
+        hint = "检测到 fontspec 字体缺失。Fandol 字体已被 TeX Live 移除：新稿件可改用系统字体集（Windows 为 fontset=windows），或"
+        hint += f"将 Fandol 的 .otf 字体文件放入本地字体目录 {font_dir} 后重新编译（插件会自动加入字体搜索路径）。" if font_dir else "将 .otf 字体文件放入资料库 fonts 目录后重新编译。"
+        warnings.append(hint)
     if pdf_relative and row["pdf_path"] != pdf_relative:
         library.db.execute("UPDATE latex_projects SET pdf_path=?,modified=? WHERE id=?", (pdf_relative, now(), row["id"]))
         library.db.commit()
@@ -775,11 +836,25 @@ def compile_project(library, id=None, engine="xelatex", timeout_seconds=None, in
 
 
 def _parse_errors(output: str):
-    """`-file-line-error` lines are the actionable failures; keep them verbatim."""
+    """`-file-line-error` lines are the actionable failures; include wrapped reason text."""
+    lines = output.splitlines()
     found = []
-    for line in output.splitlines():
+    for index, line in enumerate(lines):
         if re.match(r"^.+:\d+:\s", line) or line.startswith("! "):
             cleaned = line.strip()
+            if cleaned.endswith(":"):
+                parts = []
+                for follow in lines[index + 1:index + 6]:
+                    text = follow.strip()
+                    if not text:
+                        continue
+                    if re.match(r"^.+:\d+:\s", follow) or text.startswith("! ") or re.match(r"^l\.\d+", text):
+                        break
+                    parts.append(text)
+                    if len(parts) >= 2:
+                        break
+                if parts:
+                    cleaned = cleaned + " " + " ".join(parts)
             if cleaned and cleaned not in found:
                 found.append(cleaned[:400])
         if len(found) >= 40:

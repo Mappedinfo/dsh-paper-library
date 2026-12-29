@@ -2167,3 +2167,56 @@ test('editor shared memory works through the existing host state API without rel
  assert.equal(records.get('reader:latex-projects:index').value.favorites[0].id,'one');assert.equal(records.get('reader:latex-projects:session:one').value.path,'main.tex');
  assert.ok(!f.calls.some(call=>memoryActions.has(call.action)));f.ui.dispose();
 });
+
+
+test('bold heading extractor only matches standalone bold title lines in document body', async () => {
+  const f = await fixture();
+  const fn = f.window.PaperLatexWorkspace.extractBoldHeadingLines;
+  const text = [
+    '\\newcommand{\\x}{\\textbf{定义内不算}}',
+    '\\begin{document}',
+    '% \\textbf{注释不算}\\par',
+    '\\noindent\\textbf{SOCH 5000 --- 作业标题}\\par',
+    '正文里有 \\textbf{重点词} 但整句不是标题。',
+    '\\noindent\\textbf{第一问：为什么？}',
+    '\\textbf{第二问}',
+    '\\end{document}',
+    '\\textbf{文档后不算}',
+  ].join('\n');
+  const out = Array.from(fn(text), item => ({ title: item.title, line: item.line }));
+  assert.deepEqual(out.map(x => x.title), ['SOCH 5000 — 作业标题', '第一问：为什么？', '第二问']);
+  assert.deepEqual(out.map(x => x.line), [4, 6, 7]);
+  f.ui.dispose();
+});
+
+test('chapter panel offers clickable bold-heading fallback when outline has zero section headings', async () => {
+  const sourceText = [
+    '\\begin{document}',
+    '\\noindent\\textbf{总问题：为什么监管滞后？}\\par',
+    '正文普通句子，含 \\textbf{粗体强调} 不算标题。',
+    '\\noindent\\textbf{子问题一：成本}\\par',
+    '\\end{document}',
+  ].join('\n');
+  const f = await fixture((action, args) => {
+    if (action === 'latex_outline') return { events: [{ kind: 'file', path: 'main.tex', title: 'main.tex', line: 1 }], entries: ['main.tex'], unreferenced: [], entry_scan_complete: true };
+    if (action === 'latex_read') return { path: args.path, content: sourceText, revision: 'rev-bold', bytes: sourceText.length, lines: sourceText.split('\n').length };
+  });
+  await f.ui.testHooks.loadOutline();
+  await tick();
+  const outline = f.ids.get('latex-outline');
+  const buttons = Array.from(outline.querySelectorAll('button[data-path]'));
+  const fallbackButtons = buttons.filter(b => b.dataset.navKind === 'heading');
+  assert.deepEqual(fallbackButtons.map(b => b.textContent), ['总问题：为什么监管滞后？', '子问题一：成本']);
+  assert.deepEqual(fallbackButtons.map(b => b.dataset.line), ['2', '4']);
+  assert.match(outline.textContent, /正文未使用 \\section 标题/);
+  assert.ok(f.calls.filter(call => call.action === 'latex_read').every(call => call.path === 'main.tex'), 'fallback reads only main source file');
+  f.ui.dispose();
+});
+
+test('standard section headings keep normal outline without bold fallback', async () => {
+  const f = await fixture();
+  await f.ui.testHooks.loadOutline();
+  const outline = f.ids.get('latex-outline');
+  assert.equal(outline.querySelector('.latex-outline-fallback-note'), null);
+  f.ui.dispose();
+});

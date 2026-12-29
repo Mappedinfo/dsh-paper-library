@@ -144,6 +144,9 @@ LaTeX 项目的原文件夹不由插件搬动。Windows 不允许文件名含 `<
 - 返回 `ok`、`exit_code`、`timed_out`、`duration_ms`、`pdf_path`、`pages`、
   `errors`（从 `-file-line-error` 与 `! ` 行提取，最多 40 条）、`log_tail`（末尾 32,000 字符）。
 - 编译失败会照实报告：`ok=false`、错误行、日志尾部；已有的 PDF 不会被当成这次的结果。
+  若 TeX 输出把 `fontspec Error:` 等报错原因折到下一行，解析时会拼接后续原因文本，避免只显示半截错误头；检测到字体缺失时还会在 `warnings` 给出可执行的字体目录或字体集提示。
+- **本地字体目录**：资料库根目录下的 `fonts/`（例如 `<资料库>/fonts/opentype/fandol/` 存放 `.otf`）会在编译时自动以递归方式前置到 `OPENTYPEFONTS`，同时保留 TeX 发行版默认的字体搜索列表（系统字体与 Latin Modern 不受影响）。这可用于兼容旧模板显式写的 `fontset=fandol`：Fandol 字体已于 2026-11 被作者从 CTAN 撤下并移出 TeX Live 2026，无法再用 `tlmgr install fandol` 安装。新模板建议不写死 `fontset`（让 `ctex` 按平台自动选 Windows 系统字体或 Yinshui），无需依赖历史字体包。
+- **临时目录与 TeX 缓存回退**：编译前会对 `TEMP`/`TMP` 与 `TEXMFVAR` 做真实写入探测（Windows 完整性标签可能让 ACL 允许但进程实际写不进去）；若不可写且处于资料库上下文，会自动改用资料库 `.paper-library/` 下的 `tmp` 与 `texmf-var` 目录，避免 `xdvipdfmx` 因临时文件/缓存不可写而崩溃（如退出码 `0xC0000409` 或 latexmk `Can't spawn`）。正常环境探测通过时不改变行为。
 - `latex_pdf_pages` 返回几何与文件版本；`latex_pdf_page {id,page?,scale?}` 按请求密度渲染。
   工作台依显示宽度 × 缩放 × `devicePixelRatio` 请求实际像素，支持全宽至 400%，
   去掉原先 `scale ≤2`／160 万像素的清晰度裁减。不会静默降低请求密度。

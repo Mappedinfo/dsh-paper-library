@@ -4,7 +4,7 @@
  * comes from the plugin's theme bridge, so light and dark both read correctly. */
 @font-face { font-family: 'PaperPixel'; src: url('./fonts/silkscreen-regular.ttf') format('truetype'); font-style: normal; font-weight: 400; font-display: swap; }
 #latex-view {
-  --latex-editor-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --latex-editor-font: ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
   --latex-editor-font-size: 13px;
   --latex-editor-line-height: 1.6;
   --latex-syntax-command: light-dark(#195b91, #8ecaff);
@@ -130,7 +130,7 @@ body.latex-focused .workspace[data-sidebar-side=right] .latex-navigator { border
 body.latex-focused #reading-rail-resizer { z-index: 27; }
 /* The rail's own × is only offered in the focused reader by default; this view is focused too. */
 body.latex-focused .reading-sidebar-header #reading-sidebar-close { display: block; padding: 4px; }
-body.latex-focused .reading-sidebar-header { height: 43px; min-height: 43px; box-sizing: border-box; }
+body.latex-focused .reading-sidebar-header { height: auto; min-height: 36px; box-sizing: border-box; }
 body.latex-focused .reading-sidebar-tabs { align-items: center; }
 body.latex-focused .reading-sidebar-tabs .reading-panel-button { height: 30px; padding: 4px 7px; }
 /* Outside the workspace grid (a fixture or a bare host) the surface still owns the viewport. */
@@ -515,7 +515,7 @@ body > #latex-view { height: 100dvh; }
 .latex-visual-editor .latex-visual-heading-1 { font-size: 1.65em; }.latex-visual-editor .latex-visual-heading-2 { font-size: 1.4em; }.latex-visual-editor .latex-visual-heading-3 { font-size: 1.2em; }.latex-visual-editor .latex-visual-heading-4 { font-size: 1.1em; }
 .latex-visual-editor .latex-visual-line-heading { padding-block: 12px 5px; }
 .latex-visual-editor .latex-visual-line-list { padding-inline-start: 18px; }
-.latex-visual-editor .latex-visual-comment { font-family: ui-monospace, monospace; font-size: .9em; color: var(--latex-editor-muted); }
+.latex-visual-editor .latex-visual-comment { font-family: ui-monospace, Consolas, 'PingFang SC', 'Microsoft YaHei', monospace; font-size: .9em; color: var(--latex-editor-muted); }
 .latex-visual-widget { cursor: text; color: var(--latex-editor-ink); }
 .latex-visual-widget:focus-visible { outline: 2px solid var(--latex-active-marker); outline-offset: 2px; }
 .latex-visual-preamble { display: inline-block; font: 12px/1.5 var(--sans); color: var(--latex-editor-muted); border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; margin-bottom: 12px; cursor: pointer; }

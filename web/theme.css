@@ -1522,3 +1522,47 @@ body.board-focused .topbar, body.board-focused .library-pane, body.board-focused
 #paper-tools .reader-control-group.reader-pdf-nav-group::-webkit-scrollbar { display: none; }
 .reader-ribbon { flex-wrap: nowrap; }
 .reader-ribbon > .ribbon-overflow-menu { flex: none; }
+
+/* Rail header: utility buttons on their own row, tab grid on a full-width row below. */
+.reading-sidebar-header,
+body.latex-focused .reading-sidebar-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  height: auto;
+  min-height: 0;
+  padding: 3px 6px 4px;
+  gap: 2px 3px;
+  box-sizing: border-box;
+}
+.reading-sidebar-header > :not(.reading-sidebar-tabs) {
+  order: 1;
+  flex: none;
+}
+.reading-sidebar-header .reading-sidebar-tabs {
+  order: 2;
+  flex: 1 1 100%;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px 2px;
+  min-width: 0;
+  align-items: center;
+  overflow: hidden;
+}
+body .reading-sidebar-tabs > .reading-panel-button,
+body.latex-focused .reading-sidebar-tabs .reading-panel-button {
+  height: 27px;
+  min-height: 27px;
+  max-height: 27px;
+  padding: 3px 2px;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.latex-outline-fallback-note { font-size: 12px; line-height: 1.5; margin: 4px 8px 6px; color: var(--dsw-alias-label-secondary); }
+
+.latex-outline .latex-file-open { white-space: normal; overflow-wrap: anywhere; text-align: left; }

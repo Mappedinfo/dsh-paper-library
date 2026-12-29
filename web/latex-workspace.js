@@ -23,8 +23,25 @@ window.PaperLatexWorkspace = (() => {
   const SPLIT_MIN = 25, SPLIT_MAX = 75;
   const DEFAULT_SETTINGS = { latex_starter: true, latex_auto_compile: true, latex_engine: 'xelatex', latex_theme: 'system', latex_editor_font: 'mono', latex_editor_font_size: 13, latex_editor_background: 'theme', latex_editor_line_height: 'normal', latex_path_font: 'mono', latex_accent: 'system', latex_split: 50, latex_sync_folder: true };
 
+  function extractBoldHeadingLines(text, limit = 100) {
+    const pattern = /^\s*(?:\\(?:noindent|smallskip|medskip|bigskip)\s*)*\\textbf\{([^{}]{1,160})\}\s*(?:\\par)?\s*$/;
+    const out = [], lines = String(text || '').split(/\r?\n/);
+    let inDocument = false;
+    for (let i = 0; i < lines.length && out.length < limit; i++) {
+      const code = lines[i].replace(/(?<!\\)%.*/, '');
+      if (/\\begin\{document\}/.test(code)) { inDocument = true; continue; }
+      if (!inDocument) continue;
+      if (/\\end\{document\}/.test(code)) break;
+      const match = pattern.exec(code);
+      if (!match) continue;
+      const title = match[1].replace(/---/g, '—').replace(/\s+/g, ' ').trim();
+      if (title) out.push({ title, line: i + 1 });
+    }
+    return out;
+  }
+
   const EDITOR_FONTS = [
-    ['mono', '系统等宽', 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'],
+    ['mono', '系统等宽', "ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei', monospace"],
     ['menlo', 'Menlo', 'Menlo, Consolas, ui-monospace, monospace'],
     ['monaco', 'Monaco', 'Monaco, Menlo, ui-monospace, monospace'],
     ['source-code-pro', 'Source Code Pro', '"Source Code Pro", Menlo, Consolas, monospace'],
@@ -1712,8 +1729,31 @@ window.PaperLatexWorkspace = (() => {
       try {
         const result = await api('latex_outline', { id }, { signal: navAbort.signal });
         if (ticket !== navRequest || id !== project?.id || disposed) return;
+        const hasHeading = (result.events || []).some(item => item.kind === 'heading');
+        let boldItems = [];
+        if (!hasHeading && project.main_path) {
+          try {
+            const read = await api('latex_read', { id, path: project.main_path });
+            if (ticket !== navRequest || id !== project?.id || disposed) return;
+            boldItems = extractBoldHeadingLines(read?.content || '').map(item => ({ ...item, path: project.main_path }));
+          } catch {
+            if (ticket !== navRequest || id !== project?.id || disposed) return;
+          }
+        }
         const chapterPaths = new Set();
         outlineList.textContent = '';
+        if (!hasHeading) {
+          const note = make('p', 'latex-nav-hint latex-outline-fallback-note');
+          note.textContent = boldItems.length
+            ? '正文未使用 \\section 标题；以下为加粗标题行的辅助定位（点击跳行，不改源文件）：'
+            : '正文未使用 \\section 标题命令，暂无标准章节树；可用「文件」页签或下方文件入口打开。';
+          outlineList.append(note);
+          for (const item of boldItems) {
+            const row = make('div', 'latex-outline-heading');
+            row.append(sourceButton(item.path, item.title, item.line, 'heading'));
+            outlineList.append(row);
+          }
+        }
         for (const item of result.events || []) {
           if (['file', 'heading'].includes(item.kind) && /\.tex$/i.test(item.path)) chapterPaths.add(item.path);
           const row = make('div', `latex-outline-${item.kind}`);
@@ -1740,7 +1780,8 @@ window.PaperLatexWorkspace = (() => {
         mainSelect.textContent = '';
         for (const path of candidates) { const option = make('option', '', path); option.value = path; mainSelect.append(option); }
         mainSelect.value = project.main_path;
-        navHint.textContent = result.truncated || result.tree_truncated || !result.entry_scan_complete ? '导航达到读取预算，结果可能不完整；可用文件树打开。' : '按已保存源码顺序；宏与条件不展开。';
+        navHint.textContent = result.truncated || result.tree_truncated || !result.entry_scan_complete ? '导航达到读取预算，结果可能不完整；可用文件树打开。'
+          : !hasHeading ? (boldItems.length ? '加粗标题辅助导航（非 \\section 书签）；宏与条件不展开。' : '未使用 \\section 命令，暂无标准章节树。') : '按已保存源码顺序；宏与条件不展开。';
         updateNavigatorActive();
       } catch (error) {
         if (ticket !== navRequest || error.name === 'AbortError') return;
@@ -3225,5 +3266,5 @@ window.PaperLatexWorkspace = (() => {
     dispose() { void rememberProject();clearTimeout(memoryTimer);disposed = true; if (termDialog.open) termDialog.close(); resetCitationDialog(); cancelAiRun({ quiet: true }); clearPublicRetrieval(); cancelTranslation(); reviewer?.dispose(); writingTools?.dispose(); formulas?.destroy(); sourceEditor?.destroy(); cancelReads(); clearRendered(); if (mediaUrl) URL.revokeObjectURL(mediaUrl); resizeObserver?.disconnect(); window.removeEventListener('resize', requestResize); window.removeEventListener('beforeunload', protectDraft);document.removeEventListener('visibilitychange',saveHiddenPosition);window.removeEventListener('pagehide',saveLeavingPosition); document.removeEventListener('selectionchange', pdfSelectionChanged); clearTimeout(timer); clearTimeout(compileTimer); clearTimeout(spellTimer); view.hidden = true; document.body.classList.remove('latex-focused'); },
     };
   }
-  return { create };
+  return { create, extractBoldHeadingLines };
 })();
