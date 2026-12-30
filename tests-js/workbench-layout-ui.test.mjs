@@ -52,6 +52,22 @@ test('searchShortcutHint distinguishes Apple platforms from Windows/Linux', () =
   } finally { f.close(); }
 });
 
+test('reader toolbar splits into labeled sub-groups with unambiguous fit-width labels and idempotent regrouping', { skip: !JSDOM }, () => {
+  const f = boot({ icons: false });
+  try {
+    const readerTools = f.doc.getElementById('toolbar-reader');
+    const labels = () => [...readerTools.querySelectorAll(':scope > .reader-control-group')].map(g => g.getAttribute('aria-label'));
+    assert.deepEqual(labels(), ['PDF 缩放与页面显示', '标注锁定与 AI 镜头', '返回与批注定位']);
+    assert.equal(f.doc.getElementById('reader-zoom-fit').textContent, '适宽');
+    assert.equal(f.doc.getElementById('reader-zoom-percent').placeholder, '100%');
+    const buttonTexts = [...f.doc.getElementById('paper-tools').querySelectorAll('button')].map(b => b.textContent.trim());
+    assert.ok(!buttonTexts.includes('全宽'), 'no duplicate 全宽 button beside the 全宽 placeholder');
+    f.shell.arrangeControls();
+    assert.deepEqual(labels(), ['PDF 缩放与页面显示', '标注锁定与 AI 镜头', '返回与批注定位']);
+    assert.equal(readerTools.querySelectorAll(':scope > .reader-control-group').length, 3, 'regrouping leaves no empty group shells');
+  } finally { f.close(); }
+});
+
 test('library home defaults to compact list and expand toggle switches list/table without opening a PDF', { skip: !JSDOM }, () => {
   const f = boot();
   try {

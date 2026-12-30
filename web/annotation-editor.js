@@ -85,13 +85,11 @@ window.PaperAnnotationEditor = { legacyQa:paperLegacyAnnotationQa, create({api,p
     const expand=node('button','button subtle annotation-remark-expand','展开');expand.type='button';
     expand.setAttribute('aria-controls',input.id);expand.setAttribute('aria-expanded','false');
     let expanded=false,collapsed=(!r.comment.trim()||Boolean(paperLegacyAnnotationQa(r.comment)))&&!r.payload;
-    function paintCollapse(){input.hidden=collapsed;expand.textContent=collapsed?(r.comment.trim()?'编辑原备注':'添加备注'):expanded?'收起':'展开';expand.setAttribute('aria-expanded',String(!collapsed));}
-    function sizeInput(){if(expanded){input.style.height='auto';input.style.height=`${Math.max(240,input.scrollHeight+2)}px`;}}
+    function paintCollapse(){input.hidden=collapsed;expand.textContent=collapsed?(r.comment.trim()?'编辑备注':'添加备注'):'收起';expand.setAttribute('aria-expanded',String(!collapsed));sizeInput();}
+    function sizeInput(){if(input.hidden||!input.scrollHeight)return;const cap=expanded?360:160;input.style.height='auto';input.style.height=`${Math.max(56,Math.min(cap,input.scrollHeight+2))}px`;input.style.overflowY=input.scrollHeight+2>cap?'auto':'hidden';}
     expand.addEventListener('click',()=>{
-      if(collapsed){collapsed=false;paintCollapse();input.focus();return;}
-      if(!input.value.trim()){collapsed=true;expanded=false;paintCollapse();return;}
-      expanded=!expanded;root.classList.toggle('is-expanded',expanded);expand.textContent=expanded?'收起':'展开';expand.setAttribute('aria-expanded',String(expanded));
-      if(expanded)sizeInput();else input.style.height='';
+      if(collapsed){collapsed=false;paintCollapse();input.focus();sizeInput();return;}
+      collapsed=true;paintCollapse();
     });
     const footer=node('div','annotation-inline-status'),status=node('span','small muted'),retry=node('button','button subtle','重试保存');retry.type='button';status.setAttribute('role','status');
     retry.addEventListener('click',()=>void save(r));
@@ -115,8 +113,8 @@ window.PaperAnnotationEditor = { legacyQa:paperLegacyAnnotationQa, create({api,p
     function update(){r.comment=input.value;const revision=++r.revision;r.error=null;paint(r);changed?.();void load(r.id).then(()=>checkpoint(r.paper)).catch(error=>{if(r.revision===revision){r.error=error.message;paint(r);}});if(!composing)schedule(r);}
     input.addEventListener('input',()=>{sizeInput();update();});
     input.addEventListener('blur',()=>{if(!composing&&dirty(r))void save(r);});
-    const heading=node('div','annotation-inline-heading');
-    footer.append(status,retry,compare);heading.append(label,footer,expand);root.append(heading,input);r.ui={root,input,status,retry,compare,open(){collapsed=false;paintCollapse();}};paintCollapse();paint(r);return root;
+    const heading=node('div','annotation-inline-heading'),headingInfo=node('div','annotation-inline-heading-info'),cta=node('div','annotation-note-cta');
+    footer.append(status,retry,compare);headingInfo.append(label,footer);heading.append(headingInfo,expand);root.append(heading,input,cta);r.ui={root,input,status,retry,compare,cta,open(){collapsed=false;paintCollapse();}};paintCollapse();paint(r);return root;
   }
   async function save(r) {
     clearTimeout(r.timer);r.timer=null;
@@ -160,7 +158,7 @@ window.PaperAnnotationEditor = { legacyQa:paperLegacyAnnotationQa, create({api,p
   }
   function mount(card,r) {
     const existing=card.querySelector(':scope > .annotation-comment');existing?.remove();
-    const actions=card.querySelector(':scope > .annotation-actions'),ui=editor(r);if(ui.parentElement!==card)card.insertBefore(ui,actions||null);r.ui.root.querySelector('label').firstChild.textContent=`备注 ${card.dataset.remarkNumber||1}`;r.ui.input.setAttribute('aria-label',`第 ${r.note.page} 页备注 ${card.dataset.remarkNumber||1}`);paint(r);
+    const anchor=card.querySelector(':scope > .annotation-note-tools')||card.querySelector(':scope > .annotation-actions'),ui=editor(r);if(ui.parentElement!==card||ui.nextSibling!==anchor)card.insertBefore(ui,anchor||null);r.ui.root.querySelector('label').firstChild.textContent=`备注 ${card.dataset.remarkNumber||1}`;r.ui.input.setAttribute('aria-label',`第 ${r.note.page} 页备注 ${card.dataset.remarkNumber||1}`);paint(r);
   }
   function decorate() {
     const id=getPaper()?.id;if(!id)return;

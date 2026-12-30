@@ -719,7 +719,8 @@ function renderAnnotations() {
     const meta = el('div', 'annotation-meta'); const pageLink = el('button', 'page-link', `第 ${group ? group.map(part => part.page).join('、') : note.page} 页`); pageLink.dataset.noteAction = 'page';
     const date = el('span', '', displayDate(note.created || note.modified));
     if (note.created && note.modified && note.created !== note.modified) date.title = `最后修改：${displayDate(note.modified)}`;
-    meta.append(pageLink, date, el('span', 'note-type', note.kind === 'ai-feedback' || note.type === 'ai_feedback' || note.ai_generated ? 'AI 生成' : ({highlight:'高亮',underline:'下划线',strikeout:'删除线',note:'便笺',ink:'自由笔画',square:'矩形框'})[note.type] || '批注'));
+    const typeBadge = el('span', 'note-type', note.kind === 'ai-feedback' || note.type === 'ai_feedback' || note.ai_generated ? 'AI 生成' : ({highlight:'高亮',underline:'下划线',strikeout:'删除线',note:'便笺',ink:'自由笔画',square:'矩形框'})[note.type] || '批注');
+    const metaInfo = el('span', 'annotation-meta-info'); metaInfo.append(pageLink, typeBadge, date);
     const metaActions=el('div','annotation-meta-actions');
     const styleFor = part => window.PaperAnnotationStyle?.editor({note:part,paperId:card.dataset.paperId,api,
       isCurrent:()=>state.active?.id===card.dataset.paperId,onSaved:async()=>{
@@ -754,7 +755,7 @@ function renderAnnotations() {
     };
     const translate = group ? null : translateFor(note);
     if (translate) metaActions.append(translate);
-    meta.append(metaActions);
+    meta.append(metaInfo, metaActions);
     card.append(meta);
     const translations=(replies.get(note.id)||[]).filter(reply=>reply.source_kind==='annotation-translation');
     if (sourceText) { const excerpt=el('section','annotation-excerpt'),heading=el('div','annotation-excerpt-heading');heading.append(el('span','small muted','原文'));
@@ -765,8 +766,9 @@ function renderAnnotations() {
       const quote=el('p','annotation-quote',sourceText),expand=el('button','button subtle','展开原文');
       const expanded=state.expandedAnnotationExcerpts ||= new Set(),key=JSON.stringify([state.active.id,note.id]);
       quote.id=`annotation-excerpt-${crypto.randomUUID()}`;expand.type='button';expand.setAttribute('aria-controls',quote.id);
-      const paintExcerpt=()=>{const open=expanded.has(key);quote.classList.toggle('is-collapsed',!open);expand.textContent=open?'收起原文':'展开原文';expand.setAttribute('aria-expanded',String(open));};
+      const paintExcerpt=()=>{const open=expanded.has(key);quote.classList.toggle('is-collapsed',!open);expand.textContent=open?'收起原文':'展开原文';expand.setAttribute('aria-expanded',String(open));const fits=quote.scrollHeight>0&&quote.scrollHeight<=quote.clientHeight+2;expand.hidden=!open&&fits;};
       expand.addEventListener('click',()=>{if(expanded.has(key))expanded.delete(key);else expanded.add(key);paintExcerpt();});
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (expand.isConnected) paintExcerpt(); });
       paintExcerpt();heading.append(expand);excerpt.append(heading,quote);
       if (group) {
         const partsControls = el('details','annotation-part');
@@ -793,12 +795,29 @@ function renderAnnotations() {
     if (note.comment || note.content) card.append(legacyQa(note)||el('p', 'annotation-comment', note.comment || note.content));
     if (note.handwriting) { const handwritten = el('div', 'annotation-handwriting'); handwritten.append(el('p', 'small muted', note.handwriting.transcription_source === 'model' ? '手写便签 · AI 识别待校对' : '手写便签 · 原笔迹已保留')); if (note.handwriting.transcript) handwritten.append(el('p', '', note.handwriting.transcript)); card.append(handwritten); }
     linkedHandwritingUI?.decorate(card,note);
-    const actions = el('div', 'annotation-actions'); const edit = el('button', 'button subtle', '编辑'); edit.dataset.noteAction = 'edit'; const remove = el('button', 'button subtle delete-note', '删除'); remove.dataset.noteAction = 'delete'; const copy = el('button', 'button subtle', '复制原文'); copy.type = 'button'; copy.dataset.noteAction = 'copy-source'; copy.disabled = typeof note.text !== 'string' || !note.text.trim(); copy.title = copy.disabled ? '这条批注没有选中的 PDF 原文' : '仅复制选中的 PDF 原文，不包含评论或 AI 回复'; actions.append(edit, remove, copy);
-    if (note.kind !== 'ai-feedback' && note.type !== 'ai_feedback' && !note.ai_generated) { const handwriting = el('button', 'button subtle', '手写'); handwriting.dataset.noteAction = 'handwriting'; const primary=el('div','annotation-primary-actions');primary.append(handwriting,edit);actions.prepend(primary); const independent=el('button','button subtle','＋ 备注 / 追问');independent.type='button';independent.dataset.noteAction='remark';independent.title='在这处划线下追加备注，保留已有问答';actions.append(independent); if(note.handwriting){const legacy=el('button','button subtle','打开原便签');legacy.dataset.noteAction='handwriting-legacy';actions.append(legacy);} }
-    if (paperChatUI?.available() && note.kind !== 'ai-feedback' && note.type !== 'ai_feedback' && !note.ai_generated) { const selected = (group || [note]).every(part => paperChatUI.hasAnnotation(part.id)); const discuss = el('button', 'button subtle', selected ? '移出提问材料' : '选作提问材料'); discuss.dataset.noteAction = 'discuss'; discuss.title = '可多选批注作为提问材料，再到对话框统一发送；此按钮不会发送消息'; discuss.setAttribute('aria-pressed', String(selected)); actions.append(discuss); }
-    const phrase=(note.text||note.comment||note.content||'').trim();if(phrase&&phrase.length<=200){const entry=el('button','button subtle','词条');entry.type='button';entry.title='匹配百科词条或创建带来源的词条';entry.addEventListener('click',()=>wikiUI.show('encyclopedia',phrase,{paper_id:state.active.id,title:state.active.title,page:note.page,annotation_id:note.id,quote:phrase}));actions.append(entry);}
-    if(tagUI)actions.append(tagUI.editButton(note,state.active.id));
-    card.dataset.remarkNumber='1';card.append(actions);
+    const actions = el('div', 'annotation-actions'), noteTools = el('div', 'annotation-note-tools');
+    noteTools.setAttribute('role', 'group'); noteTools.setAttribute('aria-label', '备注与标签整理');
+    const edit = el('button', 'button subtle', '编辑'); edit.type = 'button'; edit.dataset.noteAction = 'edit'; edit.title = '展开并聚焦上方备注输入框进行编辑';
+    const remove = el('button', 'button subtle delete-note', '删除'); remove.type = 'button'; remove.dataset.noteAction = 'delete';
+    const copy = el('button', 'button subtle', '复制原文'); copy.type = 'button'; copy.dataset.noteAction = 'copy-source'; copy.disabled = typeof note.text !== 'string' || !note.text.trim(); copy.title = copy.disabled ? '这条批注没有选中的 PDF 原文' : '仅复制选中的 PDF 原文，不包含评论或 AI 回复';
+    if (note.kind !== 'ai-feedback' && note.type !== 'ai_feedback' && !note.ai_generated) {
+      const handwriting = el('button', 'button subtle', '手写'); handwriting.type = 'button'; handwriting.dataset.noteAction = 'handwriting'; handwriting.title = '在这处批注上手写补充（需先在工具栏开启批注手写）';
+      const primary = el('div', 'annotation-primary-actions'); primary.append(handwriting, edit); noteTools.append(primary);
+      const independent = el('button', 'button subtle', '＋ 备注 / 追问'); independent.type = 'button'; independent.dataset.noteAction = 'remark'; independent.title = '在这处划线下追加一条新的独立备注，保留已有内容与问答';
+      noteTools.append(independent);
+      if (note.handwriting) { const legacy = el('button', 'button subtle', '打开原便签'); legacy.type = 'button'; legacy.dataset.noteAction = 'handwriting-legacy'; noteTools.append(legacy); }
+    } else noteTools.append(edit);
+    if (tagUI) noteTools.append(tagUI.editButton(note, state.active.id));
+
+    const aiGroup = el('div', 'annotation-action-group'), manageGroup = el('div', 'annotation-action-group');
+    aiGroup.dataset.group = 'knowledge'; aiGroup.setAttribute('role', 'group'); aiGroup.setAttribute('aria-label', '提问材料与词条');
+    manageGroup.dataset.group = 'manage'; manageGroup.setAttribute('role', 'group'); manageGroup.setAttribute('aria-label', '复制原文与删除批注');
+    if (paperChatUI?.available() && note.kind !== 'ai-feedback' && note.type !== 'ai_feedback' && !note.ai_generated) { const selected = (group || [note]).every(part => paperChatUI.hasAnnotation(part.id)); const discuss = el('button', 'button subtle', selected ? '移出提问材料' : '选作提问材料'); discuss.dataset.noteAction = 'discuss'; discuss.title = '可多选批注作为提问材料，再到对话框统一发送；此按钮不会发送消息'; discuss.setAttribute('aria-pressed', String(selected)); aiGroup.append(discuss); }
+    const phrase = (note.text || note.comment || note.content || '').trim(); if (phrase && phrase.length <= 200) { const entry = el('button', 'button subtle', '词条'); entry.type = 'button'; entry.title = '匹配百科词条或创建带来源的词条'; entry.addEventListener('click', () => wikiUI.show('encyclopedia', phrase, { paper_id: state.active.id, title: state.active.title, page: note.page, annotation_id: note.id, quote: phrase })); aiGroup.append(entry); }
+    manageGroup.append(remove, copy);
+    if (aiGroup.childNodes.length) actions.append(aiGroup);
+    actions.append(manageGroup);
+    card.dataset.remarkNumber = '1'; card.append(noteTools, actions);
     const tagStrip=tagUI?.strip(note);if(tagStrip)card.append(tagStrip);
     for(const reply of replies.get(note.id)||[])if(!note.text||reply.source_kind!=='annotation-translation')card.append(replyCard(reply));
     for(const [index,remark]of (remarks.get(note.id)||[]).entries()){

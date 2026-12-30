@@ -43,7 +43,7 @@
     "代码": "Code", "路径": "Paths", "关联": "Related", "编译版本": "Build versions",
     "LaTeX 编译版本": "LaTeX versions", "资料库": "Library", "阅读": "Read", "对话": "Chat",
     "AI": "AI", "翻译": "Translate", "资料": "Info", "检索 Paper Library 文献": "Search Paper Library papers",
-    "预览工具": "Preview tools", "PDF 缩放": "PDF zoom", "PDF 显示": "PDF display", "全宽": "Full width",
+    "预览工具": "Preview tools", "PDF 缩放": "PDF zoom", "PDF 显示": "PDF display", "全宽": "Full width", "适宽": "Fit width",
     "整页": "Fit page", "单页": "Single page", "双页": "Spread", "双栏": "Two columns",
     "深色 PDF": "Dark PDF", "深色": "Dark", "选择": "Pointer", "指针": "Pointer",
     "高亮": "Highlight", "下划线": "Underline", "删除线": "Strikethrough", "矩形": "Rectangle",

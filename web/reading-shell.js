@@ -213,9 +213,9 @@ window.PaperReadingShell = (() => {
     let zoom=1, zoomSaveTimer=null;
     const zoomGroup=node('span',null,'reader-zoom');
     const zoomOut=button('reader-zoom-out','−',()=>setZoom(zoom/1.2));zoomOut.title='缩小';
-    const percent=node('input');percent.id='reader-zoom-percent';percent.type='number';percent.min='25';percent.max='400';percent.step='5';percent.value='';percent.placeholder='全宽';percent.setAttribute('aria-label','PDF 缩放百分比，相对于全宽');percent.title='相对于全宽的缩放百分比（25–400）；全宽随阅读区域自动适配';
+    const percent=node('input');percent.id='reader-zoom-percent';percent.type='number';percent.min='25';percent.max='400';percent.step='5';percent.value='';percent.placeholder='100%';percent.setAttribute('aria-label','PDF 缩放百分比，相对于全宽');percent.title='输入 25–400 的缩放百分比，留空按区域宽度自适应';
     const zoomIn=button('reader-zoom-in','＋',()=>setZoom(zoom*1.2));zoomIn.title='放大';
-    const zoomFit=button('reader-zoom-fit','全宽',()=>{const applied=reader()?.fitToWidth();if(applied!==undefined)zoomChanged(applied);});zoomFit.title='适配当前阅读区域宽度';zoomFit.setAttribute('aria-pressed','true');
+    const zoomFit=button('reader-zoom-fit','适宽',()=>{const applied=reader()?.fitToWidth();if(applied!==undefined)zoomChanged(applied);});zoomFit.title='适配当前阅读区域宽度（全宽）';zoomFit.setAttribute('aria-pressed','true');
     const zoomPage=button('reader-zoom-page','整页',()=>{const applied=reader()?.fitPage();if(applied!==undefined)zoomChanged(applied);});zoomPage.title='完整显示当前页；双页布局适配整组页面';
     function showZoom(){const fit=Math.abs(zoom-1)<.001;percent.value=fit?'':String(Math.round(zoom*100));zoomFit.setAttribute('aria-pressed',String(fit));}
     function zoomChanged(value){if(!Number.isFinite(value))return;zoom=value;showZoom();if(zoomSaveTimer!==null)window.clearTimeout(zoomSaveTimer);if(persistence)zoomSaveTimer=window.setTimeout(()=>{zoomSaveTimer=null;void patchLayout({zoom});},250);}
@@ -598,7 +598,13 @@ window.PaperReadingShell = (() => {
       ribbon.append(ribbonStatus);
 
       const find=$('reader-find');
-      if(readerTools)readerTools.append(zoomGroup,layoutGroup,backPosition,...(find?[find]:[]),locateNotes);
+      if(readerTools){
+        readerTools.append(zoomGroup,layoutGroup,backPosition,...(find?[find]:[]),locateNotes);
+        for(const old of [...readerTools.children])if(old.classList?.contains('reader-control-group'))old.remove();
+        group(readerTools,'PDF 缩放与页面显示',[zoomGroup,layoutGroup,smartFitButton]);
+        group(readerTools,'标注锁定与 AI 镜头',[pinButton,lensTranslateButton,lensAskButton,modePill]);
+        group(readerTools,'返回与批注定位',[backPosition,find,locateNotes]);
+      }
       const toolbar=$('paper-tools');
       if(toolbar){
         group(toolbar,'阅读布局',[$('reading-sidebar-toggle')]);
