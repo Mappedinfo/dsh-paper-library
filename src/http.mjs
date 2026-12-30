@@ -14,6 +14,7 @@ import { pipeline } from 'node:stream/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { core, defaultLibrary, dispatch, projectRoot, LATEX_RETRIEVAL_ACTIONS } from './bridge.mjs';
+import { createPageRenderCache, createPdfFingerprintResolver } from './page-render-cache.mjs';
 import { createLocalStateStore, LocalStateError } from './local-state.mjs';
 import { createLanguageLearning } from './harness/language-learning.mjs';
 import { createPaperAnalysis } from './harness/paper-analysis.mjs';
@@ -186,6 +187,33 @@ async function catalogActivity(library) {
 }
 
 export function createFetchHandler(options = {}) {
+  const pageRenderCache = options.pageRenderCache || createPageRenderCache({ maxEntries: 40, maxChars: 48_000_000 });
+  const pdfFingerprintFor = createPdfFingerprintResolver({
+    resolvePath: async (id, signal) => (await core({ action: 'export_pdf', id }, { ...options, signal }))?.path || null,
+    statImpl: target => stat(target),
+  });
+  const PDF_CACHE_INVALIDATING = new Set(['annotate','annotation_reply_create','annotation_style','annotation_update','annotation_reselect','annotation_delete','attach']);
+  async function cachedRenderDispatch(input, signal, settings) {
+    const action = input?.action;
+    const dispatchNow = () => dispatch(input, { ...options, settings, signal, publicationLookup: true });
+    if (!['page', 'paper_thumbnails', 'annotation_preview'].includes(action) || typeof input?.id !== 'string' || !input.id) return dispatchNow();
+    if (action === 'page' && input.scale !== undefined && (typeof input.scale !== 'number' || !Number.isFinite(input.scale))) return dispatchNow();
+    const fingerprint = await pdfFingerprintFor(input.id, signal);
+    const key = action === 'page'
+      ? JSON.stringify(['page', options.library || defaultLibrary, input.id, input.page ?? 1, input.scale ?? 1.25, input.include_layout === true, input.render_width ?? null])
+      : action === 'annotation_preview'
+        ? JSON.stringify(['annot-prev', options.library || defaultLibrary, input.id, input.page, input.annotation_id, input.render_width || 640])
+        : JSON.stringify(['thumbs', options.library || defaultLibrary, input.id, input.start_page ?? 1, input.limit ?? 24, input.max_edge ?? 256]);
+    if (fingerprint) {
+      const hit = pageRenderCache.get(key, fingerprint);
+      if (hit !== undefined) return hit;
+    }
+    const result = await dispatchNow();
+    if (fingerprint && result && (action !== 'paper_thumbnails' ? typeof result.image === 'string' : Array.isArray(result.items))) {
+      pageRenderCache.put(key, input.id, result, fingerprint);
+    }
+    return result;
+  }
   const basePath = (options.basePath || '').replace(/\/$/, '');
   const store = options.localState || createLocalStateStore({ library: options.library || defaultLibrary, home: options.localStateHome });
   const settings = options.settings || createPaperLibrarySettings({store});
@@ -387,7 +415,7 @@ export function createFetchHandler(options = {}) {
             : input?.action === 'handwriting_recognize' ? await options.handwriting(input, { signal: request.signal })
             : chatAction
             ? await options.paperChat(input, { signal: request.signal })
-            : await dispatch(input, { ...options, settings, signal: request.signal, publicationLookup: true });
+            : await cachedRenderDispatch(input, request.signal, settings);
           if (clipArxiv && result?.item) {
             if (result.item.pdf === true) {
               result.pdf_followup = { queued: false, status: 'already_saved', arxiv: clipArxiv };
@@ -413,6 +441,8 @@ export function createFetchHandler(options = {}) {
           if (input.action === 'status') result = { ...result, paper_conversations: Boolean(options.paperChat), annotation_references: options.paperChat?.annotationReferences === true, catalog_management: true, typed_graph: true, reading_workspace: true, durable_state: true, learning_records: true, language_learning: Boolean(options.languageLearning), import_queue: true };
           if (input.action === 'status') result = { ...result, latex_ai: Boolean(options.latexAI), latex_workspace: Boolean(options.latexWorkspace), latex_root: options.latexRoot || null };
           if (input.action === 'status') result = { ...result, dataset_library:true, dataset_preview:true, paper_dataset_search:Boolean(options.paperDatasetAI && options.paperDatasetModel), knowledge_workflow:true, knowledge_generation:Boolean(options.libraryKnowledge),paper_analysis:Boolean(options.paperAnalysis),paper_analysis_records:true, challenge_mining:Boolean(options.challengeMining), challenge_scan:true, challenge_themes:true, challenge_export:true, challenge_comparison:true, challenge_review_packet:true, whiteboard:true };
+          if (result && PDF_CACHE_INVALIDATING.has(input?.action) && typeof input?.id === 'string') pageRenderCache.clearPaper(input.id);
+          else if (input?.action === 'import' && result) pageRenderCache.clear();
           return json({ok:true,result});
         } finally { jsonRequests--; }
       }

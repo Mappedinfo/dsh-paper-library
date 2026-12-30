@@ -70,7 +70,7 @@ Optional external sources can expose an existing PDF directory for reading; a ma
 
 ## Read and annotate the PDF itself
 
-The reader supports continuous scrolling, single- and double-page layouts, zoom, fullscreen, and adjustable sidebars. Existing PDF citation links can jump to reference entries; **Return to previous position** restores the earlier location, zoom, and layout. Missing internal links are not guessed.
+The reader supports continuous scrolling, single- and double-page layouts, zoom, fullscreen, and adjustable sidebars. Existing PDF citation links can jump to reference entries; **Return to previous position** restores the earlier location, zoom, and layout. Missing internal links are not guessed. Continuous reading retains up to 8 rendered pages in single-page mode (up to 12 in spread mode) plus a bounded in-memory bitmap cache and a bounded host HTTP page cache keyed by the PDF file fingerprint, so scrolling back to pages you just read reuses them instead of re-rendering. Sidebar page thumbnails render in batches of at most 24 small pages per worker pass and cache generated images, so revisiting a thumbnail group does not re-fetch it.
 
 Highlights, underlines, strikeouts, notes, rectangles, and freehand ink are stored as **standard PDF annotations in the managed copy**. They travel with the exported PDF and can be recovered from it without private catalog annotation rows. External annotations are preserved. Writes use a backup and atomic replacement after successful serialization.
 

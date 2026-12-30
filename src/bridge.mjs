@@ -29,7 +29,7 @@ export function chooseDefaultLibrary({ platform = process.platform, env = proces
   return dshHome ? join(dshHome, 'paper-library') : legacy;
 }
 export const defaultLibrary = chooseDefaultLibrary();
-const actions = new Set(['paper_outline','paper_dataset_sources','paper_visual_read','paper_text_find','paper_text_search','paper_text_read','document_elements_scan','document_elements_clear','document_elements_list','document_element_preview','document_element_download','document_element_favorite_set','document_element_annotate','document_element_flow','web_clip_import','web_clip_get','status','import','list','get','create','archive','restore','update','paper_organization_update','paper_tags_list','attach','page_layout','page','reading_distribution','annotations','annotation_preview','annotation_caption_result','annotation_catalog','annotation_context_exact','annotation_translation_result','annotate','annotation_reply_create','annotation_update','annotation_reselect','annotation_style','annotation_delete','export_annotations','export_pdf','link','graph','graph_statistics','graph_references_extract','graph_references_get','graph_node_put','graph_node_delete','graph_edge_put','graph_edge_delete','feedback_context','save_feedback','feedback']);
+const actions = new Set(['paper_outline','paper_dataset_sources','paper_visual_read','paper_thumbnails','paper_text_find','paper_text_search','paper_text_read','document_elements_scan','document_elements_clear','document_elements_list','document_element_preview','document_element_download','document_element_favorite_set','document_element_annotate','document_element_flow','web_clip_import','web_clip_get','status','import','list','get','create','archive','restore','update','paper_organization_update','paper_tags_list','attach','page_layout','page','reading_distribution','annotations','annotation_preview','annotation_caption_result','annotation_catalog','annotation_context_exact','annotation_translation_result','annotate','annotation_reply_create','annotation_update','annotation_reselect','annotation_style','annotation_delete','export_annotations','export_pdf','link','graph','graph_statistics','graph_references_extract','graph_references_get','graph_node_put','graph_node_delete','graph_edge_put','graph_edge_delete','feedback_context','save_feedback','feedback']);
 const challengeActions = new Set(['challenge_scan','challenge_themes','challenge_theme_list','challenge_theme_get','challenge_theme_review','challenge_theme_merge','challenge_theme_check','challenge_export','challenge_comparison','challenge_comparison_list','challenge_comparison_get','challenge_review_packet']);
 const projectActions = new Set(['project_create','project_update','project_get','project_list','project_archive','project_restore','project_link','project_unlink','project_for_paper']);
 // Ordinary external sources come from deployment/settings. Management-only
@@ -100,12 +100,12 @@ export async function core(request, options = {}) {
   options = {...options, ...(resourcePolicy?{resourcePolicy}: {})};
   // 优先级只来自内部调用选项，不读取浏览器/工具请求正文的同名字段。
   const background = request.action !== 'status' && (options.workerPriority === 'background'
-    || ['document_elements_scan', 'document_element_preview', 'document_element_flow'].includes(request.action));
+    || ['document_elements_scan', 'document_element_preview', 'document_element_flow', 'paper_thumbnails'].includes(request.action));
   const scan = request.action === 'document_elements_scan';
   const key = scan ? scanKey(request, options) : undefined;
   return workerScheduler.schedule(
     ({ signal }) => runWorker(request, { ...options, signal }),
-    { priority: background ? 'background' : 'foreground', key, signal: options.signal, cancelRunning: scan, cooldownMs:resourcePolicy?.worker_idle_ms },
+    { priority: background ? 'background' : 'foreground', key, signal: options.signal, cancelRunning: scan, cooldownMs:request.action === 'paper_thumbnails' ? 250 : resourcePolicy?.worker_idle_ms },
   );
 }
 
@@ -228,7 +228,7 @@ function workerTimeout(request) {
   if (request.action === 'latex_git_push') return 240000;
   if (['catalog_text_search', 'catalog_search_prepare'].includes(request.action)) return 15000;
   if (request.action === 'annotation_favorites_list' && request.view === 'notes') return 15000;
-  if (['paper_visual_read','paper_text_find', 'paper_text_search', 'paper_text_read'].includes(request.action)) return 15000;
+  if (['paper_visual_read','paper_thumbnails','paper_text_find', 'paper_text_search', 'paper_text_read'].includes(request.action)) return 15000;
   if (request.action === 'document_elements_scan') return 20000;
   if (request.action === 'latex_compile') {
     const configured = request.timeout_seconds;
@@ -245,7 +245,7 @@ function workerTimeout(request) {
 function runProcess(command, args, request, options) {
   const timeoutMs = workerTimeout(request);
   const scan = request.action === 'document_elements_scan';
-  const boundedDocumentRead = ['catalog_text_search', 'paper_visual_read','paper_text_find', 'paper_text_search', 'paper_text_read', 'document_elements_scan', 'document_elements_list', 'document_element_flow', 'document_element_preview', 'document_element_download'].includes(request.action);
+  const boundedDocumentRead = ['catalog_text_search', 'paper_visual_read', 'paper_thumbnails','paper_text_find', 'paper_text_search', 'paper_text_read', 'document_elements_scan', 'document_elements_list', 'document_element_flow', 'document_element_preview', 'document_element_download'].includes(request.action);
   const maxOutputBytes = boundedDocumentRead ? 8 * 1024 * 1024 : 32 * 1024 * 1024;
   return new Promise((accept, reject) => {
     if (options.signal?.aborted) return reject(new Error('操作已取消。'));

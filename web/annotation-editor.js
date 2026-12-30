@@ -225,7 +225,7 @@ window.PaperAnnotationEditor = { legacyQa:paperLegacyAnnotationQa, create({api,p
   return {create,decorate,ready,focus,beforeAsk,beforeRender,deferRender,discard,pending,restoreDraft};
 }};
 
-// 矩形卡片只在进入视野后读取单个区域，最多并发两张，内存保留 16 张。
+// 矩形卡片只在进入视野后读取单个区域，最多并发两张，内存保留 32 张。
 window.PaperAnnotationPreviews={create({api,getPaper,onPreview=()=>{}}){
   const cache=new Map(),pending=new Map();let active=0,queue=[];
   const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);entry.target.loadPreview?.();}},{rootMargin:'120px'}):null;
@@ -234,7 +234,7 @@ window.PaperAnnotationPreviews={create({api,getPaper,onPreview=()=>{}}){
     while(active<2&&queue.length){const job=queue.shift();active++;
       void api('annotation_preview',{id:job.paperId,page:job.note.page,annotation_id:job.note.id,render_width:640}).then(result=>{
         if(result?.annotation_id!==job.note.id||result.page!==job.note.page||typeof result.image!=='string'||result.image.length>1400000||result.mime_type!=='image/png')throw Error('区域预览返回无效，请重试。');
-        cache.delete(job.key);cache.set(job.key,{result,time:Date.now()});while(cache.size>16)cache.delete(cache.keys().next().value);
+        cache.delete(job.key);cache.set(job.key,{result,time:Date.now()});while(cache.size>32)cache.delete(cache.keys().next().value);
         for(const target of job.targets)if(target.isConnected&&getPaper()?.id===job.paperId)display(target,result);
       }).catch(error=>{for(const target of job.targets)if(target.isConnected&&getPaper()?.id===job.paperId){target.querySelector('.annotation-preview-status').textContent=`截图未加载：${error.message}`;target.querySelector('.annotation-preview-retry').hidden=false;}}).finally(()=>{pending.delete(job.key);active--;pump();});
     }
@@ -255,7 +255,7 @@ window.PaperAnnotationPreviews={create({api,getPaper,onPreview=()=>{}}){
       const key=JSON.stringify([paperId,note.id,note.version||note.edit_version,note.rects||note.rect]);
       box.loadPreview=()=>{
         if(!box.isConnected||getPaper()?.id!==paperId)return;
-        const saved=cache.get(key);if(saved&&Date.now()-saved.time<60000){display(box,saved.result);return;}
+        const saved=cache.get(key);if(saved&&Date.now()-saved.time<600000){display(box,saved.result);return;}
         status.textContent='正在读取矩形截图…';retry.hidden=true;
         if(pending.has(key)){const targets=pending.get(key).targets;if(!targets.includes(box))targets.push(box);return;}
         const job={key,paperId,note,targets:[box]};pending.set(key,job);queue.push(job);pump();

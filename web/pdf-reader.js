@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const MAX_PAGES = 2000, MAX_RESIDENT = 3, MAX_SPREAD_RESIDENT = 4, GAP = 16, CAPTION = 24, PADDING = 12;
+  const MAX_PAGES = 2000, MAX_RESIDENT = 8, MAX_SPREAD_RESIDENT = 12, LOAD_WINDOW_PAGES = 3, LOAD_SPREAD_WINDOW = 4, GAP = 16, CAPTION = 24, PADDING = 12;
   const TOOLS = new Set(['select', 'highlight', 'underline', 'strikeout', 'note', 'ink', 'square']);
   const MARKUP_TOOLS = new Set(['highlight', 'underline', 'strikeout']);
   const MAX_SELECTION_PAGES = 3;
@@ -214,7 +214,7 @@
     if (!metrics.length) return [];
     const center = priority || pageAt(metrics, top + Math.max(1, height) * .35);
     const rowSize = layout === 'spread' ? 2 : 1;
-    const rowLimit = layout === 'spread' ? MAX_SPREAD_RESIDENT / rowSize : MAX_RESIDENT;
+    const rowLimit = layout === 'spread' ? LOAD_SPREAD_WINDOW / rowSize : LOAD_WINDOW_PAGES;
     const start = Math.floor((center - 1) / rowSize) * rowSize + 1;
     const candidates = [];
     for (let offset = rowSize; offset < rowSize * rowLimit; offset += rowSize) {
@@ -420,30 +420,54 @@
     return matches === 1 ? first : null;
   }
   /** Serial scheduling owns page identities, never retains raster/word payloads. */
-  function createPageWindow({ load, install, evict, onError = () => {}, onSettled = () => {}, maxResident = MAX_RESIDENT }) {
+  /** Serial load queue with decoupled prefetch window and bounded DOM residency.
+   * Pages that merely scroll out of the immediate load window are NOT destroyed;
+   * they stay mounted (up to maxResident) and are evicted furthest-from-window only
+   * when capacity requires it. In-flight renders still install if epoch/id/revision match. */
+  function createPageWindow({ load, install, evict, onError = () => {}, onSettled = () => {}, maxResident = MAX_RESIDENT, maxWanted = null }) {
     let epoch = 0, id = null, wanted = [], running = null, inFlight = null, disposed = false;
     const residents = new Set(), failures = new Map(), revisions = new Map(), waiters = new Map(), dirty = new Set();
     const needs = page => (!residents.has(page) || dirty.has(page)) && !failures.has(page);
     const capacity = () => Math.max(1, Math.min(MAX_SPREAD_RESIDENT, typeof maxResident === 'function' ? maxResident() : maxResident));
+    const wantedLimit = () => maxWanted === null ? capacity() : Math.max(1, typeof maxWanted === 'function' ? maxWanted() : maxWanted);
     const settle = (page, value, error) => { for (const waiter of waiters.get(page) || []) error ? waiter.reject(error) : waiter.resolve(value); waiters.delete(page); };
+    function nearWanted(page) { return wanted.includes(page) || wanted.some(w => Math.abs(w - page) <= 6); }
     function drop(page) { if (residents.delete(page)) evict(page); }
+    function prune() {
+      const cap = capacity();
+      while (residents.size > cap) {
+        const list = [...residents], nonWanted = list.filter(page => !wanted.includes(page));
+        const pool = nonWanted.length ? nonWanted : list, anchor = wanted[0] || 1;
+        pool.sort((a, b) => {
+          if (!nonWanted.length) return wanted.indexOf(b) - wanted.indexOf(a);
+          return Math.abs(b - anchor) - Math.abs(a - anchor) || b - a;
+        });
+        drop(pool[0]);
+      }
+    }
+    function makeRoomFor(page) {
+      const cap = capacity();
+      while (residents.size - (residents.has(page) ? 1 : 0) >= cap) {
+        const list = [...residents].filter(item => item !== page), nonWanted = list.filter(item => !wanted.includes(item)), pool = nonWanted.length ? nonWanted : list, anchor = wanted[0] || 1;
+        if (!pool.length) break;
+        pool.sort((a, b) => (nonWanted.length ? (Math.abs(b - anchor) - Math.abs(a - anchor) || b - a) : wanted.indexOf(b) - wanted.indexOf(a)));
+        drop(pool[0]);
+      }
+    }
     function pump() {
       if (running || disposed) return running;
       running = (async () => {
         while (!disposed) {
+          prune();
           const page = wanted.find(needs);
           if (page === undefined || !id) break;
-          const job = { id, page, epoch, revision: revisions.get(page) || 0, preserved: residents.has(page) }; job.current = () => job.epoch === epoch && job.id === id && wanted.includes(page) && job.revision === (revisions.get(page) || 0); inFlight = job;
+          const job = { id, page, epoch, revision: revisions.get(page) || 0, preserved: residents.has(page) }; job.current = () => job.epoch === epoch && job.id === id && job.revision === (revisions.get(page) || 0) && nearWanted(page); inFlight = job;
           try {
             const result = await load(job);
-            if (job.epoch !== epoch || job.id !== id || !wanted.includes(page) || job.revision !== (revisions.get(page) || 0)) continue;
-            // Evict before installing, including during rapid layout changes.
-            // Single-page mode retains three pages; spreads retain at most four.
-            for (const old of [...residents]) if (!wanted.includes(old)) drop(old);
-            if (!residents.has(page) && residents.size >= capacity()) drop([...residents].find(old => old !== page));
-            const installed = install(page, result, job); residents.add(page); await installed;
+            if (job.epoch !== epoch || job.id !== id || job.revision !== (revisions.get(page) || 0) || !nearWanted(page)) continue;
+            makeRoomFor(page);
+            const installed = install(page, result, job); residents.add(page); prune(); await installed;
             if (job.current()) { dirty.delete(page); settle(page, true); }
-            else if (job.epoch === epoch && !wanted.includes(page)) drop(page);
           } catch (error) {
             if (job.current()) { if (!job.preserved) drop(page); failures.set(page, error); onError(page, error, { preserved: job.preserved }); settle(page, false, error); }
           } finally { if (inFlight === job) inFlight = null; onSettled(page, job); }
@@ -452,8 +476,8 @@
       return running;
     }
     function want(pages) {
-      wanted = [...new Set(pages)].filter(page => Number.isInteger(page) && page > 0).slice(0, capacity());
-      for (const page of [...residents]) if (!wanted.includes(page)) drop(page);
+      wanted = [...new Set(pages)].filter(page => Number.isInteger(page) && page > 0).slice(0, wantedLimit());
+      prune();
       for (const page of [...failures.keys()]) if (!wanted.includes(page)) failures.delete(page);
       for (const page of [...waiters.keys()]) if (!wanted.includes(page)) settle(page, false);
       void pump();
@@ -462,7 +486,7 @@
     function ready(page) { if (residents.has(page) && !dirty.has(page) && inFlight?.page !== page) return Promise.resolve(true); if (failures.has(page)) return Promise.reject(failures.get(page)); if (!wanted.includes(page)) return Promise.resolve(false); return new Promise((resolve, reject) => { const values = waiters.get(page) || []; values.push({ resolve, reject }); waiters.set(page, values); }); }
     function invalidate(page, { preserve = false } = {}) { revisions.set(page, (revisions.get(page) || 0) + 1); dirty.add(page); if (!preserve) drop(page); failures.delete(page); void pump(); }
     function dispose() { reset(null); disposed = true; }
-    return { reset, want, ready, invalidate, dispose, idle: () => running || Promise.resolve(), snapshot: () => ({ id, residents: [...residents], wanted: [...wanted], inFlight: inFlight ? { id: inFlight.id, page: inFlight.page } : null }) };
+    return { reset, want, ready, invalidate, dispose, idle: () => running || Promise.resolve(), revisionOf: page => revisions.get(page) || 0, snapshot: () => ({ id, residents: [...residents], wanted: [...wanted], inFlight: inFlight ? { id: inFlight.id, page: inFlight.page } : null }) };
   }
   /** Internal destinations only; no URL execution and no invented citation matching. */
   function normalizeInternalLinks(value, geometry, pages) {
@@ -871,7 +895,25 @@
     function setInkEnabled(value) { const next = !!value; inkEnabled = next; if (!next) { endInk(false, 'disabled'); inkEnabled = false; } }
     function setPenOnly(value) { if (value) { if (inkGesture && inkGesture.pointerType !== 'pen') endInk(false, 'pen_only'); if (markupGesture && markupGesture.pointerType !== 'pen') endMarkup(true); if (rectangleGesture && rectangleGesture.pointerType !== 'pen') endRectangle(true); } return input.setPenOnly(value); }
     const current = (id, ticket) => !disposed && id === paperId && id === getPaper()?.id && ticket === generation;
-    function request(action, args, valid) { const task = transport.catch(() => {}).then(() => valid() ? api(action, args) : null); transport = task.catch(() => {}); return task; }
+    function isTransientBusy(error) {
+      const message = String(error?.message || error || '');
+      return error?.status === 429 || error?.code === 'WORKER_QUEUE_FULL' || /已有请求正在处理，请稍后重试|文献处理队列已满|Too Many Requests/i.test(message);
+    }
+    const busyDelay = ms => new Promise(resolve => { const timerFn = typeof setTimeout === 'function' ? setTimeout : window.setTimeout; timerFn(resolve, ms); });
+    function request(action, args, valid) {
+      const task = transport.catch(() => {}).then(async () => {
+        const delays = [250, 500, 850, 1300, 1900, 2600];
+        for (let attempt = 0; ; attempt++) {
+          if (!valid()) return null;
+          try { return await api(action, args); }
+          catch (error) {
+            if (attempt >= delays.length || !isTransientBusy(error) || !valid()) throw error;
+            await busyDelay(delays[attempt] + Math.floor(Math.random() * 220));
+          }
+        }
+      });
+      transport = task.catch(() => {}); return task;
+    }
     // 显示尺寸跟随阅读区；像素／内存上限由 scaleFor 单独约束。
     const fitWidth = () => Math.max(1, ((root.clientWidth || 664) - PADDING * 2 - (layout === 'spread' ? GAP : 0)) / (layout === 'spread' ? 2 : 1));
     let lensLocal = null, smartFit = false, smartMargins = null, smartMarginTried = false;
@@ -935,7 +977,16 @@
       return smartFit;
     }
     const residentLimit = () => layout === 'spread' ? MAX_SPREAD_RESIDENT : MAX_RESIDENT;
-    const wantedPages = priority => visibleWindow(metrics, root.scrollTop, root.clientHeight, priority, layout);
+    const loadWindowLimit = () => layout === 'spread' ? 6 : 5;
+    const wantedPages = priority => {
+      const base = visibleWindow(metrics, root.scrollTop, root.clientHeight, priority, layout);
+      const anchor = priority || pageAt(metrics, root.scrollTop + Math.max(1, root.clientHeight) * .35), extra = [];
+      const ahead = layout === 'spread' ? 3 : 3, behind = 1;
+      for (let offset = 1; offset <= ahead; offset++) extra.push(anchor + offset * (layout === 'spread' ? 2 : 1));
+      for (let offset = 1; offset <= behind; offset++) extra.push(anchor - offset * (layout === 'spread' ? 2 : 1));
+      const merged = [...new Set([...base, ...extra.filter(page => page >= 1 && page <= metrics.length)])];
+      return merged.slice(0, Math.max(base.length, loadWindowLimit()));
+    };
     function scaleFor(page) { const geometry = pages[page - 1]; return Math.min(rasterCaps.get(page) || 8, 8, Math.sqrt(16000000 / (geometry.width * geometry.height)), 8192 / geometry.width, 8192 / geometry.height, Math.max(.2, layoutWidth / geometry.width * Math.min(3, window.devicePixelRatio || 1))); }
     function announce(loaded = queue.snapshot().residents.includes(active) && slots[active - 1]?.sheet.dataset.loaded === 'true') { const geometry = pages[active - 1]; if (geometry) onActivePage(active, { paperId, pageCount: pages.length, width: geometry.width, height: geometry.height, loaded }); }
     function placeholder(page, message = '滚动到这里时载入', error = false) {
@@ -1103,10 +1154,37 @@
     function textWidth(run) {
       try { const range = document.createRange(); range.selectNodeContents(run); const rect = range.getBoundingClientRect(); return rect.width; } catch { return 0; }
     }
+    const rasterCache = new Map();
+    let rasterCacheChars = 0;
+    const RASTER_CACHE_MAX_ENTRIES = 28, RASTER_CACHE_MAX_CHARS = 36_000_000;
+    function clearRasterCache() { rasterCache.clear(); rasterCacheChars = 0; }
+    function readRasterCache(key) {
+      const entry = rasterCache.get(key);
+      if (!entry) return null;
+      rasterCache.delete(key); rasterCache.set(key, entry);
+      return entry.result;
+    }
+    function writeRasterCache(key, result) {
+      if (!result || typeof result.image !== 'string') return;
+      const chars = result.image.length + (result.words?.length || 0) * 120 + 4096;
+      if (chars > RASTER_CACHE_MAX_CHARS) return;
+      const existing = rasterCache.get(key);
+      if (existing) { rasterCacheChars -= existing.chars; rasterCache.delete(key); }
+      rasterCache.set(key, { result, chars }); rasterCacheChars += chars;
+      while (rasterCache.size > RASTER_CACHE_MAX_ENTRIES || rasterCacheChars > RASTER_CACHE_MAX_CHARS) {
+        const oldest = rasterCache.keys().next().value;
+        if (oldest === undefined) break;
+        rasterCacheChars -= rasterCache.get(oldest).chars; rasterCache.delete(oldest);
+      }
+    }
     const queue = createPageWindow({
       maxResident: residentLimit,
+      maxWanted: loadWindowLimit,
       load: job => {
-        const ticket = generation, scale = scaleFor(job.page); job.requestedScale = scale; job.loadingTicket = ticket; pageLoading(job.page, true);
+        const ticket = generation, scale = scaleFor(job.page); job.requestedScale = scale; job.loadingTicket = ticket;
+        const cached = readRasterCache(`${job.id}:${job.page}:${scale}:${job.revision}`);
+        if (cached) return cached;
+        pageLoading(job.page, true);
         if (initialPage?.page === job.page) { const result = initialPage; initialPage = null; job.requestedScale = result.scale; return result; }
         return request('page', { id: job.id, page: job.page, scale }, () => current(job.id, ticket));
       },
@@ -1114,6 +1192,7 @@
         const ticket = generation, id = paperId;
         const geometry = pages[page - 1];
         if (!result || result.page !== page || result.page_count !== pages.length || Math.abs(result.width - geometry.width) > .1 || Math.abs(result.height - geometry.height) > .1 || typeof result.image !== 'string' || result.image.length > 24 * 1024 * 1024 || !Array.isArray(result.words) || result.words.length > 20000 || (result.annotations !== undefined && (!Array.isArray(result.annotations) || result.annotations.length > 1000))) throw new Error('页面内容或尺寸已改变，请重新打开 PDF 后重试。');
+        writeRasterCache(`${id}:${page}:${job.requestedScale}:${job.revision}`, result);
         const sheet = slots[page - 1].sheet, image = dom('img', 'pdr-page-image');
         image.alt = `PDF 第 ${page} 页`; image.draggable = false; image.decoding = 'async'; image.dataset.pdfPage = String(page); image.src = `data:image/png;base64,${result.image}`;
         if (image.decode) await image.decode();
@@ -1191,7 +1270,7 @@
       // The draft belongs to its original paper/page, not to the disposable
       // raster window. The caller offers save/discard before leaving the page.
       endInk(false, 'reader_clear'); endMarkup(true); endRectangle(true); endRangeEdit(); clearSelectionDraft(); resetTouchZoom(); nativeGesture = null; returnPosition = null; cancelNavigation(); overlays.clearRasters();
-      ++generation; paperId = null; jumpTarget = null; selection = null; lastSelection = ''; queue.reset(null); renderedScales.clear(); rasterCaps.clear(); pageAnnotations.clear(); pageLinks.clear(); pages = []; metrics = []; slots = []; active = 1; layoutWidth = 0; layoutPromise = null; initialPage = null; strip.replaceChildren(); root.scrollTop = 0; root.setAttribute('aria-busy', 'false');
+      ++generation; paperId = null; jumpTarget = null; selection = null; lastSelection = ''; clearRasterCache(); queue.reset(null); renderedScales.clear(); rasterCaps.clear(); pageAnnotations.clear(); pageLinks.clear(); pages = []; metrics = []; slots = []; active = 1; layoutWidth = 0; layoutPromise = null; initialPage = null; strip.replaceChildren(); root.scrollTop = 0; root.setAttribute('aria-busy', 'false');
       if (frame !== null) { window.cancelAnimationFrame(frame); frame = null; } if (selectionTimer !== null) { window.clearTimeout(selectionTimer); selectionTimer = null; }
       if (resizeTimer !== null) { window.clearTimeout(resizeTimer); resizeTimer = null; }
       if (flashTimer !== null) { window.clearTimeout(flashTimer); flashTimer = null; }
@@ -1201,7 +1280,7 @@
     }
     async function open(paper, { page = 1 } = {}) {
       clear(); if (!paper?.id || !paper.pdf || disposed) return false;
-      paperId = paper.id; queue.reset(paperId); const id = paperId, ticket = generation; reportStatus('正在载入 PDF 首屏…', false, {scope:'page'});
+      paperId = paper.id; clearRasterCache(); queue.reset(paperId); const id = paperId, ticket = generation; reportStatus('正在载入 PDF 首屏…', false, {scope:'page'});
       root.setAttribute('aria-busy', 'true');
       const loading = dom('div', 'pdr-placeholder pdr-initial-loading'); loading.setAttribute('role', 'status'); loading.append(dom('span', 'pdr-spinner'), dom('span', '', '正在准备连续阅读…')); strip.append(loading);
       layoutPromise = (async () => {

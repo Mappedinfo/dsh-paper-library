@@ -41,7 +41,7 @@ test('reading appearance toggles do not split/copy duplicate text, move selectio
 test('appearance set before opening survives virtual-page eviction, reload, zoom and document changes',async t=>{
  const f=await fixture(t,{appearance:{bionic:true,darkPdf:true}});assert.ok(f.root.querySelector('.pdr-bionic-layer'));await f.ui.goTo(8);await tick();
  assert.ok(f.root.querySelector('.pdr-sheet[data-pdf-page="8"] .pdr-bionic-layer'));
- assert.ok(f.ui.getSnapshot().residentPages.length<=3);await f.ui.goTo(1);await tick();
+ assert.ok(f.ui.getSnapshot().residentPages.length<=8);await f.ui.goTo(1);await tick();
  const sheet=f.root.querySelector('.pdr-sheet[data-pdf-page="1"]');assert.ok(sheet.querySelector('.pdr-bionic-layer'));
  f.ui.setZoom(1.5);assert.equal(sheet.querySelectorAll('.pdr-bionic-layer').length,1);assert.ok(sheet.querySelector('.pdr-bionic-layer path').getAttribute('d').startsWith('M30.000 40H'));
  await f.open({id:'synthetic-two',pdf:'second.pdf'});await tick();assert.deepEqual(plain(f.ui.getReadingAppearance()),{darkPdf:true,bionic:true});assert.ok(f.root.querySelector('.pdr-bionic-layer'));

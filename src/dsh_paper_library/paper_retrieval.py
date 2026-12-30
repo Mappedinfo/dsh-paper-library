@@ -90,6 +90,42 @@ def visual_page(doc, request):
     raise ValueError("PAPER_RETRIEVAL_IMAGE_BUDGET: image exceeds 2 MiB; request a smaller region")
 
 
+def thumbnails_page(doc, request):
+    """Bounded contiguous thumbnail batch rendered inside one worker invocation.
+
+    Avoids spawning dozens of Python workers for the sidebar thumbnail grid while
+    keeping a hard page-count and pixel budget per batch. Read-only; annots excluded.
+    """
+    import pymupdf as fitz
+    from .document_elements import _preflight_page
+    start = integer(request, "start_page", 1, 1, doc.page_count)
+    limit = integer(request, "limit", 24, 1, 24)
+    edge = integer(request, "max_edge", 256, 128, 512)
+    end = min(doc.page_count, start + limit - 1)
+    items = []
+    for number in range(start, end + 1):
+        _preflight_page(doc, number)
+        page = doc[number - 1]
+        base_scale = min(2.0, (edge - 1) / max(page.rect.width, page.rect.height))
+        image = None
+        scale = max(base_scale, 0.01)
+        for _ in range(4):
+            pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False, annots=False)
+            candidate = pix.tobytes("png")
+            width, height = pix.width, pix.height
+            del pix
+            image = candidate
+            if len(image) <= 512 * 1024:
+                break
+            scale *= 0.65
+        if image is None or len(image) > 512 * 1024:
+            raise ValueError("PAPER_RETRIEVAL_IMAGE_BUDGET: thumbnail exceeds 512 KiB budget")
+        items.append({"page": number, "width": width, "height": height, "image": base64.b64encode(image).decode("ascii")})
+    return {"start_page": start, "limit": limit, "max_edge": edge, "count": len(items), "items": items,
+            "next_page": end + 1 if end < doc.page_count else None, "mime_type": "image/png",
+            "source_kind": "pdf-thumbnail-batch", "annotations_included": False}
+
+
 def integer(request, key, default, minimum, maximum):
     value = request.get(key, default)
     if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
@@ -320,6 +356,8 @@ def dispatch(library, request):
         result["page_count"] = doc.page_count
         if action == "paper_visual_read":
             result.update(visual_page(doc, request))
+        elif action == "paper_thumbnails":
+            result.update(thumbnails_page(doc, request))
         elif action == "paper_dataset_sources":
             result.update(dataset_sources(doc))
         elif action == "paper_abstract_pdf":

@@ -247,11 +247,11 @@ test('linked draft restoration retains its parent context and rejects malformed 
   assert.equal(buffer.getContext().parentId, value.parentId);
   buffer.clear(); buffer.restore({ ...value, parentId: undefined }); assert.equal(buffer.getContext(), null, 'Legacy unlinked drafts remain free ink');
 });
-function scheduler({ delayedInstall = false, maxResident } = {}) {
+function scheduler({ delayedInstall = false, maxResident, maxWanted } = {}) {
   const requests = [], installed = new Map(), decoded = [], errors = [], evicted = [];
   let inFlight = 0, peakInFlight = 0, peakResident = 0;
   const queue = createPageWindow({
-    ...(maxResident === undefined ? {} : { maxResident }),
+    ...(maxResident === undefined ? {} : { maxResident }), ...(maxWanted === undefined ? {} : { maxWanted }),
     load: job => new Promise((resolve, reject) => { inFlight++; peakInFlight = Math.max(peakInFlight, inFlight); requests.push({ ...job, resolve: result => { inFlight--; resolve(result ?? { ...job }); }, reject: error => { inFlight--; reject(error); } }); }),
     install: (page, result) => { installed.set(page, result); peakResident = Math.max(peakResident, installed.size); return delayedInstall ? new Promise((resolve, reject) => decoded.push({ page, resolve, reject })) : undefined; },
     evict: page => { installed.delete(page); evicted.push(page); },
@@ -260,17 +260,27 @@ function scheduler({ delayedInstall = false, maxResident } = {}) {
   return { queue, requests, installed, decoded, errors, evicted, peaks: () => ({ inFlight: peakInFlight, resident: peakResident }) };
 }
 
-test('continuous renderer prioritizes latest viewport and holds at most three pages plus one serial request', async () => {
-  const h = scheduler(); h.queue.reset('paper-a'); h.queue.want([1, 2, 3]);
+test('continuous renderer prioritizes latest viewport, serializes loads and bounds resident pages', async () => {
+  const h = scheduler({ maxResident: 3 }); h.queue.reset('paper-a'); h.queue.want([1, 2, 3]);
   const oldReady = h.queue.ready(1); assert.equal(h.requests.length, 1);
   h.queue.want([10, 11, 9]); assert.equal(await oldReady, false);
   h.requests[0].resolve(); await flush(); assert.deepEqual([...h.installed.keys()], []); assert.equal(h.requests[1].page, 10);
   const ready = h.queue.ready(10); h.requests[1].resolve(); assert.equal(await ready, true); await flush();
   h.requests[2].resolve(); await flush(); h.requests[3].resolve(); await h.queue.idle();
-  assert.deepEqual(plain(h.queue.snapshot().residents), [10, 11, 9]);
-  h.queue.want([20, 21, 19]); assert.equal(h.installed.size, 0); assert.equal(h.requests.length, 5);
-  h.requests[4].resolve(); await flush(); h.requests[5].resolve(); await flush(); h.requests[6].resolve(); await h.queue.idle();
-  assert.deepEqual(h.peaks(), { inFlight: 1, resident: 3 });
+  assert.deepEqual([...h.queue.snapshot().residents].sort((a, b) => a - b), [9, 10, 11]);
+  h.queue.want([20, 21, 19]);
+  assert.equal(h.installed.size, 3, 'already-rendered pages stay mounted until replacement pages are ready, never blanked upfront');
+  for (let guard = 0; guard < 30; guard++) {
+    const inFlight = h.queue.snapshot().inFlight;
+    if (!inFlight) { await flush(); if (!h.queue.snapshot().inFlight) break; continue; }
+    const job = h.requests.find(r => r.page === inFlight.page && !r.done);
+    if (!job) { await flush(); continue; }
+    job.done = true; job.resolve(); await flush();
+  }
+  await h.queue.idle();
+  assert.deepEqual([...h.queue.snapshot().residents].sort((a, b) => a - b), [19, 20, 21]);
+  assert.ok(h.queue.snapshot().residents.length <= 3);
+  assert.equal(h.peaks().inFlight, 1, 'loads remain strictly serial');
 });
 
 test('paper switches and disposal discard obsolete raster responses without writing into another paper', async () => {
@@ -313,15 +323,18 @@ test('a failed background render leaves the old raster available for reading and
   await h.queue.idle(); assert.equal(h.installed.get(1).version, 'fresh');
 });
 
-test('jump readiness waits for image decoding and eviction still clears an image being decoded', async () => {
+test('jump readiness waits for image decoding, nearby want keeps it and explicit invalidation evicts safely', async () => {
   const h = scheduler({ delayedInstall: true }); h.queue.reset('paper'); h.queue.want([1]); let finished = false; const ready = h.queue.ready(1).then(value => { finished = true; return value; });
   h.requests[0].resolve(); await flush(); assert.equal(h.installed.size, 1); assert.equal(finished, false);
-  h.queue.want([2]); assert.equal(await ready, false); assert.equal(h.installed.size, 0); h.decoded[0].resolve(); await flush();
-  assert.equal(h.requests[1].page, 2); const next = h.queue.ready(2); h.requests[1].resolve(); await flush(); h.decoded[1].resolve(); assert.equal(await next, true); await h.queue.idle(); assert.equal(h.peaks().inFlight, 1);
+  h.queue.want([1, 2]); assert.equal(h.installed.size, 1, 'scrolling to neighbor page does not evict an already visible page still decoding');
+  h.queue.invalidate(1); assert.equal(h.installed.size, 0, 'explicit invalidation evicts the image being decoded');
+  h.decoded[0].resolve(); await flush();
+  assert.equal(finished, false, 'stale decode completion never settles current ready promise as success');
+  assert.ok(h.requests.some(r => r.page === 1));
 });
 
 test('duplicate and excessive viewport requests cannot expand the render window', async () => {
-  const h = scheduler(); h.queue.reset('paper'); h.queue.want([1, 1, 2, 3, 4, 5, NaN, -1]);
+  const h = scheduler({ maxResident: 3 }); h.queue.reset('paper'); h.queue.want([1, 1, 2, 3, 4, 5, NaN, -1]);
   assert.deepEqual(plain(h.queue.snapshot().wanted), [1, 2, 3]);
   h.requests[0].resolve(); await flush(); h.requests[1].resolve(); await flush(); h.requests[2].resolve(); await h.queue.idle();
   assert.equal(h.requests.length, 3); assert.equal(h.installed.size, 3);
@@ -372,10 +385,36 @@ test('the outgoing and incoming spreads remain rendered together across a vertic
   assert.deepEqual(h.evicted, [], 'Changing the active page must not blank the outgoing spread');
 
   scroll(seam); await flush();
-  assert.deepEqual(h.evicted, [1, 2]);
+  assert.deepEqual(h.evicted, [], 'Outgoing spread is not blanked before incoming pages are decoded');
   assert.equal(h.requests[4].page, 5, 'Preload the following spread once the outgoing spread leaves');
   h.requests[4].resolve(); await flush(); h.requests[5].resolve(); await h.queue.idle();
-  assert.deepEqual(h.peaks(), { inFlight: 1, resident: 4 });
+  assert.deepEqual([...h.evicted].sort((a, b) => a - b), [1, 2], 'Outgoing spread evicted after replacements install');
+  assert.ok(h.queue.snapshot().residents.length <= 4);
+  assert.equal(h.peaks().inFlight, 1);
+});
+
+test('recently read pages stay mounted and do not reload when scrolling away briefly and back', async () => {
+  const h = scheduler({ maxResident: 8, maxWanted: 5 });
+  h.queue.reset('paper');
+  const loadPages = async (pages) => {
+    h.queue.want(pages);
+    for (let guard = 0; guard < 30; guard++) {
+      const inFlight = h.queue.snapshot().inFlight;
+      if (!inFlight) break;
+      const job = h.requests.find(r => r.page === inFlight.page && r.id === h.queue.snapshot().id && !r.done);
+      if (!job) { await flush(); continue; }
+      job.done = true; job.resolve(); await flush();
+    }
+    await h.queue.idle();
+  };
+  await loadPages([1, 2, 3, 4, 5]);
+  const callsAfterFirst = h.requests.length;
+  assert.ok(callsAfterFirst > 0);
+  await loadPages([4, 5, 6, 7, 8]);
+  await loadPages([2, 3, 4, 5, 6]); // scroll back to pages just read
+  assert.equal(h.evicted.length, 0, 'pages within 8-page resident budget were never evicted or destroyed');
+  assert.equal(h.requests.length <= callsAfterFirst + 4, true, 'returning to recently read pages issues no new renders for retained pages');
+  for (const p of [2, 3, 4, 5]) assert.equal(h.queue.snapshot().residents.includes(p), true);
 });
 
 test('short pages at the bottom of a zoomed-out viewport take priority over offscreen neighbors', () => {

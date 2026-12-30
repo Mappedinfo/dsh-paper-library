@@ -108,3 +108,40 @@ test('network settings save separate routes with a revision and probe only confi
  assert.match(status.textContent,/网络方式已保存/);
  await translation.click();assert.match(status.textContent,/翻译测试成功/);assert.equal(calls.at(-1).action,'model_translation_probe');assert.deepEqual(json(calls.at(-1).args),{});
 });
+
+test('thumbnails use bounded batch requests and revisit earlier groups from memory without refetching',async()=>{
+ const {window}=await load('paper-outline.js');let panel;const batchCalls=[];const baseImage=Buffer.from('synthetic-png-bytes').toString('base64');
+ const api=async(action,args)=>{
+   if(action==='paper_outline')return{items:[],page_count:60};
+   if(action==='paper_thumbnails'){
+     batchCalls.push({...args});
+     const items=[];for(let p=args.start_page;p<Math.min(60,args.start_page+args.limit);p++)items.push({page:p,image:baseImage,width:170,height:240});
+     return{items,start_page:args.start_page};
+   }
+   throw new Error('unexpected action '+action);
+ };
+ const ui=window.PaperOutline.create({api,getPaper:()=>({id:'synthetic',pdf:true}),getPage:()=>1,panels:{registerPanel:p=>panel=p,visible:()=>true},navigate:()=>{}});
+ panel.onShow();await flush();await new Promise(r=>setTimeout(r,10));await flush();
+ const root=panel.element,thumbs=root.children[5],nextBtn=root.children[4].children[2],prevBtn=root.children[4].children[0];
+ root.children[0].children[1].click();
+ await flush();await new Promise(r=>setTimeout(r,20));await flush();
+ assert.ok(batchCalls.length>=3&&batchCalls.length<=4,`50 pages fetched in 3 batches of <=24, got ${batchCalls.length}`);
+ assert.ok(batchCalls.every(c=>c.limit<=24&&c.max_edge===256),'every batch respects limit<=24 and small max_edge');
+ assert.equal(thumbs.children.length,50);
+ assert.equal(thumbs.children[0].children[0]?.tagName,'img','thumbnail images attached to boxes');
+
+ batchCalls.length=0;
+ nextBtn.click(); // group 51..60 (10 pages)
+ await flush();await new Promise(r=>setTimeout(r,20));await flush();
+ assert.equal(batchCalls.length,1,'next group issues one batch for its 10 pages');
+ assert.equal(thumbs.children.length,10);
+
+ batchCalls.length=0;
+ prevBtn.click(); // back to group 1 — fully served from cache synchronously
+ assert.equal(batchCalls.length,0,'returning to cached group issues zero requests');
+ await flush();
+ assert.equal(batchCalls.length,0,'still zero background requests after settling');
+ assert.equal(thumbs.children.length,50);
+ assert.equal(thumbs.children[0].children[0]?.tagName,'img','cached thumbnail img reused synchronously');
+ ui.dispose();
+});

@@ -74,8 +74,8 @@ try {
   await page.locator('#reader-layout-spread').click(); await page.locator('#reader-zoom-fit').click(); await page.evaluate(() => pdfReader.goTo(2)); await ready(2);
   const right = await geometry(2), rightPoint = { x: right.x + right.width * .45, y: Math.max(box.y + 220, right.y + 160) }, rightBefore = await at(rightPoint, 2);
   await wheel(rightPoint, -35); await page.waitForFunction(() => pdfReader.getZoom() > 1.1); closeTo(rightBefore, await at(rightPoint, 2));
-  await ready(2); assert.ok((await page.evaluate(() => pdfReader.getSnapshot().residentPages.length)) <= 4);
-  record('spread zoom anchors the right page and keeps the four-page residency budget');
+  await ready(2); assert.ok((await page.evaluate(() => pdfReader.getSnapshot().residentPages.length)) <= 12);
+  record('spread zoom anchors the right page and keeps the bounded residency budget');
 
   await page.locator('#reader-layout-single').click(); await page.locator('#reader-zoom-fit').click(); await page.evaluate(() => pdfReader.goTo(1)); await ready();
   await page.evaluate(() => pdfReader.setTool('ink')); const penBox = await geometry(), a = { x: penBox.x + 100, y: penBox.y + 220 }, b = { x: a.x + 35, y: a.y + 20 }, heldZoom = await zoom();

@@ -115,13 +115,13 @@ try {
   await page.locator('#page-number').fill('5'); await page.locator('#page-number').press('Enter');
   await page.locator('.pdr-sheet[data-pdf-page="5"] .pdr-page-image').waitFor();
   assert.equal(await page.locator('.pdr-spread').last().locator('.pdr-page-slot').count(), 1);
-  assert.ok(await page.locator('.pdr-sheet[data-loaded="true"]').count() <= 4);
+  assert.ok(await page.locator('.pdr-sheet[data-loaded="true"]').count() <= 12);
   await page.screenshot({ path: join(run, 'spread-1512.png') });
-  record('two-page layout preserves right-page selection, odd last page and four-page budget');
+  record('two-page layout preserves right-page selection, odd last page and bounded page budget');
 
   await page.locator('#reader-layout-single').click();
   await page.locator('#continuous-reader[data-layout="single"]').waitFor();
-  assert.ok(await page.locator('.pdr-sheet[data-loaded="true"]').count() <= 3);
+  assert.ok(await page.locator('.pdr-sheet[data-loaded="true"]').count() <= 8);
   await page.locator('#settings-open').click(); await page.locator('.settings-storage').evaluate(node => { node.open = true; });
   await page.locator('#settings-language').click();
   await page.locator('#language-settings-model option').first().waitFor({ state: 'attached' });
