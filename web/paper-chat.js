@@ -500,8 +500,23 @@ window.PaperLibraryChat = {
       const lastAssistant = (result.messages || []).filter(m => m.role === 'assistant').at(-1);
       const nextAssistantId = lastAssistant?.id || (lastAssistant ? `text:${lastAssistant.text?.length || 0}` : null);
       if (nextAssistantId !== lastAssistantId) { lastAssistantId = nextAssistantId; renderAutoSuggestions(); }
-      if (!fragment.childNodes.length) fragment.append(element('p', 'paper-chat-empty', '对话已经准备好。引用一条批注，或直接写下关于这篇论文的问题。'));
+      const hasMessages = Boolean(fragment.childNodes.length);
+      if (!hasMessages) {
+        const welcome = element('div', 'paper-chat-welcome');
+        welcome.append(element('span', 'paper-chat-welcome-badge', '论文专属对话'),
+          element('p', 'paper-chat-empty', '对话已经准备好。引用一条批注，或直接写下关于这篇论文的问题。'));
+        const tips = element('div', 'paper-chat-welcome-tips');
+        for (const [lead, text] of [['直接提问', '从下方「建议提问」挑一条填入输入框改一改，或直接输入后按 Ctrl/⌘+Enter 发送。'], ['带材料追问', '把批注「选作提问材料」或在 PDF 上划词点「问 DSH」，选中内容会进入上方提问材料区。'], ['原生主对话', '想用 DSH 工具与模型审批可点「主对话 ↗」，右侧阅读器会继续留在侧栏。']]) {
+          const row = element('p', 'paper-chat-welcome-tip'), strong = element('strong', '', `${lead}：`);
+          row.append(strong, element('span','',text)); tips.append(row);
+        }
+        welcome.append(tips);
+        const guideToggle = element('button', 'button subtle paper-chat-welcome-guide-btn', '展开模式与写回说明'); guideToggle.type = 'button';
+        guideToggle.addEventListener('click', () => { const g = $('paper-chat-guide'); if (g) { g.open = !g.open; guideToggle.textContent = g.open ? '收起模式与写回说明' : '展开模式与写回说明'; } });
+        welcome.append(guideToggle); fragment.append(welcome);
+      }
       list.replaceChildren(fragment);
+      list.classList.toggle('is-empty', !hasMessages);
       list.scrollTop = followLatest ? list.scrollHeight : previousTop;
       chat.historyKey = historyKey;
       }
