@@ -217,6 +217,12 @@ function git(args, options = {}) {
   return typeof out === 'string' ? out.trim() : '';
 }
 
+export function ghWorkflowInputs(inputs) {
+  // gh workflow run --json unmarshals stdin values into Go string fields;
+  // GitHub's REST API then coerces "true"/"false" into boolean workflow inputs.
+  return Object.fromEntries(Object.entries(inputs).map(([key, value]) => [key, typeof value === 'string' ? value : String(value)]));
+}
+
 function runVisible(cmd, args, options = {}) {
   const result = spawnSync(cmd, args, { cwd: root, stdio: 'inherit', env: options.env || process.env, input: options.input });
   if (result.error) throw new Error(`${cmd} 启动失败：${result.error.message}`);
@@ -314,7 +320,7 @@ function runPlanSteps(plan, opts) {
       }
     } else if (step.kind === 'dispatch-ci') {
       const output = execFileSync('gh', ['workflow', 'run', WORKFLOW_FILE, '--ref', step.branch, '--json'], {
-        cwd: root, input: JSON.stringify(step.inputs), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024,
+        cwd: root, input: JSON.stringify(ghWorkflowInputs(step.inputs)), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024,
       }).trim();
       console.log(output || `已触发 ${WORKFLOW_FILE}。`);
       try {

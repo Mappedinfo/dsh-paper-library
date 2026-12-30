@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {
-  parseReleaseArgs, validateReleaseOptions, buildReleasePlan, extractChangelogNotes, isValidTagName,
+  parseReleaseArgs, validateReleaseOptions, buildReleasePlan, extractChangelogNotes, isValidTagName, ghWorkflowInputs,
 } from '../scripts/release.mjs';
 
 const pkg = { version: '1.2.3' };
@@ -103,6 +103,12 @@ test('dry-run CLI prints plan and exits zero without remote writes', () => {
   const out = execFileSync(process.execPath, ['scripts/release.mjs', '--dry-run', '--release', '--npm'], { encoding: 'utf8' });
   assert.match(out, /mode=ci-dispatch/);
   assert.match(out, /未执行任何写远端命令/);
+});
+
+test('ghWorkflowInputs serializes booleans to strings for gh --json Go struct decoding', () => {
+  assert.deepEqual(ghWorkflowInputs({ publish_npm: true, create_tag: false, version: '1.2.3' }), {
+    publish_npm: 'true', create_tag: 'false', version: '1.2.3',
+  });
 });
 
 test('release workflow is dispatch-only with OIDC permission and matching script inputs', () => {
