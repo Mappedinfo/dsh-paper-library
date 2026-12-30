@@ -28,6 +28,28 @@ function transportFor(pdf, html) {
     return {statusCode:200,headers:{'content-type':url.pathname==='/article'?'text/html':'application/pdf','content-length':String(body.length)},body:Readable.from([body]),close(){}};
   }};
 }
+function doiMismatchTransport(pdf) {
+  const requests=[];
+  return {requests,resolver:async()=>[{address:'93.184.216.34',family:4}],transport:async({url})=>{
+    requests.push(url.href);
+    if (url.hostname==='api.crossref.org') {
+      const body=Buffer.from(JSON.stringify({status:'ok',message:{
+        DOI:'10.5555/requested',
+        URL:'https://papers.example/wrong.pdf',
+        type:'journal-article',
+        title:['Requested synthetic paper'],
+        author:[{family:'Reader',given:'A.'}],
+        'container-title':['Synthetic Journal'],
+        published:{'date-parts':[[2026]]},
+      }}));
+      return {statusCode:200,headers:{'content-type':'application/json','content-length':String(body.length)},body:Readable.from([body]),close(){}};
+    }
+    if (url.href==='https://papers.example/wrong.pdf') {
+      return {statusCode:200,headers:{'content-type':'application/pdf','content-length':String(pdf.length)},body:Readable.from([pdf]),close(){}};
+    }
+    throw new Error(`Unexpected synthetic request: ${url.href}`);
+  }};
+}
 
 test('raw streamed PDF upload parses, names and saves a portable copy without changing the source',()=>fixture(async({path,library})=>{
   const original=hash(await readFile(path));
@@ -68,6 +90,33 @@ test('metadata-only landing pages remain explicit and malformed PDF bytes do not
   assert.ok(result.warnings.some(warning=>warning.includes('尚未获得可读 PDF')));
   const broken=transportFor(Buffer.from('%PDF-this is not a readable document'),'');
   await assert.rejects(dispatch({action:'import',url:'https://papers.example/broken.pdf'},{library,fetchOptions:broken}));
+  assert.equal((await core({action:'status'},{library})).count,1);
+}));
+
+test('DOI import with a mismatched PDF persists only the DOI metadata and leaves no PDF attached',()=>fixture(async({path,library})=>{
+  const transport=doiMismatchTransport(await readFile(path));
+  const result=await dispatch({action:'import',doi:'10.5555/requested'},{library,fetchOptions:transport});
+  const item=result.items[0];
+  assert.equal(result.acquisition.status,'metadata_only');
+  assert.equal(item.pdf,false);
+  assert.equal(item.title,'Requested synthetic paper');
+  assert.equal(item.author[0].family,'Reader');
+  assert.equal(item.DOI,'10.5555/requested');
+  assert.equal(item.URL,'https://papers.example/wrong.pdf');
+  assert.equal(item.acquisition.validation,'pdf_signature_only');
+  assert.equal(item.acquisition.metadata_identity.status,'unmatched');
+  assert.equal(item.acquisition.pdf_attachment,'blocked_mismatch');
+  assert.equal(item.acquisition.review_required,true);
+  assert.equal(result.acquisition.review_required,true);
+  assert.ok(result.warnings.some(warning=>warning.includes('未关联该 PDF')));
+  assert.equal(transport.requests.length,2);
+  const saved=await core({action:'get',id:item.id},{library});
+  assert.equal(saved.pdf,false);
+  assert.equal(saved.title,'Requested synthetic paper');
+  assert.equal(saved.DOI,'10.5555/requested');
+  assert.equal(saved.URL,'https://papers.example/wrong.pdf');
+  assert.equal(saved.acquisition.metadata_identity.status,'unmatched');
+  assert.equal(saved.acquisition.review_required,true);
   assert.equal((await core({action:'status'},{library})).count,1);
 }));
 

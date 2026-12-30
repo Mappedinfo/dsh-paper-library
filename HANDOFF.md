@@ -1,6 +1,6 @@
 # Paper Library 当前交接
 
-更新时间：2026-12-29（Asia/Shanghai）。本文件是唯一当前状态入口，不是逐轮聊天记录。
+更新时间：2026-12-30（Asia/Shanghai）。本文件是唯一当前状态入口，不是逐轮聊天记录。
 
 ## 1. 接续时先做什么
 
@@ -13,6 +13,8 @@
 历史已移至 [HANDOFF.history.md](HANDOFF.history.md)。该文件约 298 KB，**不应默认读取**；需要旧任务证据时先 `rg -n '关键词' HANDOFF.history.md`，再读取命中附近的小段。npm 安装包未包含历史档案时，请在源码仓库查看。
 
 ## 2. 当前任务与实际状态
+
+2026-12-30（修复 Issue #11；仅处理作者为 `wsqstar`、仓库角色 `MEMBER` 的开放 Issue；`chenjiajungithub` 的 Issue #1 角色 `NONE` 未处理）。问题：通过 DOI 或文章链接导入时，Crossref/落地页题录与下载 PDF 标题不一致，`importPDF` 只追加警告后仍以 PDF 本地解析结果作为 `ok:true` 记录入库，导致请求的 DOI/URL 丢失、错配论文进入有效记录。修复：`src/import-pdf.mjs` 在远端题名存在且无法与 PDF 解析题名匹配时（包括 PDF 自带 portable metadata 的情况）不再关联该 PDF，改为仅导入白名单远端题录并保留 DOI、URL、作者等字段；返回 `acquisition.status:'metadata_only'`、`pdf:false`，记录持久化 `acquisition.metadata_identity.status:'unmatched'`、`acquisition.pdf_attachment:'blocked_mismatch'`、`acquisition.review_required:true` 与「未关联该 PDF，仅保存远程文献资料」警告。直接提供的本地 PDF 及未匹配引用 DOI 的既有本地保留/待核验路径未改，相关 provenance 也标注 `review_required:true`。验证：`tests-js/import-pdf.test.mjs` 10/10、`tests-js/intake-flow.test.mjs` 8/8（新增合成 DOI + 临时库集成回归，确认错配 PDF 不入库、DOI/URL 保留、从库中读取仍为 metadata-only）；`tests/test_core.py` 50/50；扩展定向测试 78/79（唯一失败为 `paper-fetch.test.mjs` 既有 Windows POSIX `0o600` 模式位断言 438 !== 384），额外导入相邻测试中 `resource-import`/`http` 通过，`ui-intake` 的 7 项为既有测试夹具缺 `PaperEncyclopedia`、`adapter` 1 项为既有 Windows 路径断言，均与本改动无关。`npm run build`、`npm run build:docs`（58 篇文档）与 `npm run verify:docs-site` 全部通过。版本保持 `0.7.1`，未发布 npm；本轮改动连同此前本机领先的 5 个提交一起推送 `origin/main`，Issue #11 验证后回复并关闭。
 
 2026-12-29（批次 2–4 与路线图 P1–P3 完成，基于批次 1 本地提交 `702896a`；批次 1 与批次 2–4 均未推送远端，版本保持 `0.7.1`）。按 `plans/README.md`、`plans/batch-2..4` 与用户确认的默认取舍（不强推左侧全局图标栏；AI 走方案 A 保留 paper-chat 快照账本/24k 预算/回复写回标准 PDF 批注并桥接主对话；功能只多不少）完成合并：
 

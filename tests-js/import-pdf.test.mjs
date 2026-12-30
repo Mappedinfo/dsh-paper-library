@@ -14,7 +14,8 @@ function harness(inspected, metadata, statusCode=200) {
       requests.push(request);
       if (request.action === 'inspect_pdf') return inspected;
       assert.equal(request.action,'import');
-      return {items:[{...request.metadata,pdf:true}],warnings:[]};
+      const metadata=request.metadata || request.items?.[0] || {};
+      return {items:[{...metadata,pdf:Boolean(request.path)}],warnings:[]};
     },
     options:{fetchOptions:{resolver:async()=>[{address:'93.184.215.14',family:4}],transport:async()=>({statusCode,headers:{},body:Readable.from([Buffer.from(JSON.stringify({message:metadata}))]),close(){}})}},
   };
@@ -50,6 +51,7 @@ test('cited DOI with a nonmatching title retains only provenance and reports rev
   assert.equal(saved.metadata_verified,false);
   assert.deepEqual(Object.keys(saved.metadata),['acquisition']);
   assert.equal(saved.metadata.acquisition.metadata_identity.status,'unmatched');
+  assert.equal(saved.metadata.acquisition.review_required,true);
   assert.equal(saved.metadata.acquisition.enrichment.status,'resolved');
   assert.match(result.warnings.join(' '),/未确认在线题名/);
 });
@@ -65,16 +67,52 @@ test('failed enrichment preserves source warning and request status without veri
   assert.match(result.warnings.join(' '),/HTTP 503/);
 });
 
-test('remote PDF parsing is recorded separately when landing identity does not match',async()=>{
+test('remote PDF identity mismatch saves source metadata only and refuses to attach the PDF',async()=>{
   const fixture=harness(inspection('Study of urban mobility'),{});
   const provenance={target:'https://papers.example/article',source_url:'https://papers.example/paper.pdf',requests:[{url:'https://papers.example/paper.pdf',status:200}],validation:'pdf_signature_only'};
-  const result=await importPDF('/tmp/source.pdf',fixture.options,fixture.core,{status:'downloaded',metadata:{title:'An unrelated cited title'},provenance});
+  const remote={status:'downloaded',metadata:{type:'article-journal',title:'Requested paper',DOI:'10.5555/requested',URL:'https://doi.org/10.5555/requested',author:[{family:'Reader',given:'A.'}]},provenance};
+  const result=await importPDF('/tmp/source.pdf',fixture.options,fixture.core,remote);
   const saved=fixture.requests.find(request=>request.action==='import');
-  assert.equal(saved.metadata_verified,false);
-  assert.equal(saved.metadata.acquisition.validation,'pdf_parser');
-  assert.equal(saved.metadata.acquisition.metadata_identity.status,'unmatched');
+  assert.equal(fixture.requests.filter(request=>request.action==='import').length,1);
+  assert.equal(saved.path,undefined);
+  assert.equal(saved.items.length,1);
+  const item=saved.items[0];
+  assert.equal(saved.metadata_verified,undefined);
+  assert.equal(item.title,'Requested paper');
+  assert.equal(item.DOI,'10.5555/requested');
+  assert.equal(item.URL,'https://doi.org/10.5555/requested');
+  assert.deepEqual(item.author,[{family:'Reader',given:'A.'}]);
+  assert.equal(item.acquisition.validation,'pdf_signature_only');
+  assert.deepEqual(item.acquisition.metadata_identity,{status:'unmatched',method:'parsed_title'});
+  assert.equal(item.acquisition.pdf_attachment,'blocked_mismatch');
+  assert.equal(item.acquisition.review_required,true);
+  assert.equal(item.acquisition.enrichment,undefined);
+  assert.equal(result.items[0].pdf,false);
+  assert.equal(result.acquisition.status,'metadata_only');
+  assert.equal(result.acquisition.review_required,true);
+  assert.equal(result.acquisition.pdf_attachment,'blocked_mismatch');
   assert.equal(result.acquisition.provenance.metadata_identity.status,'unmatched');
+  assert.match(result.warnings.join(' '),/未关联该 PDF/);
+  assert.doesNotMatch(result.warnings.join(' '),/保留 PDF 本地解析结果/);
   assert.equal(provenance.validation,'pdf_signature_only');
+});
+
+test('remote mismatch also refuses to attach a PDF carrying unrelated portable metadata',async()=>{
+  const inspected=inspection('Embedded title from another paper');
+  inspected.parse.portable_metadata=true;
+  const fixture=harness(inspected,{});
+  const provenance={source_url:'https://papers.example/wrong.pdf',validation:'pdf_signature_only'};
+  const result=await importPDF('/tmp/source.pdf',fixture.options,fixture.core,{
+    status:'downloaded',
+    metadata:{title:'Requested paper',DOI:'10.5555/requested',URL:'https://doi.org/10.5555/requested'},
+    provenance,
+  });
+  const saved=fixture.requests.find(request=>request.action==='import');
+  assert.equal(saved.path,undefined);
+  assert.equal(saved.items[0].acquisition.metadata_identity.status,'unmatched');
+  assert.equal(result.items[0].pdf,false);
+  assert.equal(result.items[0].title,'Requested paper');
+  assert.equal(result.items[0].DOI,'10.5555/requested');
 });
 
 test('bibliographic whitelist retains arXiv version fields and excludes source-controlled state',()=>{

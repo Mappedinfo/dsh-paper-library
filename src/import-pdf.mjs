@@ -28,14 +28,40 @@ export async function importPDF(path, options, core, remote = {}, overrides = {}
   const local = inspection.metadata || {};
   const incomplete = !local.DOI || !local.author?.length || !local.issued?.['date-parts']?.[0]?.[0] || !local['container-title'];
   let identity = {status:portable?'preserved_portable_metadata':'not_checked'};
+  // A DOI/article request supplies authoritative source metadata. If the
+  // downloaded bytes belong to another work, keep that source record and
+  // reject the PDF instead of silently importing the wrong paper under a
+  // locally parsed title without the requested DOI/URL.
+  if (remote.metadata?.title && !metadataMatchesPDF(remote.metadata,inspection)) {
+    metadata = bibliographicMetadata(remote.metadata);
+    identity = {status:'unmatched',method:'parsed_title'};
+    warnings.push('下载页面的文献信息与 PDF 标题未能匹配；未关联该 PDF，仅保存远程文献资料，请人工复核。');
+    const provenance = {
+      ...(remote.provenance || {kind:'local-pdf'}),
+      metadata_identity:identity,
+      pdf_attachment:'blocked_mismatch',
+      review_required:true,
+      warnings:[...new Set(warnings)],
+    };
+    const result = await core({
+      action:'import',
+      items:[{...metadata,...overrides,acquisition:provenance}],
+    },options);
+    result.warnings = [...new Set([...(result.warnings || []),...warnings])];
+    result.acquisition = {
+      status:'metadata_only',
+      source_url:remote.provenance?.source_url,
+      warnings:[...new Set(warnings)],
+      provenance,
+      metadata_identity:identity,
+      pdf_attachment:'blocked_mismatch',
+      review_required:true,
+    };
+    return result;
+  }
   if (!portable && remote.metadata?.title) {
-    if (metadataMatchesPDF(remote.metadata,inspection)) {
-      metadata = bibliographicMetadata(remote.metadata); source = remote.metadata_source || 'paper-fetch';
-      identity = {status:'title_match',method:'parsed_title'};
-    } else {
-      identity = {status:'unmatched',method:'parsed_title'};
-      warnings.push('下载页面的文献信息与 PDF 标题未能匹配；保留 PDF 本地解析结果，请核对资料。');
-    }
+    metadata = bibliographicMetadata(remote.metadata); source = remote.metadata_source || 'paper-fetch';
+    identity = {status:'title_match',method:'parsed_title'};
   }
   if ((!portable || incomplete) && !source && !remote.metadata && local.doi_status !== 'not-applicable') {
     const candidates = inspection.doi_candidates || [];
@@ -69,6 +95,7 @@ export async function importPDF(path, options, core, remote = {}, overrides = {}
     ...(remote.provenance || {kind:'local-pdf'}),
     validation:'pdf_parser',
     metadata_identity:identity,
+    ...(identity.status==='unmatched'?{review_required:true}:{}),
     ...(enrichment?{enrichment}:{}),
     warnings:[...new Set(warnings)],
   } : undefined;
