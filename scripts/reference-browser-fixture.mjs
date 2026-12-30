@@ -207,7 +207,11 @@ try {
   await page.locator('[data-sidebar-right-guide-entry="paper-library"]').click()
   const frame = page.frameLocator('iframe[src*="paper-library"]')
   const ensureChat = async () => { if (!await frame.locator('#conversation-tab').isVisible()) await frame.locator('[data-tab="conversation"]').click() }
-  const closeChat = async () => { if (await frame.locator('#conversation-tab').isVisible()) await frame.getByRole('button',{name:'关闭浮动对话',exact:true}).click() }
+  const closeChat = async () => {
+    if (!await frame.locator('#conversation-tab').isVisible()) return
+    const floatClose = frame.locator('#reading-chat-panel [aria-label="关闭浮动对话"]')
+    if (await floatClose.isVisible()) await floatClose.click(); else await frame.locator('#paper-chat-close-panel').click()
+  }
   await frame.locator('#paper-list .paper-card').first().waitFor()
   await frame.getByRole('button', { name: new RegExp(paper.title) }).click()
   await frame.locator('.pdr-sheet[data-loaded="true"]').first().waitFor()

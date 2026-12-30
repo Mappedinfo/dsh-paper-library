@@ -2,7 +2,60 @@
 
 // This view projects one native Harness conversation. It never calls a model
 // directly and retains only a bounded recent transcript while the tab is visible.
+
+/** Local, source-grounded suggestion generator (zero model calls, never auto-sends). */
+function suggestQuestions(ctx = {}) {
+  const title = typeof ctx.paperTitle === 'string' ? ctx.paperTitle.trim() : '';
+  const topic = (title.split(':')[0].split('：')[0].split('—')[0].split('（')[0].replace(/\s+/gu, ' ').trim().slice(0, 18) || '本文主题');
+  const selectedCount = Math.max(0, Number(ctx.selectedCount) || 0), hasSelectionText = Boolean(ctx.hasSelectionText), hasReply = Boolean(ctx.hasReply);
+  const batch = Math.max(0, Number(ctx.batch) || 0);
+  const selectionPool = [
+    { tag: '材料整合', label: selectedCount ? `综合这 ${selectedCount} 条材料的主线与分歧` : '综合当前材料的共同论点与依据', prompt: selectedCount ? `请综合我选出的 ${selectedCount} 条提问材料：提炼共同主线、各自证据与分歧点，逐条标注对应 PDF 页码，不要臆造材料之外的结论。` : '请综合当前选出的材料：提炼核心论点、证据与潜在分歧，标注对应 PDF 页码。' },
+    { tag: '证据核验', label: '哪些论据最扎实、哪些偏弱？', prompt: '请审视我选出的提问材料：区分作者实证数据、合理推断与主观主张，指出最需要补充证据支撑的部分并标注页码。' },
+    { tag: '综述成稿', label: '改写成带页码的综述段落', prompt: '请把我选出的提问材料整理成一段 200–350 字的连贯文献综述，引用处标注 PDF 页码，可直接用于论文相关工作章节。' },
+    { tag: '追问设计', label: '围绕选中材料设计 3 个追问', prompt: '请围绕我当前选出的材料提出 3 个层层递进的学术追问，并说明每个问题应回到原文哪一页寻找答案。' },
+  ];
+  const followPool = [
+    { tag: '继续深挖', label: '展开刚才回答的关键一环', prompt: '请接着上一条回复，把其中最关键的一个机制或结论展开讲透：给出原文推导或实验依据、对应 PDF 页码，以及它成立的前提条件。' },
+    { tag: '事实核查', label: '区分刚才回答里的证据与推断', prompt: '请把上一条回答拆分为「原文明确依据（附页码）」与「模型推断或概括」两部分，帮我核验是否有过度延伸。' },
+    { tag: '整理要点', label: '压缩成可存入批注的 5 条要点', prompt: '请把上一条回答压缩为 5 条精炼、适合写入 PDF 批注备注的结构化要点，每条附对应原文页码。' },
+  ];
+  const generalPool = [
+    { tag: '选题拆解', label: '研究问题与技术路线对应关系', prompt: `结合《${title ? title.slice(0, 70) : topic}》的选题，梳理论文的核心研究问题、技术路线与最终给出的答案如何一一对应，标注原文页码。` },
+    { tag: '核心贡献', label: '核心贡献与证据边界', prompt: '这篇论文的核心贡献是什么？请区分作者明确主张的创新点与实验真正支撑的结论，标注对应 PDF 页码。' },
+    { tag: '方法假设', label: '拆解方法流程与隐含假设', prompt: '请严谨地拆解本文方法的核心流程、模块分工与隐含假设，说明每个假设在原文何处被验证或讨论（标注页码）。' },
+    { tag: '实验设计', label: '数据集与基线对比是否公平', prompt: '本文用了哪些数据集、基线方法与评价指标？实验对比是否公平（规模、预算、调参程度）？请给出页码依据。' },
+    { tag: '审稿视角', label: '审稿人最可能提的 3 个质疑', prompt: '请以顶会审稿人视角提出本文最可能被质疑的 3 个问题，分别指向创新性、实验充分性与结论外推，并说明原文是否已有回应（标页码）。' },
+    { tag: '局限边界', label: '作者承认的局限与潜在边界', prompt: '请区分本文作者明确承认的局限与从方法、实验中能推断出的潜在适用边界，标注对应章节或页码。' },
+    { tag: '图表速读', label: '带我看核心框架图与主结果表', prompt: '请找出本文最关键的方法框架图和主结果对比表，说明分别在第几页、按什么顺序看、关键数字说明了什么。' },
+    { tag: '方法对比', label: '与最接近方法的对比表', prompt: '请把本文与文中最接近的两类基线/代表方法整理成 Markdown 对比表：核心机制、优势来源、代价与局限、关键实验结论与原文页码。' },
+    { tag: '术语速查', label: '高频术语与符号速查表', prompt: '请整理本文反复出现的 10 个专业术语或数学符号，给出一句话定义和首次出现页码，方便快速查阅。' },
+    { tag: '复现清单', label: '复现实验还缺哪些细节', prompt: '如果要复现本文实验，原文给出了哪些关键超参、数据划分与实现细节，又省略了哪些？请列出页码与缺口清单。' },
+    { tag: '写作借鉴', label: '拆解摘要与引言叙事结构', prompt: '请拆解本文摘要与引言的叙事结构（问题—缺口—思路—贡献—结果），分析哪些写法值得我在写作时借鉴（标页码）。' },
+    { tag: '组会汇报', label: '生成 10 页组会汇报大纲', prompt: '请为这篇论文生成一份 10 页组会汇报 Slides 大纲：每页标题、3 个核心要点与对应原文页码，并注明建议展示的图表。' },
+  ];
+  const primary = (selectedCount > 0 || hasSelectionText) ? selectionPool : generalPool;
+  const out = [], seen = new Set();
+  const push = item => { if (item && !seen.has(item.prompt) && out.length < 3) { seen.add(item.prompt); out.push(item); } };
+  const start = (batch * 2) % primary.length;
+  push(primary[start]);
+  if (hasReply) push(followPool[batch % followPool.length]);
+  push(primary[(start + 1) % primary.length]);
+  for (let i = 0; i < primary.length && out.length < 3; i++) push(primary[(start + i) % primary.length]);
+  for (let i = 0; out.length < 3 && i < followPool.length; i++) push(followPool[i]);
+  return out.slice(0, 3);
+}
+
+function moveChatNode(node, target) {
+  if (!node || !target || typeof target.append !== 'function') return;
+  if (node.parentElement && node.parentElement !== target && Array.isArray(node.parentElement.children)) {
+    node.parentElement.children = node.parentElement.children.filter(child => child !== node);
+  }
+  target.append(node);
+}
+
 window.PaperLibraryChat = {
+  suggestionsFor: suggestQuestions,
   create({ api, toast, getPaper, getContext, getAnnotations, navigate, navigateReference, changed, savedFeedback, getLibrary, persistence, beforeSendAnnotations, onShowPanel, panels }) {
     const $ = id => document.getElementById(id);
     const chat = { available: false, paperId: null, sessionId: null, visible: false, ticket: 0, notes: [], catalog: [], catalogReady: false, catalogTotal: 0, catalogTruncated: false, catalogPromise: null, offset: 0, selection: null, busy: false, timer: null, historyLoading: false, failed: null, ensure: null, suggestions: new Set(), draftLoading:false, storedDraft:false };
@@ -10,6 +63,7 @@ window.PaperLibraryChat = {
     let bulkSelecting=false,bulkBusy=false;
     let materialBar=null,materialChips=null,budgetBar=null,budgetFill=null,budgetLabel=null,budgetWarning=null,scopeSelect=null,summaryRow=null;
     let sourceBudget=24000,summaryLevel='standard',materialFlashTimer=null;
+    let suggestList=null,suggestBatch=0,suggestSig='',lastAssistantId=null,materialsCountEl=null,placeRailBtn=null,placeFloatBtn=null;
     const PRESET_PROMPTS=[
       ['贡献','这篇论文的核心贡献是什么？请区分作者主张、创新点与原文证据，并标注对应页码。'],
       ['方法与实验','请解释这篇论文的方法、关键假设与实验设计，包括数据集、基线比较和评价指标（标注页码）。'],
@@ -111,6 +165,7 @@ window.PaperLibraryChat = {
       }
       materialChips.replaceChildren(fragment);
       materialBar.setAttribute('data-count', String(chat.notes.length));
+      if (materialsCountEl) materialsCountEl.textContent = `${chat.notes.length + (chat.selection ? 1 : 0)}`;
       const { characters, limit, over } = budgetInfo();
       const pct = limit > 0 ? Math.min(100, Math.round(characters / limit * 1000) / 10) : 0;
       materialBar.setAttribute('data-budget-chars', String(characters));
@@ -169,7 +224,31 @@ window.PaperLibraryChat = {
       $('paper-chat-new-suggestion-label').textContent = `又新增或更新 ${suggestions.length} 条，当前选择保持不变。`;
       if (!$('paper-reference-drawer').hidden) renderCatalog();
       renderMaterialBar();
+      renderAutoSuggestions();
       decorateAnnotations();
+    }
+    function renderAutoSuggestions(force = false) {
+      if (!suggestList) return;
+      const paper = getPaper?.(), page = Number($('page-number')?.value) || 1;
+      const items = suggestQuestions({ paperTitle: paper?.title || '', selectedCount: chat.notes.length, hasSelectionText: Boolean(chat.selection), currentPage: page, catalogCount: chat.catalogReady ? chat.catalog.length : 0, hasReply: Boolean(lastAssistantId), batch: suggestBatch });
+      const sig = JSON.stringify([chat.paperId, suggestBatch, items.map(item => item.prompt)]);
+      if (!force && sig === suggestSig) return;
+      suggestSig = sig;
+      const fragment = document.createDocumentFragment();
+      for (const item of items) {
+        const card = element('button', 'paper-chat-suggest-card'); card.type = 'button'; card.title = `${item.prompt}\n（点击填入输入框，编辑后再发送）`;
+        card.setAttribute('data-suggest-tag', item.tag);
+        card.append(element('span', 'paper-chat-suggest-tag', item.tag), element('span', 'paper-chat-suggest-label', item.label));
+        card.addEventListener('click', () => { fillDraft(item.prompt); });
+        fragment.append(card);
+      }
+      suggestList.replaceChildren(fragment);
+    }
+    function syncPlacement(value) {
+      const placement = value || panels?.getConversationPlacement?.() || 'rail';
+      placeRailBtn?.setAttribute?.('aria-pressed', String(placement === 'rail'));
+      placeFloatBtn?.setAttribute?.('aria-pressed', String(placement === 'float'));
+      if ($('conversation-tab')?.dataset) $('conversation-tab').dataset.chatPlacement = placement;
     }
     const cardAnnotationIds = card => card.dataset.annotationParts ?
       JSON.parse(card.dataset.annotationParts) : [card.dataset.annotationId];
@@ -418,6 +497,9 @@ window.PaperLibraryChat = {
         }
         fragment.append(card);
       }
+      const lastAssistant = (result.messages || []).filter(m => m.role === 'assistant').at(-1);
+      const nextAssistantId = lastAssistant?.id || (lastAssistant ? `text:${lastAssistant.text?.length || 0}` : null);
+      if (nextAssistantId !== lastAssistantId) { lastAssistantId = nextAssistantId; renderAutoSuggestions(); }
       if (!fragment.childNodes.length) fragment.append(element('p', 'paper-chat-empty', '对话已经准备好。引用一条批注，或直接写下关于这篇论文的问题。'));
       list.replaceChildren(fragment);
       list.scrollTop = followLatest ? list.scrollHeight : previousTop;
@@ -501,6 +583,7 @@ window.PaperLibraryChat = {
       // draft locally without publishing it under the new paper's identity.
       remember(false); stopTimer();
       bulkSelecting=false;bulkBusy=false;chat.paperId = item.id; chat.sessionId = null; ++chat.ticket; chat.catalog = []; chat.catalogReady = false; chat.catalogTotal = 0; chat.catalogTruncated = false; chat.catalogPromise = null; chat.offset = 0; chat.usageRevision = null; chat.suggestions = new Set(); chat.busy = false;
+      suggestBatch=0;lastAssistantId=null;suggestSig='';renderAutoSuggestions(true);
       const ticket=chat.ticket,preferenceTicket=preferenceRevision;let previous=drafts.get(item.id);
       chat.storedDraft=false;chat.draftLoading=Boolean(persistence);controls();
       if(persistence){
@@ -547,7 +630,7 @@ window.PaperLibraryChat = {
     const scopeLabel=element('label','small','作用域 ');scopeSelect=makeViewNode('paper-chat-scope-select','select');scopeSelect.setAttribute('aria-label','提问材料作用域');
     for(const [value,label] of [['default','当前 PDF · 当前材料'],['page','当前页批注（筛选本页）'],['selected','选中批注 0 条']]){const option=element('option','',label);option.value=value;scopeSelect.append(option);}
     scopeSelect.value='default';scopeLabel.append(scopeSelect);
-    const snapshotBadge=element('span','paper-chat-snapshot-badge small muted','冻结快照发送 · 回复写回 PDF 批注');
+    const snapshotBadge=element('span','paper-chat-snapshot-badge small muted','快照发送 · 回复可写回 PDF');snapshotBadge.title='发送时冻结当次材料快照（可复现）；AI 回复可一键写回为 PDF 批注';
     scopeRow.append(scopeLabel,snapshotBadge);
     materialChips=makeViewNode('paper-chat-material-chips','div','paper-chat-material-chips');materialChips.setAttribute('aria-label','已选提问材料');
     const budgetRow=element('div','paper-chat-budget-row');
@@ -574,10 +657,57 @@ window.PaperLibraryChat = {
     }
     const presetRow=makeViewNode('paper-chat-preset-chips','div','paper-chat-preset-chips');presetRow.setAttribute('aria-label','Prompt 预设（点击填草稿，不发送）');
     for(const [label,text] of PRESET_PROMPTS){const b=element('button','button subtle paper-chat-preset-chip',label);b.type='button';b.addEventListener('click',()=>fillDraft(text));presetRow.append(b);}
-    const form=$('paper-chat-form');
-    form.prepend(prompts);
-    form.prepend(presetRow,summaryRow,materialBar);
-    renderMaterialBar();
+    const form=$('paper-chat-form'),rootTab=$('conversation-tab'),headerBar=$('paper-chat-heading');
+    // Header tools: placement switcher + native main-conversation handoff + close.
+    const headingTools=element('div','paper-chat-heading-tools'),placeGroup=element('div','paper-chat-placement');
+    placeGroup.setAttribute('role','group');placeGroup.setAttribute('aria-label','对话显示位置');
+    placeRailBtn=element('button','button subtle','侧栏');placeRailBtn.type='button';placeRailBtn.id='paper-chat-place-rail';placeRailBtn.title='停靠到右侧栏「对话」页签（可拖动宽度、切换左右侧）';
+    placeFloatBtn=element('button','button subtle','浮动');placeFloatBtn.type='button';placeFloatBtn.id='paper-chat-place-float';placeFloatBtn.title='以可拖拽、可缩放的悬浮小窗显示（不挤占阅读宽度）';
+    placeRailBtn.addEventListener('click',()=>{if(panels?.setConversationPlacement)panels.setConversationPlacement('rail');else panels?.show?.('chat');syncPlacement('rail');});
+    placeFloatBtn.addEventListener('click',()=>{if(panels?.setConversationPlacement)panels.setConversationPlacement('float');else panels?.show?.('chat');syncPlacement('float');});
+    placeGroup.append(placeRailBtn,placeFloatBtn);
+    const closeChatBtn=element('button','button subtle paper-chat-close-panel','×');closeChatBtn.type='button';closeChatBtn.id='paper-chat-close-panel';closeChatBtn.setAttribute('aria-label','关闭论文对话');closeChatBtn.title='关闭论文对话面板（草稿与已选材料保留）';
+    closeChatBtn.addEventListener('click',()=>{if(panels?.closeConversation)panels.closeConversation();else panels?.close?.('chat');});
+    moveChatNode($('paper-chat-open'),headingTools);headingTools.append(placeGroup,closeChatBtn);moveChatNode(headingTools,headerBar);
+    // Mode & guidance bar: explains paper-dedicated session vs native main DSH conversation.
+    const guideBar=element('details','paper-chat-guide');guideBar.id='paper-chat-guide';
+    const guideSummary=element('summary','paper-chat-guide-summary','模式与提示：本篇 DSH 会话 · 快照写回 · 原生主对话');
+    const guideBody=element('div','paper-chat-guide-body');
+    guideBody.append(element('p','','在这里发送：冻结当次材料快照（默认 24,000 字符预算），AI 回复可一键保存为 PDF 批注，适合围绕原文证据精读与追问。'),
+      element('p','','利用 DSH 原生对话：点「主对话 ↗」在 DSH 主区域打开这篇论文的原生会话（可用宿主原生工具、审批与模型选择，右侧阅读器保留）；点下方「放入主输入框 ↗」只把草稿与冻结引用追加到主输入框，不自动发送。'));
+    moveChatNode($('paper-chat-cost-note'),guideBody);guideBar.append(guideSummary,guideBody);
+    // Materials section: collapsible, open by default; all batch/drawer/coverage controls live together.
+    const materialsSection=element('details','paper-chat-materials-section');materialsSection.id='paper-chat-materials-section';materialsSection.open=true;
+    const materialsSummary=element('summary','paper-chat-section-summary'),materialsTitle=element('span','','提问材料');
+    materialsCountEl=element('span','paper-chat-materials-count small muted','0');materialsSummary.append(materialsTitle,materialsCountEl);
+    const materialsBody=element('div','paper-chat-materials-body');
+    for(const node of [$('paper-reference-toolbar'),materialBar,$('paper-chat-context'),$('paper-chat-coverage'),$('paper-chat-new-suggestion'),$('paper-reference-drawer')])moveChatNode(node,materialsBody);
+    materialsSection.append(materialsSummary,materialsBody);
+    // Automatic suggestions module: context-reactive local suggestions, click fills draft only.
+    const autoSection=element('section','paper-chat-auto-suggest');autoSection.id='paper-chat-auto-suggest';autoSection.setAttribute('aria-label','自动建议提问');
+    const suggestHead=element('div','paper-chat-suggest-head'),suggestHeadText=element('div','paper-chat-suggest-head-text');
+    suggestHeadText.append(element('strong','paper-chat-suggest-title','建议提问'),element('span','small muted paper-chat-suggest-hint','点击填入草稿'));
+    const suggestRefresh=element('button','button subtle paper-chat-suggest-refresh','换一批');suggestRefresh.type='button';suggestRefresh.id='paper-chat-suggest-refresh';suggestRefresh.title='换一组建议（本地根据当前材料与论文内容生成，不消耗模型额度）';
+    suggestRefresh.addEventListener('click',()=>{suggestBatch+=1;renderAutoSuggestions(true);});
+    suggestHead.append(suggestHeadText,suggestRefresh);
+    suggestList=element('div','paper-chat-suggest-list');suggestList.id='paper-chat-suggest-list';
+    autoSection.append(suggestHead,suggestList);
+    // Prompt preset & summary-level library: one collapsible drawer with labeled sub-groups.
+    const presetDrawer=element('details','paper-chat-presets-drawer');presetDrawer.id='paper-chat-presets-drawer';
+    const presetSummary=element('summary','paper-chat-section-summary','提示词库与摘要粒度（点选填草稿）');
+    const presetBody=element('div','paper-chat-presets-body');
+    for(const [label,node] of [['常用问题',prompts],['分析模板',presetRow],['摘要粒度',summaryRow]]){
+      const group=element('div','paper-chat-preset-group');group.append(element('span','small muted paper-chat-preset-group-label',label));moveChatNode(node,group);presetBody.append(group);
+    }
+    presetDrawer.append(presetSummary,presetBody);
+    const sectionsWrap=element('div','paper-chat-sections');sectionsWrap.append(materialsSection,presetDrawer);
+    $('paper-chat-input').rows=3;
+    $('paper-chat-input').addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter'&&!event.isComposing){event.preventDefault?.();if(!$('paper-chat-send').disabled)void send();}});
+    const shortcutHint=element('span','small muted paper-chat-shortcut-hint','⌘/Ctrl+Enter 发送');
+    const shortcutRow=$('paper-chat-send')?.parentElement;moveChatNode(shortcutHint,shortcutRow);
+    // Final vertical order: header, guide, messages (flex:1), history note, collapsible sections, fixed composer, auto-companion foot.
+    for(const node of [headerBar,guideBar,$('paper-chat-messages'),$('paper-chat-history-note'),sectionsWrap,autoSection,form,$('paper-chat-auto-row')])moveChatNode(node,rootTab);
+    syncPlacement();renderMaterialBar();renderAutoSuggestions(true);
     $('paper-chat-form').addEventListener('submit', event => { event.preventDefault(); void send(); });
     $('paper-chat-input').addEventListener('input', remember);
     $('paper-chat-open').addEventListener('click', () => openMain());
@@ -658,6 +788,9 @@ window.PaperLibraryChat = {
       budget: () => budgetInfo(),
       summaryLevel: () => summaryLevel,
       fillDraft,
+      syncPlacement,
+      suggestions: () => suggestQuestions({ paperTitle: getPaper?.()?.title || '', selectedCount: chat.notes.length, hasSelectionText: Boolean(chat.selection), currentPage: Number($('page-number')?.value) || 1, hasReply: Boolean(lastAssistantId), batch: suggestBatch }),
+      refreshSuggestions: () => { suggestBatch += 1; renderAutoSuggestions(true); return suggestQuestions({ paperTitle: getPaper?.()?.title || '', selectedCount: chat.notes.length, hasSelectionText: Boolean(chat.selection), hasReply: Boolean(lastAssistantId), batch: suggestBatch }); },
       showPanel: revealPanel,
       restoreContext(value) {
         chat.notes = validRefs(value?.annotationRefs);

@@ -362,7 +362,9 @@ try {
     const downloadPromise = page.waitForEvent('download'); await page.locator('#export-bib').click(); const download = await downloadPromise;
     assert.ok(download.suggestedFilename().endsWith('.bib')); const bibPath = join(run, 'synthetic.bib'); await download.saveAs(bibPath);
     assert.match(await readFile(bibPath, 'utf8'), /SyntheticReader2026/); record('contextual-citation-ribbon-copies-apa-and-downloads-biblatex');
-    await page.locator('[data-tab="conversation"]').click(); await page.locator('#reading-chat-panel').waitFor(); await visiblePDF();
+    await page.locator('[data-tab="conversation"]').click(); await page.locator('#paper-chat-rail-host:not([hidden]) #conversation-tab').waitFor({ state: 'visible' }); await visiblePDF();
+    await page.locator('#paper-chat-place-float').click(); await page.locator('#reading-chat-panel:not([hidden])').waitFor({ state: 'visible' }); await visiblePDF();
+    record('conversation-docks-in-right-rail-by-default-and-switches-to-floating-window');
     const draft = 'Synthetic private draft retained when the floating conversation closes.';
     await page.locator('#paper-chat-input').fill(draft); await page.getByRole('button', { name: '关闭浮动对话', exact: true }).click();
     await page.locator('#reading-chat-panel').waitFor({ state: 'hidden' }); await visiblePDF();

@@ -471,6 +471,8 @@ window.PaperReadingShell = (() => {
       dockedEntry={key,element:el,anchor,fallbackParent:parent,host,wasOpen,panelKey,wasHidden};
       return el;
     }
+    const onRestoreDockChat=()=>{if(!dockedEntry||dockedEntry.key!=='chat')return;dockExpanded=false;restoreDockedNode();syncDock();};
+    document.addEventListener('paper-reading:restore-dock-chat',onRestoreDockChat);
     function restoreDockedNode(){
       const entry=dockedEntry;if(!entry)return;
       dockedEntry=null;
@@ -678,7 +680,7 @@ window.PaperReadingShell = (() => {
         applyTool();
         sync();
       },
-      dispose(){restoreDockedNode();compactToolbarObserver?.disconnect();dockResizeObserver?.disconnect();window.removeEventListener('pointermove',dockDragMove);window.removeEventListener('paper-reader:lens-select',onPdfLensSelect);dock.remove();dockReopen.remove();if(zoomSaveTimer!==null)window.clearTimeout(zoomSaveTimer);for(const {disclosure,update} of organizerDisclosures)disclosure.removeEventListener('toggle',update);for(const {disclosure,toggle} of menus)disclosure.removeEventListener('toggle',toggle);menuObserver?.disconnect();workbenchHeightObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('resize',placeMenus);document.removeEventListener('scroll',placeMenus,true);document.removeEventListener('click',closeMenus);document.removeEventListener('keydown',menuKey,true);document.removeEventListener('fullscreenchange',fullscreenChange);document.removeEventListener('keydown',keydown);}};
+      dispose(){document.removeEventListener('paper-reading:restore-dock-chat',onRestoreDockChat);restoreDockedNode();compactToolbarObserver?.disconnect();dockResizeObserver?.disconnect();window.removeEventListener('pointermove',dockDragMove);window.removeEventListener('paper-reader:lens-select',onPdfLensSelect);dock.remove();dockReopen.remove();if(zoomSaveTimer!==null)window.clearTimeout(zoomSaveTimer);for(const {disclosure,update} of organizerDisclosures)disclosure.removeEventListener('toggle',update);for(const {disclosure,toggle} of menus)disclosure.removeEventListener('toggle',toggle);menuObserver?.disconnect();workbenchHeightObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('resize',placeMenus);document.removeEventListener('scroll',placeMenus,true);document.removeEventListener('click',closeMenus);document.removeEventListener('keydown',menuKey,true);document.removeEventListener('fullscreenchange',fullscreenChange);document.removeEventListener('keydown',keydown);}};
   }
   return {create};
 })();

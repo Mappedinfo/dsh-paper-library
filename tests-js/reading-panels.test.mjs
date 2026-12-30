@@ -284,7 +284,7 @@ test('shared tabs expose connected tab roles and keyboard navigation respects un
   f.panels.paperChanged(paper);const right=tablist.dispatch('keydown',{key:'ArrowRight',target:library});
   assert.equal(right.defaultPrevented,true);assert.equal(f.document.activeElement,annotations);assert.equal(annotations.getAttribute('aria-selected'),'true');assert.equal(annotations.tabIndex,0);assert.equal(library.tabIndex,-1);
   tablist.dispatch('keydown',{key:'Home',target:annotations});assert.equal(f.document.activeElement,library);assert.equal(library.getAttribute('aria-selected'),'true');
-  tablist.dispatch('keydown',{key:'ArrowLeft',target:library});assert.equal(f.document.activeElement,annotations);assert.equal(f.panels.visible('annotations'),true);
+  tablist.dispatch('keydown',{key:'ArrowLeft',target:annotations});assert.equal(f.document.activeElement,library);assert.equal(library.getAttribute('aria-selected'),'true');
   f.panels.paperChanged({...paper,archived:true});assert.equal(annotations.disabled,true);assert.equal(library.getAttribute('aria-selected'),'true');
 });
 

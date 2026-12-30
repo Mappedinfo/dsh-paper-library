@@ -424,7 +424,7 @@ async function switchTab(tab) {
   if (readingPanels) {
     $('reading-workspace').hidden = tab === 'graph'; $('reader-tab').hidden = false; $('graph-tab').hidden = tab !== 'graph';
     if (tab === 'annotations') readingPanels.show('annotations');
-    if (tab === 'conversation') readingPanels.show('chat');
+    if (tab === 'conversation') readingPanels.openConversation ? readingPanels.openConversation() : readingPanels.show('chat');
     paperChatUI?.visible(tab !== 'graph' && readingPanels.visible('chat') && !workbenchUI?.isTable());
   } else {
     for (const name of ['reader', 'annotations', 'conversation', 'graph']) $(`${name}-tab`).hidden = name !== tab;
@@ -1693,7 +1693,9 @@ for (const button of document.querySelectorAll('[data-tab]')) button.addEventLis
   const panel = button.dataset.tab === 'annotations' ? 'annotations' : button.dataset.tab === 'conversation' ? 'chat' : null;
   if (panel && state.tab !== 'graph' && !workbenchUI?.isTable()) {
     const wasOpen = Boolean(readingPanels?.visible(panel));
-    if (wasOpen) readingPanels.close(panel); else readingPanels?.show(panel);
+    if (panel === 'chat') {
+      if (readingPanels?.toggleConversation) readingPanels.toggleConversation(); else if (wasOpen) readingPanels.close('chat'); else readingPanels?.show('chat');
+    } else if (wasOpen) readingPanels.close(panel); else readingPanels?.show(panel);
     const paperId = state.active?.id;
     void switchTab('reader').then(() => {
       if (panel === 'annotations' && !wasOpen && state.active?.id === paperId) { void loadAnnotations(paperId); loadFeedback(paperId); if (!paperChatUI?.available() && !currentHarnessRoute() && !state.models.length) loadModels(); }
@@ -2158,12 +2160,14 @@ paperChatUI = window.PaperLibraryChat?.create({ api, toast, persistence, getPape
   beforeSendAnnotations:async(id,ids)=>{for(const annotationId of ids)await annotationEditor?.beforeAsk(id,annotationId);},
   getAnnotations: () => state.annotations, getLibrary: () => state.library,
   navigate: switchTab, navigateReference: (paperId, page) => openReferencedPaper({ paperId, page }), changed: publishReaderState,
-  onShowPanel: () => { readingPanels?.show('chat'); paperChatUI?.visible(true); },
+  panels: { show: name => readingPanels?.show(name), close: name => readingPanels?.close(name), openConversation: () => readingPanels?.openConversation(), closeConversation: () => readingPanels?.closeConversation(), setConversationPlacement: value => readingPanels?.setConversationPlacement(value), getConversationPlacement: () => readingPanels?.getConversationPlacement?.() || 'rail' },
+  onShowPanel: () => { if (readingPanels?.openConversation) readingPanels.openConversation(); else readingPanels?.show('chat'); paperChatUI?.visible(true); },
   savedFeedback: async id => { if (state.active?.id !== id) return; await loadFeedback(id); await loadAnnotations(id); if (state.active.pdf) await refreshPage(); },
 });
 readingPanels = window.PaperReadingPanels?.create({persistence,root:$('reading-workspace'),annotationsRoot:$('annotations-tab'),conversationRoot:$('conversation-tab'),metadataRoot:$('metadata-dialog'),libraryRoot:$('reading-sidebar'),sidebarToggle:$('reading-sidebar-toggle'),onAnnotationsRequest:()=>canvasNotesContext?void openCanvasNotes(canvasNotesContext):void switchTab('annotations'),
   onChatVisibility: visible => paperChatUI?.visible(visible && state.tab!=='graph' && !workbenchUI?.isTable()),
-  onPanelChange: value => { outlineUI?.sync();documentElementsUI?.sync(value);workbenchUI?.metadataVisibility(value.sidebar==='metadata'); readingShell?.sync(); publishReaderState(); }, toast,
+  onPanelChange: value => { outlineUI?.sync();documentElementsUI?.sync(value);workbenchUI?.metadataVisibility(value.sidebar==='metadata'); readingShell?.sync(); publishReaderState(); },
+  onChatPlacementChange: value => paperChatUI?.syncPlacement?.(value), toast,
 });
 workbenchUI?.setPanelHost({openMetadataPanel:()=>readingPanels?.show('metadata'),closeMetadataPanel:()=>readingPanels?.close('metadata')});
 pdfReader = window.PaperPDFReader?.create({root:$('continuous-reader'),api,getPaper:()=>state.active,
@@ -2524,7 +2528,7 @@ const wikiUI=window.PaperEncyclopedia.create({api,toast,openReference:openRefere
 const wikiButton=el('button','button subtle','百科/词典');wikiButton.id='ribbon-encyclopedia';wikiButton.type='button';wikiButton.addEventListener('click',()=>wikiUI.show());document.querySelector('.reader-ribbon').insertBefore(wikiButton,$('reader-fullscreen'));
 languageUI=window.PaperLanguageLearning?.create({api,persistence,embedded:true,global:ENTRY_VIEW==='language',onOpen:next=>wikiUI.openLanguage(next),onClose:()=>wikiUI.close(),openVocabulary:()=>wikiUI.show('words'),getPaper:()=>state.active,getSelection:()=>state.selection,toast,openReference:openReferencedPaper,
   getAnnotations:()=>state.annotations,onAnnotationWritten:async id=>{if(state.active?.id!==id)return;await loadAnnotations(id);if(state.active.pdf)await refreshPage();},
-  beforeOpen:()=>readingPanels?.close('chat'),prepareChat:async(text,source)=>{
+  beforeOpen:()=>{if(readingPanels?.closeConversation)readingPanels.closeConversation();else readingPanels?.close('chat');},prepareChat:async(text,source)=>{
     if(source?.paperId!==state.active?.id){toast('请先返回这条语言记录所属的论文。',true);return;}
     await switchTab('conversation');
     if(source.paperId!==state.active?.id||source.paperId!==readerPaperId)return;
@@ -2545,7 +2549,7 @@ resourceUI = window.ResourceLibrary?.create({state,api,persistence,toast,loadLis
   refreshDatasetCatalog:()=>workspaceNavigationUI?.refresh(),
   renderDatasetCatalog:()=>workspaceNavigationUI?.renderCatalog(),
   returnToPaper:async owner=>{if(await workspaceNavigationUI?.navigate({...owner,kind:'paper'}))resourceUI?.showPaperLinks();},
-  workbench:()=>workbenchUI,readingShell:()=>readingShell,knowledge:()=>knowledgeUI,prepare:()=>{publishReaderState();readerStateReady=false;readerPaperId=null;++state.itemTicket;state.pageWanted=null;clearPage();paperChatUI?.visible(false);readingPanels?.close('chat');readingPanels?.close('metadata');readingPanels?.setReadingActive(false);void languageUI?.paperChanged(null);},changed:()=>{renderList();readingShell?.sync();resourceUI?.sync();}});
+  workbench:()=>workbenchUI,readingShell:()=>readingShell,knowledge:()=>knowledgeUI,prepare:()=>{publishReaderState();readerStateReady=false;readerPaperId=null;++state.itemTicket;state.pageWanted=null;clearPage();paperChatUI?.visible(false);if(readingPanels?.closeConversation)readingPanels.closeConversation();else readingPanels?.close('chat');readingPanels?.close('metadata');readingPanels?.setReadingActive(false);void languageUI?.paperChanged(null);},changed:()=>{renderList();readingShell?.sync();resourceUI?.sync();}});
 knowledgeUI = window.LibraryKnowledge?.create({state,api,persistence,toast,getSelection:()=>state.selection,getAnnotations:()=>state.annotations,openPaper,readingPanels:()=>readingPanels,resource:()=>resourceUI});
 challengeUI = window.ChallengeMining?.create({state,api,toast});
 analysisUI = window.PaperAnalysis?.create({state,api,persistence,toast,onOpenGraph:async()=>{await switchTab('graph');await knowledgeGraphUI?.showReading();},graphChanged:async id=>{if(state.active?.id===id)await knowledgeGraphUI?.reload();if(fieldRadarUI?.isOpen()&&!libraryGraphView.hidden)await libraryGraphUI?.reload();},openKnowledge:()=>knowledgeUI?.show(state.active),metadataChanged:async id=>{const item=await api('get',{id});if(state.active?.id===id){state.active=item;renderPaperHeader();}await loadList();},prepareChat:async(text,id)=>{

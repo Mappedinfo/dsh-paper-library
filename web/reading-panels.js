@@ -4,9 +4,10 @@
 window.PaperReadingPanels = (() => {
   const names = new Set(['annotations','metadata','chat']);
   const SHORT_TAB_LABELS = { 'pdf-search': '搜索' };
-  function create({root,annotationsRoot,conversationRoot,metadataRoot,libraryRoot,sidebarToggle,onAnnotationsRequest,onChatVisibility,onPanelChange,toast,persistence}) {
+  function create({root,annotationsRoot,conversationRoot,metadataRoot,libraryRoot,sidebarToggle,onAnnotationsRequest,onChatVisibility,onPanelChange,onChatPlacementChange,toast,persistence}) {
     if (!root || !annotationsRoot || !conversationRoot || !metadataRoot) throw new Error('Reading panels require the workspace and three existing content roots');
     let sidebar = null, side = 'left', sideRevision=0, chatOpen = false, collapsed = false, paper = null, disposed = false, lastChatVisible = false, readingActive=true, sharedOpen=false, railWidth=null;
+    let chatPlacement='rail', chatPlacementTouched=false, lastNotifiedPlacement='', railReturnSidebar='annotations', railChatHost=null, railChatPanel=null;
     // Panels another surface owns (today the LaTeX workspace's DSH collaboration). They live in
     // the same rail, with the same side toggle, width and resizer as the annotation panel; the
     // reading tabs step aside while such a panel is active and come back untouched after.
@@ -53,7 +54,9 @@ window.PaperReadingPanels = (() => {
     const chatHeader=make('header','reading-panel-header'),chatTitle=make('strong','reading-panel-title','论文对话');
     const collapse=button('收起',()=>{collapsed=!collapsed;render();});collapse.id='reading-chat-collapse';collapse.setAttribute('aria-controls','reading-chat-content');
     const chatClose=button('×',()=>close('chat'));chatClose.setAttribute('aria-label','关闭浮动对话');
-    const chatBody=make('div','reading-chat-content');chatBody.id='reading-chat-content';chatBody.append(conversationRoot);chatHeader.append(chatTitle,collapse,chatClose);chat.append(chatHeader,chatBody);
+    const chatBody=make('div','reading-chat-content');chatBody.id='reading-chat-content';chatBody.append(conversationRoot);
+    const railPlaceBtn=button('侧栏',()=>{setConversationPlacement('rail');openConversation();});railPlaceBtn.id='reading-chat-dock-rail';railPlaceBtn.title='停靠到右侧栏「对话」页签';
+    chatHeader.append(chatTitle,collapse,chatClose);chat.append(chatHeader,chatBody);
     root.classList.add('paper-reading-workspace');root.append(aside,chat);
     // The catalogue can hide the reader while editing one of its rows. Keep the
     // same nonmodal form reachable there without creating a second editor.
@@ -100,12 +103,18 @@ window.PaperReadingPanels = (() => {
         applyWidth(measureWidth()+step);saveWidth();
       });
       workspace.append(resizer);
-      if(persistence)layoutReady=persistence.get('reader:layout').then(value=>{const saved=Number(value?.rail_width);if(!disposed&&Number.isFinite(saved)&&saved>=160&&saved<=720)applyWidth(saved);}).catch(()=>{});
+      if(persistence)layoutReady=persistence.get('reader:layout').then(value=>{const saved=Number(value?.rail_width);if(!disposed&&Number.isFinite(saved)&&saved>=160&&saved<=720)applyWidth(saved);if(!disposed&&!chatPlacementTouched&&(value?.chat_placement==='rail'||value?.chat_placement==='float')){chatPlacement=value.chat_placement;notify();render(false);}}).catch(()=>{});
+    }
+    function chatPanelVisible() {
+      if(disposed)return false;
+      const inRail=Boolean(libraryRoot&&sidebar==='paper-chat'&&sharedOpen&&!sharedHidden&&!externalActive&&!railChatHost?.hidden);
+      return Boolean((chatOpen&&!collapsed&&conversationRoot.parentNode===chatBody)||inRail);
     }
     function notify() {
-      const visible=chatOpen&&!collapsed;
+      const visible=chatPanelVisible();
       if(visible!==lastChatVisible){lastChatVisible=visible;onChatVisibility?.(visible);}
-      onPanelChange?.({side,sidebar,chat:visible,chatOpen,chatCollapsed:chatOpen&&collapsed});
+      onPanelChange?.({side,sidebar,chat:visible,chatOpen,chatCollapsed:chatOpen&&collapsed,chatPlacement});
+      if(chatPlacement!==lastNotifiedPlacement){lastNotifiedPlacement=chatPlacement;onChatPlacementChange?.(chatPlacement);}
     }
     function railVisible() {
       const compact = annotationContext ? narrowBoard?.matches : narrow?.matches;
@@ -161,8 +170,10 @@ window.PaperReadingPanels = (() => {
         if(sidebar==='metadata'&&!metadataRoot.open)metadataRoot.show();
         else if(sidebar!=='metadata'&&metadataRoot.open)metadataRoot.close();
       }
-      chat.hidden=!chatOpen;chatBody.hidden=collapsed;conversationRoot.hidden=!chatOpen||collapsed;
-      chat.classList.toggle('is-collapsed',collapsed);collapse.textContent=collapsed?'展开':'收起';setAttrIfChanged(collapse,'aria-expanded',String(!collapsed));
+      const chatInFloat=conversationRoot.parentNode===chatBody;
+      chat.hidden=!chatInFloat||!chatOpen;chatBody.hidden=chatInFloat&&collapsed;if(chatInFloat)conversationRoot.hidden=!chatOpen||collapsed;
+      chat.classList.toggle('is-collapsed',Boolean(chatInFloat&&collapsed));collapse.textContent=collapsed?'展开':'收起';setAttrIfChanged(collapse,'aria-expanded',String(!(chatInFloat&&collapsed)));
+      railPlaceBtn.hidden=chatPlacement!=='float';
       chatTitle.textContent=paper?.title?`论文对话 · ${paper.title}`:'论文对话';chatTitle.title=paper?.title||'';
       if(emit)notify();
     }
@@ -190,8 +201,39 @@ window.PaperReadingPanels = (() => {
       }
       return false;
     }
+    function setConversationPlacement(value,{open=chatPanelVisible()}={}){
+      if(value!=='rail'&&value!=='float')return chatPlacement;
+      chatPlacement=value;chatPlacementTouched=true;
+      if(persistence)void persistence.patch('reader:layout',{chat_placement:value}).catch(()=>{});
+      if(open)openConversation();else render();return chatPlacement;
+    }
+    function openConversation({placement}={}){
+      if(disposed)return false;
+      if(placement==='rail'||placement==='float'){chatPlacement=placement;chatPlacementTouched=true;}
+      if(!railChatHost){chatPlacement='float';}
+      if(!paper||paper.archived){toast?.('请先打开一篇可阅读的文献。',true);return false;}
+      if(conversationRoot.classList.contains('in-bottom-dock')&&typeof document.dispatchEvent==='function'&&typeof window.CustomEvent==='function')document.dispatchEvent(new window.CustomEvent('paper-reading:restore-dock-chat'));
+      if(chatPlacement==='rail'){
+        if(sidebar&&sidebar!=='paper-chat')railReturnSidebar=sidebar;
+        if(conversationRoot.parentNode!==railChatHost)railChatHost.append(conversationRoot);
+        conversationRoot.hidden=false;railChatHost.hidden=false;
+        chatOpen=false;collapsed=false;externalActive=false;sidebar='paper-chat';sharedOpen=true;sharedHidden=false;
+        render();return true;
+      }
+      if(conversationRoot.parentNode!==chatBody)chatBody.append(conversationRoot);
+      conversationRoot.hidden=false;
+      if(sidebar==='paper-chat'){sidebar=railReturnSidebar||'annotations';sharedOpen=true;}
+      return show('chat');
+    }
+    function closeConversation(){
+      if(disposed)return;
+      if(sidebar==='paper-chat'){sidebar=railReturnSidebar||'annotations';sharedOpen=true;}
+      chatOpen=false;collapsed=false;render();
+    }
+    function toggleConversation(){if(chatPanelVisible()){closeConversation();return true;}return openConversation();}
     function show(name, options = {}) {
       name=known(name);if(disposed)return false;
+      if(name==='paper-chat')return openConversation({placement:'rail'});
       if (options?.fromPdfClick) return softReveal(name);
       // A panel another surface owns needs no paper: it belongs to that surface, not the reader.
       if(extraPanels.has(name)){const panel=extraPanels.get(name);if(panel.reading&&(!paper||paper.archived))return false;externalActive=!panel.reading;sidebar=name;sharedOpen=true;if(panel.reading)sharedHidden=false;render();panel.onShow?.();return true;}
@@ -202,6 +244,7 @@ window.PaperReadingPanels = (() => {
     function close(name) {
       if(name===null||name===undefined||disposed)return;
       name=known(name);
+      if(name==='paper-chat'){closeConversation();return;}
       if(name==='chat')chatOpen=false;
       else if(sidebar===name){
         sidebar=null;
@@ -209,7 +252,7 @@ window.PaperReadingPanels = (() => {
       }else return;
       render();
     }
-    function visible(name) {name=panelAliases.get(name)||name;if(!names.has(name)&&!extraPanels.has(name))return false;return !disposed&&(name==='chat'?chatOpen&&!collapsed:sidebar===name&&(!extraPanels.get(name)?.reading||readingActive)&&!(canToggleRail()&&sharedHidden&&(name==='annotations'||extraPanels.get(name)?.reading)));}
+    function visible(name) {name=panelAliases.get(name)||name;if(!names.has(name)&&!extraPanels.has(name))return false;if(name==='chat')return chatPanelVisible();if(name==='paper-chat')return chatPanelVisible()&&sidebar==='paper-chat';return !disposed&&(sidebar===name&&(!extraPanels.get(name)?.reading||readingActive)&&!(canToggleRail()&&sharedHidden&&(name==='annotations'||extraPanels.get(name)?.reading)));}
     function toggle(name) {return visible(name)?close(name):show(name);}
     function setSide(value,{persist=true}={}) {
       if(!['left','right'].includes(value))throw new Error('Reading sidebar side must be left or right');
@@ -254,8 +297,13 @@ window.PaperReadingPanels = (() => {
     for(const panel of [aside,chat])listen(panel,'paper-floating-positioned',()=>render(false));
     for(const panel of [aside,chat])listen(panel,'keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();close(panel===chat?'chat':sidebar);}});
     if(libraryRoot)listen(libraryRoot,'keydown',event=>{if(event.key==='Escape'&&sidebar==='annotations'&&!event.defaultPrevented){event.preventDefault();sharedOpen=false;close('annotations');}});
+    if(libraryRoot){
+      railChatHost=make('div','paper-chat-rail-host');railChatHost.id='paper-chat-rail-host';
+      railChatPanel=registerPanel({id:'paper-chat',label:'对话',element:railChatHost,reading:true});
+      const tablist=sharedHeader?.querySelector('.reading-sidebar-tabs');if(tablist)tablist.insertBefore(railChatPanel.tab,annotationsTab.nextSibling);
+    }
     render(false);
-    return {toggle,show,softReveal,close,setSide,paperChanged,setReadingActive,showLibrary,visible,registerPanel,setExternal,setAnnotationContext(value){annotationContext=Boolean(value);if(!annotationContext&&(!paper||paper.archived)&&sidebar==='annotations'){sidebar=null;sharedOpen=false;}render(false);},ready:Promise.all([ready,layoutReady]).then(()=>undefined),dispose(){
+    return {toggle,show,softReveal,close,setSide,paperChanged,setReadingActive,showLibrary,visible,registerPanel,setExternal,openConversation,closeConversation,toggleConversation,setConversationPlacement,getConversationPlacement:()=>chatPlacement,setAnnotationContext(value){annotationContext=Boolean(value);if(!annotationContext&&(!paper||paper.archived)&&sidebar==='annotations'){sidebar=null;sharedOpen=false;}render(false);},ready:Promise.all([ready,layoutReady]).then(()=>undefined),dispose(){
       if(disposed)return;disposed=true;if(softRevealTimer!==null)window.clearTimeout(softRevealTimer);observer?.disconnect();for(const off of listeners)off();
       if(lastChatVisible)onChatVisibility?.(false);
       for(const {element,parent,next,hidden,open} of originals){
