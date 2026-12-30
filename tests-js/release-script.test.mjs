@@ -38,7 +38,7 @@ test('--npm defaults to CI dispatch so local machine never runs npm publish or a
   assert.ok(dispatch);
   assert.deepEqual(dispatch.inputs, {
     version: '1.2.3', tag_name: '', create_tag: false, create_release: false, publish_npm: true,
-    force_tag: false, draft: false, prerelease: false,
+    npm_strategy: 'direct', dist_tag: 'latest', force_tag: false, draft: false, prerelease: false,
   });
 
   const full = buildReleasePlan(parseReleaseArgs(['--release', '--npm', '--watch']), ctx);
@@ -56,6 +56,23 @@ test('--npm-mode=local runs npm publish before tag and release and forwards otp/
   const args = plan.steps[1].args;
   assert.ok(args.includes('--otp') && args.includes('123456'));
   assert.ok(args.includes('--provenance'));
+});
+
+test('--npm-strategy=stage runs npm stage publish with dist-tag and forwards inputs to CI dispatch', () => {
+  const localStage = buildReleasePlan(parseReleaseArgs(['--npm', '--npm-mode=local', '--npm-strategy=stage', '--dist-tag', 'beta']), ctx);
+  const step = localStage.steps.find(s => s.kind === 'publish-npm');
+  assert.equal(step.strategy, 'stage');
+  assert.deepEqual(step.args.slice(0, 2), ['stage', 'publish']);
+  assert.ok(step.args.includes('--tag') && step.args.includes('beta'));
+
+  const stageAlias = parseReleaseArgs(['--npm-stage']);
+  assert.equal(stageAlias.npmStrategy, 'stage');
+  const ciStage = buildReleasePlan(parseReleaseArgs(['--npm', '--npm-strategy=stage', '--dist-tag', 'beta']), ctx);
+  const dispatch = ciStage.steps.find(s => s.kind === 'dispatch-ci');
+  assert.equal(dispatch.inputs.npm_strategy, 'stage');
+  assert.equal(dispatch.inputs.dist_tag, 'beta');
+  assert.throws(() => parseReleaseArgs(['--dist-tag', '1.2.3']), /dist-tag/);
+  assert.throws(() => parseReleaseArgs(['--npm-strategy', 'weird']), /direct 或 stage/);
 });
 
 test('--in-ci executes local steps inside runner without pushing branch or re-dispatching', () => {

@@ -29,6 +29,16 @@ on:
         type: boolean
         required: true
         default: true
+      npm_strategy:
+        description: 'npm 上传策略：direct（npm publish 直发，需 Allowed actions 勾选 npm publish）或 stage（npm stage publish 暂存，稍后网页 Approve 过 2FA）'
+        type: string
+        required: false
+        default: 'direct'
+      dist_tag:
+        description: 'npm 分发标签（默认 latest；预发布版本需显式指定如 beta）'
+        type: string
+        required: false
+        default: 'latest'
       force_tag:
         description: '允许移动已存在但指向不同提交的 tag'
         type: boolean
@@ -92,6 +102,13 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts --legacy-peer-deps
           npm install -g npm@latest
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const v = execFileSync("npm", ["--version"], { encoding: "utf8" }).trim();
+            const [major, minor] = v.split(".").map(Number);
+            if (!(major > 11 || (major === 11 && minor >= 15))) throw new Error("npm CLI " + v + " 过旧：npm stage 需要 >= 11.15.0（dist-tag OIDC 需要 >= 11.21.0）");
+            console.log("npm CLI 版本已满足发布要求：" + v);
+          '
           npm run build
 
       - name: 执行 npm 发布、tag 与 GitHub Release 同步
@@ -103,6 +120,8 @@ jobs:
           INPUT_CREATE_TAG: ${{ inputs.create_tag }}
           INPUT_CREATE_RELEASE: ${{ inputs.create_release }}
           INPUT_PUBLISH_NPM: ${{ inputs.publish_npm }}
+          INPUT_NPM_STRATEGY: ${{ inputs.npm_strategy }}
+          INPUT_DIST_TAG: ${{ inputs.dist_tag }}
           INPUT_FORCE_TAG: ${{ inputs.force_tag }}
           INPUT_DRAFT: ${{ inputs.draft }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
@@ -121,7 +140,7 @@ jobs:
           if [ -n "$INPUT_TAG_NAME" ]; then args+=(--tag-name "$INPUT_TAG_NAME"); fi
           if [ "$INPUT_CREATE_TAG" = "true" ] || [ "$INPUT_CREATE_RELEASE" = "true" ]; then args+=(--tag); fi
           if [ "$INPUT_CREATE_RELEASE" = "true" ]; then args+=(--release); fi
-          if [ "$INPUT_PUBLISH_NPM" = "true" ]; then args+=(--npm); fi
+          if [ "$INPUT_PUBLISH_NPM" = "true" ]; then args+=(--npm --npm-strategy "$INPUT_NPM_STRATEGY" --dist-tag "$INPUT_DIST_TAG"); fi
           if [ "$INPUT_FORCE_TAG" = "true" ]; then args+=(--force-tag); fi
           if [ "$INPUT_DRAFT" = "true" ]; then args+=(--draft); fi
           if [ "$INPUT_PRERELEASE" = "true" ]; then args+=(--prerelease); fi

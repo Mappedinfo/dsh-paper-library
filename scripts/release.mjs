@@ -35,6 +35,9 @@ export function parseReleaseArgs(argv = []) {
       prerelease: { type: 'boolean', default: false },
       npm: { type: 'boolean', default: false },
       'npm-mode': { type: 'string' },
+      'npm-strategy': { type: 'string' },
+      'npm-stage': { type: 'boolean', default: false },
+      'dist-tag': { type: 'string' },
       otp: { type: 'string' },
       provenance: { type: 'boolean', default: false },
       watch: { type: 'boolean', default: false },
@@ -56,6 +59,12 @@ export function parseReleaseArgs(argv = []) {
   const otp = values.otp || '';
   if (otp && !npm) throw new Error('--otp 仅在同时指定 --npm 时有效。');
   if (otp && npmMode !== 'local') throw new Error('--otp 仅用于本地 npm 发布（--npm-mode=local）；CI 模式在云端使用 OIDC / NPM_TOKEN，无需 OTP。');
+  const npmStrategy = values['npm-stage'] ? 'stage' : (values['npm-strategy'] || 'direct');
+  if (!['direct', 'stage'].includes(npmStrategy)) {
+    throw new Error(`--npm-strategy 必须是 direct 或 stage，收到：${npmStrategy}`);
+  }
+  const distTag = values['dist-tag'] || 'latest';
+  if (!isValidDistTag(distTag)) throw new Error(`非法 npm dist-tag（不能是数字开头或 semver 版本号）：${distTag}`);
   const useCiDispatch = npm && npmMode === 'ci' && !values['in-ci'];
   return {
     branch: values.branch || '',
@@ -69,6 +78,8 @@ export function parseReleaseArgs(argv = []) {
     prerelease: Boolean(values.prerelease),
     npm,
     npmMode,
+    npmStrategy,
+    distTag,
     useCiDispatch,
     otp,
     provenance: Boolean(values.provenance || values['in-ci']),
@@ -80,6 +91,11 @@ export function parseReleaseArgs(argv = []) {
     inCi: Boolean(values['in-ci']),
     help: Boolean(values.help),
   };
+}
+
+export function isValidDistTag(tag) {
+  return typeof tag === 'string' && /^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(tag)
+    && !SEMVER_RE.test(tag) && !/^v?\d+\.\d+\.\d+/.test(tag);
 }
 
 export function isValidTagName(tag) {
@@ -130,10 +146,16 @@ export function buildReleasePlan(opts, context) {
   const notes = defaultReleaseNotes(version, context.notes);
   const tagTargetSteps = [];
   if (opts.npm && (opts.npmMode === 'local' || opts.inCi)) {
-    const publishArgs = ['publish', '--access', 'public'];
+    const strategy = opts.npmStrategy || 'direct';
+    const distTag = opts.distTag || 'latest';
+    const publishArgs = strategy === 'stage'
+      ? ['stage', 'publish', '--access', 'public', '--tag', distTag]
+      : ['publish', '--access', 'public', ...(distTag !== 'latest' ? ['--tag', distTag] : [])];
     if (opts.provenance || opts.inCi) publishArgs.push('--provenance');
-    if (opts.otp) publishArgs.push('--otp', opts.otp);
-    tagTargetSteps.push({ kind: 'publish-npm', label: `发布 npm 包 @mappedinfo/dsh-paper-library@${version}${opts.npmMode === 'local' && !opts.inCi ? '（本地 npm 凭证）' : '（CI 云端 OIDC / NPM_TOKEN）'}`, args: publishArgs, version });
+    if (opts.otp && strategy === 'direct') publishArgs.push('--otp', opts.otp);
+    const modeLabel = opts.npmMode === 'local' && !opts.inCi ? '本地 npm 凭证' : 'CI 云端 OIDC / NPM_TOKEN';
+    const strategyLabel = strategy === 'stage' ? `上传 Staged Packages（tag=${distTag}，稍后网页 Approve 过一次 2FA 上线）` : `直发上线（tag=${distTag}，免人工审批）`;
+    tagTargetSteps.push({ kind: 'publish-npm', label: `npm ${version} ${strategyLabel}（${modeLabel}）`, args: publishArgs, version, strategy, distTag });
   }
   if (opts.tag || opts.release) {
     tagTargetSteps.push({ kind: 'ensure-tag', label: `创建并推送 tag ${tagName}`, tag: tagName, forceTag: opts.forceTag });
@@ -153,6 +175,8 @@ export function buildReleasePlan(opts, context) {
       create_tag: Boolean(opts.tag || opts.release),
       create_release: Boolean(opts.release),
       publish_npm: true,
+      npm_strategy: opts.npmStrategy || 'direct',
+      dist_tag: opts.distTag || 'latest',
       force_tag: Boolean(opts.forceTag),
       draft: Boolean(opts.draft),
       prerelease: Boolean(opts.prerelease),
@@ -238,6 +262,21 @@ function runPlanSteps(plan, opts) {
         console.log('未设置 NPM_TOKEN，使用 npm Trusted Publishing（OIDC + provenance）发布。');
       }
       runNpm(step.args);
+      if (step.strategy === 'stage') {
+        let stageId = '';
+        try {
+          const { file, args } = npmCommand(['stage', 'list', '@mappedinfo/dsh-paper-library', '--json']);
+          const raw = execFileSync(file, args, { cwd: root, encoding: 'utf8', timeout: 30000 });
+          const list = JSON.parse(raw.slice(raw.indexOf('[')));
+          const hit = (Array.isArray(list) ? list : []).find(item => String(item.version || '') === plan.version);
+          stageId = hit?.id || hit?.stageId || hit?.stage_id || '';
+        } catch { /* best-effort stage id lookup */ }
+        console.log('\n✔ npm 暂存包上传成功（CI 全程零 2FA / 零本地 challenge）。');
+        console.log('下一步上线：打开 npmjs.com 包页面或账号设置的 Staged Packages 标签页，点击该版本的 Approve 并过一次 2FA 即可公开；');
+        console.log(stageId
+          ? `或在已登录本机（npm CLI ≥ 11.15.0）执行：npm stage approve ${stageId}`
+          : '也可在 Staged Packages 列表查看 stage-id 后执行：npm stage approve <stage-id>（需 npm CLI ≥ 11.15.0）。');
+      }
     } else if (step.kind === 'ensure-tag') {
       const headSha = git(['rev-parse', 'HEAD']);
       const localSha = tryGit(['rev-parse', `refs/tags/${step.tag}^{}`]) || tryGit(['rev-parse', `refs/tags/${step.tag}`]);
@@ -323,12 +362,14 @@ async function interactiveChoose(opts) {
     console.log('请选择本次发布方式：');
     console.log('  1) 默认：只推送当前分支到 GitHub（不打 tag / Release / npm）');
     console.log('  2) 打 tag + 同步 GitHub Release（本地 gh 完成，不发 npm）');
-    console.log('  3) 打 tag + 同步 GitHub Release + 云端发布 npm（GitHub Actions OIDC，免本地 npm challenge）');
+    console.log('  3) 打 tag + 同步 GitHub Release + 云端直发 npm（需 Trusted Publisher 勾选 npm publish；零人工审批）');
     console.log('  4) 打 tag + 同步 GitHub Release + 本地发布 npm（需要本机 npm 已登录）');
+    console.log('  5) 打 tag + 同步 GitHub Release + 云端 stage npm（npm 官方推荐安全模式：暂存后网页 Approve 过 2FA 上线）');
     const answer = (await rl.question('输入选项 [1]: ')).trim();
     if (answer === '2') return { ...opts, tag: true, release: true };
     if (answer === '3') return { ...opts, tag: true, release: true, npm: true, npmMode: 'ci', useCiDispatch: true };
     if (answer === '4') return { ...opts, tag: true, release: true, npm: true, npmMode: 'local', useCiDispatch: false };
+    if (answer === '5') return { ...opts, tag: true, release: true, npm: true, npmMode: 'ci', npmStrategy: 'stage', useCiDispatch: true };
     return opts;
   } finally { rl.close(); }
 }
@@ -352,6 +393,9 @@ export function renderHelp() {
   # 只想云端发 npm，不打 tag / 不建 Release
   npm run release -- --npm
 
+  # 安全 stage 模式：CI 只上传 Staged Packages（无需 npm publish 权限），稍后网页 Approve 过 2FA 上线
+  npm run release -- --release --npm --npm-strategy=stage
+
   # 本地直接 npm publish（走本机 npm 登录，可带 --otp）
   npm run release -- --npm --npm-mode=local
 
@@ -369,6 +413,9 @@ export function renderHelp() {
   --draft / --prerelease Release 标记为草稿 / 预发布
   --npm                  同时发布 npm
   --npm-mode <ci|local>  npm 发布方式：ci（默认，GitHub Actions 云端执行）或 local（本机 npm publish）
+  --npm-strategy <m>     npm 上传策略：direct（默认，npm publish 直发）或 stage（npm stage publish 暂存后人工 Approve）
+  --npm-stage            等价于 --npm-strategy=stage
+  --dist-tag <tag>       npm 分发标签（默认 latest；预发布可传 beta，非 semver 版本必填）
   --otp <code>           本地 npm 发布时附带的一次性验证码（--npm-mode=local）
   --provenance           本地发布也生成 provenance（CI 模式默认开启）
   --watch                --npm-mode=ci 触发后等待 GitHub Actions 完成并检查退出状态

@@ -28,11 +28,14 @@ npm run release -- --release --npm --watch
 # 本地直接 npm publish（明确希望使用本机 npm 登录态时才用，支持 --otp）
 npm run release -- --release --npm --npm-mode=local
 
+# 安全暂存模式（stage）：CI 上传 Staged Packages，稍后在 npm 网页 Approve 过 2FA 上线
+npm run release -- --release --npm --npm-strategy=stage
+
 # 只看计划与参数，不做任何远端写操作
 npm run release -- --release --npm --dry-run
 ```
 
-常用可选参数：`--tag-name <tag>`（自定义 tag 名，隐含 `--tag`）、`--branch <name>`（目标分支）、`--title`、`--notes-file <path>`、`--draft`、`--prerelease`、`--force-tag`（允许移动已存在 tag，慎用）、`--skip-push`（不推分支）。完整列表见 `npm run release -- --help`。
+常用可选参数：`--tag-name <tag>`（自定义 tag 名，隐含 `--tag`）、`--npm-strategy=direct|stage`（或简写 `--npm-stage`）、`--dist-tag <tag>`（默认 `latest`）、`--branch <name>`（目标分支）、`--title`、`--notes-file <path>`、`--draft`、`--prerelease`、`--force-tag`（允许移动已存在 tag，慎用）、`--skip-push`（不推分支）。完整列表见 `npm run release -- --help`。
 
 ## 2. 为什么 npm 发布不需要过本地 challenge
 
@@ -56,7 +59,27 @@ npm 本体对 2FA / WebAuthn / 浏览器 challenge 的要求只发生在**本地
    - **Environment**：**留空**（本工作流未声明 `environment`，填了反而会因环境名不匹配失败）
 4. 保存即可。之后运行 `npm run release -- --release --npm`（或在 GitHub 网页 **Actions → 发布与版本同步 → Run workflow** 手动勾选参数）即可免 token 发 npm。
 
-如果暂时不想配置 Trusted Publisher，也可以在 GitHub 仓库 **Settings → Secrets and variables → Actions → New repository secret** 添加名称 `NPM_TOKEN` 的自动化令牌，同样绕过本地 challenge。
+如果暂时不想配置 Trusted Publisher，也可以在 GitHub 仓库 **Settings → Secrets and variables → Actions → New repository secret** 添加名称 `NPM_TOKEN` 的自动化令牌，同样绕过本地 challenge（注意：若包级 Publishing access 设为「Disallow tokens」或账号令牌策略收紧，长期 token 直发可能受 npm 后续政策限制，Trusted Publishing OIDC 才是官方长期方向）。
+
+### Allowed actions（允许的操作）怎么勾选？
+
+在 npm Trusted Publisher 设置里，**`npm stage publish` 始终允许、无法关闭**，另外两个复选框相互独立（参考 [npm Trusted Publishers 官方说明](https://docs.npmjs.com/trusted-publishers/) 与 [npm stage 命令参考](https://docs.npmjs.com/cli/v11/commands/npm-stage/)）：
+
+- **Allow `npm publish`（允许直接发布）**：勾选后该可信发布者可以在 CI 里直接 `npm publish` 上线。npm 在勾选时显示的 `Not recommended...` **不是错误**，而是 npm 安全团队的官方建议——提醒你把「2FA 人工把关」放到发布最后一步（staged publishing），避免无人值守脚本直接产出公开版本。
+- **Allow `npm dist-tag`（允许管理分发标签）**：允许 OIDC 短期令牌额外执行 `npm dist-tag` 命令（需 npm CLI ≥ 11.21.0）。**日常发布两个模式都不需要勾它**：staged 包的分发标签在 `npm stage publish --tag` 时就已固定（不可变），approve 时自动打上该标签（默认 `latest`），无需 CI 再单独跑 `npm dist-tag`。
+
+对应到我们脚本的两种上传策略（`--npm-strategy=direct|stage`）：
+
+| 你想要的效果 | npm 网页 Allowed actions 勾选 | 发布命令 | 过程与把关点 |
+| --- | --- | --- | --- |
+| **直发上线（零人工步骤）**：一次命令后包直接可 `npm install`，无本地 challenge、无网页审批 | 勾 `npm publish`；`npm dist-tag` **不勾** | `npm run release -- --release --npm`（默认 `direct`） | CI 用 OIDC `npm publish --provenance` 直接发布并打 `latest`，随后打 tag 和同步 GitHub Release |
+| **安全暂存上线（npm 官方推荐）**：CI 全自动打包上传但不直接公开，人审把关 | `npm publish` **不勾**（保持默认只允许 stage 即可）；`npm dist-tag` **不勾** | `npm run release -- --release --npm --npm-strategy=stage`（或简写 `--npm-stage`） | CI 用 OIDC `npm stage publish --tag latest --provenance` 上传到 **Staged Packages**（这一步 CI 全程零 2FA），随后打 tag 和同步 GitHub Release；你在 **npmjs.com → Staged Packages 标签页**点 **Approve** 过一次 2FA 后版本公开上线 |
+
+补充细节：
+
+- `npm stage approve`（或网页 Approve）**按 npm 官方设计必须过一次维护者 2FA**——它属于「人到场确认发布」的安全闸门，而不是本地配置问题。脚本上传暂存后会自动查询并打印对应的 `stage-id` 与审批入口，省去手动查找。
+- staged 包的 dist-tag 在 stage 时固定，不能事后修改：如果需要换 tag（例如先发 `beta` 再改 `latest`），应使用 `--dist-tag beta` 单独 stage/发布预发布版本；semver 预发布号（如 `0.7.3-beta.1`）npm 强制要求显式指定非 `latest` 的 `--dist-tag`。
+- `npm stage` 子命令要求 **npm CLI ≥ 11.15.0**（CI workflow 每次发布前都会安装 `npm@latest` 并做版本校验；本机若要执行 `npm stage approve` 也请确保本机 `npm --version` ≥ 11.15.0，否则直接用 npmjs.com 网页 Approve 最省事）。
 
 ## 4. 安全边界、顺序与幂等
 
