@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- 统一推送与发布流程（`npm run release` / `scripts/release.mjs` + `.github/workflows/release.yml`，文档见 `docs/releasing.md`）：默认只推当前分支；`--release` 打 tag 并幂等同步 GitHub Release（自动取 CHANGELOG 版本段作说明，支持 `--title`/`--draft`/`--prerelease`/`--tag-name`）；`--npm` 默认走 CI 模式触发仅 `workflow_dispatch` 的 `release.yml` 在云端发布 npm（优先 npm Trusted Publishing OIDC + `--provenance` 免 token 免本地 challenge，兼容 `NPM_TOKEN` secret 兜底），本地仅依赖 `git` 与 `gh`，不再要求本机 `npm login`。也可 `--npm-mode=local` 显式本地发布（支持 `--otp`）。流程按 npm → tag → Release 顺序执行、支持 `--dry-run`、`--watch`、`--force-tag` 守卫与中断后幂等重跑；新增离线单测 `tests-js/release-script.test.mjs`。
+
 ## v0.7.2 — 2026-12-30
 
 本版汇总下列此前积累在 `0.7.1` 之后的未发布改动并统一发布为 `0.7.2`（各条目内「版本保持 `0.7.1`／未发布」字样为开发期状态记录）。重点包括：Paper Library 中英文界面国际化（`ui_language` 跟随宿主或手动切换）；库、阅读、LaTeX 与工作台四批 UI/交互重构（P0 快捷键与工具守卫、宿主原生快捷键/右键/`@` 引用/命令面板接入、@container 容器自适应与非模态统一检查器与列预设、阅读三态与 AI 镜头零批注污染、AI 材料 chips 与 24k 预算条、LaTeX 三通道编译诊断与 F8 跳转与恢复卡、画板 Delete 仅移除板内实例与撤销、按 `?view=` 懒加载脚本清单）；Overleaf × Office 层次配色与「编译选项」下拉修复、LaTeX 项目设置菜单顺序与路径粘贴清洗、百科/词典词条「AI 补充与完善」；DOI 远端题录与 PDF 错配拦截（Issue #11）、阅读模式 PDF 常驻窗口/缩略图批量渲染与有界缓存提速、LaTeX 竖屏多页预览窗口与批量预取回看零重载。

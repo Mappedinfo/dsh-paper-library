@@ -12,6 +12,7 @@ const TOPIC_OF = {
   'README.md': 'start',
   'README.en.md': 'start',
   'docs/quick-install.md': 'start',
+  'docs/releasing.md': 'start',
   'docs/quick-install.en.md': 'start',
   'docs/quick-start.md': 'start',
   'docs/quick-start.en.md': 'start',

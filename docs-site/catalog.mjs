@@ -56,6 +56,7 @@ export const labels = {
   'paper-flow': ['论文流程图', 'Paper workflows', 'zh'],
   'board-pages': ['独立画板', 'Standalone whiteboard', 'en'],
   'docs-site': ['文档站构建与发布', 'Build and publish the docs', 'zh'],
+  'releasing': ['GitHub 与 npm 发布流程', 'GitHub and npm releasing', 'zh'],
   'a-local-overleaf': ['本地 Overleaf 调研', 'Local Overleaf research', 'zh'],
   'latex-projects': ['LaTeX 项目', 'LaTeX projects', 'zh'],
   'latex-self-review': ['LaTeX 单人自审', 'Review your LaTeX manuscript', 'zh'],

@@ -1,0 +1,137 @@
+name: 发布与版本同步
+
+# 仅手动 / 脚本通过 workflow_dispatch 触发：普通 git push 分支绝不会误发 tag、Release 或 npm。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '期望发布的版本号（留空则读取 package.json 的 version）'
+        type: string
+        required: false
+        default: ''
+      tag_name:
+        description: '自定义 Git tag 名（留空则默认 v<version>）'
+        type: string
+        required: false
+        default: ''
+      create_tag:
+        description: '创建并推送 Git tag'
+        type: boolean
+        required: true
+        default: true
+      create_release:
+        description: '创建或同步 GitHub Release'
+        type: boolean
+        required: true
+        default: true
+      publish_npm:
+        description: '发布到 npm（优先 OIDC Trusted Publishing，或配置 NPM_TOKEN secret）'
+        type: boolean
+        required: true
+        default: true
+      force_tag:
+        description: '允许移动已存在但指向不同提交的 tag'
+        type: boolean
+        required: true
+        default: false
+      draft:
+        description: '将 GitHub Release 保存为草稿'
+        type: boolean
+        required: false
+        default: false
+      prerelease:
+        description: '将 GitHub Release 标记为预发布'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: paper-library-release-pipeline
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: 构建并执行所选发布步骤
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: 配置 git 身份与校验版本
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+            const expected = process.env.EXPECTED_VERSION;
+            if (expected && expected !== pkg.version) throw new Error("输入版本 " + expected + " 与 package.json 版本 " + pkg.version + " 不一致");
+            if ((lock.packages?.[""]?.version || lock.version) !== pkg.version) throw new Error("package-lock.json 与 package.json 版本不一致");
+            if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version)) throw new Error("非法版本号 " + pkg.version);
+            console.log("版本校验通过：" + pkg.version);
+          '
+
+      - name: 安装构建依赖并预构建
+        if: inputs.publish_npm
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --legacy-peer-deps
+          npm install -g npm@latest
+          npm run build
+
+      - name: 执行 npm 发布、tag 与 GitHub Release 同步
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+          INPUT_CREATE_TAG: ${{ inputs.create_tag }}
+          INPUT_CREATE_RELEASE: ${{ inputs.create_release }}
+          INPUT_PUBLISH_NPM: ${{ inputs.publish_npm }}
+          INPUT_FORCE_TAG: ${{ inputs.force_tag }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if [ "$INPUT_PUBLISH_NPM" = "true" ] && [ -n "$NODE_AUTH_TOKEN" ]; then
+            # Store only the env placeholder so the raw secret never lands in a file.
+            printf '\n//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' >> "$HOME/.npmrc"
+            echo "npm 认证：使用 GitHub Secret NPM_TOKEN（建议为开启 Bypass 2FA 的 automation token）。"
+          elif [ "$INPUT_PUBLISH_NPM" = "true" ]; then
+            echo "npm 认证：使用 GitHub OIDC Trusted Publishing（免 token、免本地 OTP/浏览器 challenge）。"
+          fi
+
+          args=(--in-ci --branch "${GITHUB_REF_NAME}")
+          if [ -n "$EXPECTED_VERSION" ]; then args+=(--expect-version "$EXPECTED_VERSION"); fi
+          if [ -n "$INPUT_TAG_NAME" ]; then args+=(--tag-name "$INPUT_TAG_NAME"); fi
+          if [ "$INPUT_CREATE_TAG" = "true" ] || [ "$INPUT_CREATE_RELEASE" = "true" ]; then args+=(--tag); fi
+          if [ "$INPUT_CREATE_RELEASE" = "true" ]; then args+=(--release); fi
+          if [ "$INPUT_PUBLISH_NPM" = "true" ]; then args+=(--npm); fi
+          if [ "$INPUT_FORCE_TAG" = "true" ]; then args+=(--force-tag); fi
+          if [ "$INPUT_DRAFT" = "true" ]; then args+=(--draft); fi
+          if [ "$INPUT_PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+
+          node scripts/release.mjs "${args[@]}" || {
+            status=$?
+            echo ""
+            echo "发布未全部完成（退出码 $status）。流程是幂等的，可直接重新运行相同输入。"
+            echo "若报错与 npm 认证有关：请确认已在 npmjs.com 包设置里为本仓库配置 Trusted Publisher："
+            echo "  Owner: Mappedinfo | Repository: dsh-paper-library | Workflow filename: release.yml | Environment:（留空）"
+            echo "或者给仓库 GitHub Secrets 添加名为 NPM_TOKEN 的发布令牌后重跑。"
+            exit "$status"
+          }
