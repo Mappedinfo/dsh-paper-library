@@ -4,8 +4,6 @@
 
 ## 未发布
 
-## v0.7.3 — 2026-12-30
-
 - 统一推送与发布流程（`npm run release` / `scripts/release.mjs` + `.github/workflows/release.yml`，文档见 `docs/releasing.md`）：默认只推当前分支；`--release` 打 tag 并幂等同步 GitHub Release（自动取 CHANGELOG 版本段作说明，支持 `--title`/`--draft`/`--prerelease`/`--tag-name`）；`--npm` 默认走 CI 模式触发仅 `workflow_dispatch` 的 `release.yml` 在云端发布 npm（优先 npm Trusted Publishing OIDC + `--provenance` 免 token 免本地 challenge，兼容 `NPM_TOKEN` secret 兜底），本地仅依赖 `git` 与 `gh`，不再要求本机 `npm login`。也可 `--npm-mode=local` 显式本地发布（支持 `--otp`）；支持 `--npm-strategy=direct|stage`（或 `--npm-stage`）与 `--dist-tag`：direct 走 `npm publish` 直发（需 Trusted Publisher Allowed actions 勾选 `npm publish`），stage 走 `npm stage publish` 上传 Staged Packages（无需额外勾选权限，CI 零 2FA），上传后自动打印 stage-id 与 npm 网页 Approve 审批指引。流程按 npm → tag → Release 顺序执行、支持 `--dry-run`、`--watch`、`--force-tag` 守卫与中断后幂等重跑；新增离线单测 `tests-js/release-script.test.mjs`。
 
 ## v0.7.2 — 2026-12-30
