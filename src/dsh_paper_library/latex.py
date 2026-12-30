@@ -964,22 +964,66 @@ def pdf_pages(library, id=None, include_archived=False):
     return {"id": row["id"], "path": row["pdf_path"], "version": f"{stat.st_mtime_ns}:{stat.st_size}", "build": build_status(library, row, path), "page_count": count, "pages": pages, "coordinate_system": "displayed-pdf-points", "rotation_applied": True, "truncated": False, "limits": {"pages": 2000}}
 
 
-def pdf_page(library, id=None, page=1, scale=1.25, include_archived=False):
+def _pdf_page_entry(library, document, page, scale):
     from .latex_media import render
+    from itertools import islice
+    current = document[page - 1]
+    words = [[*list(library._rect(word[:4], current)), *word[4:]] for word in current.get_text("words")[:20000]]
+    annotations = []
+    for annotation in islice(current.annots() or [], 300):
+        value = library._annotation(current, annotation)
+        annotations.append({key: value[key] for key in ("id", "type", "rects", "color")})
+    return {"page": page, **render(document, page, scale), "words": words, "annotations": annotations}
+
+
+def pdf_page(library, id=None, page=1, scale=1.25, include_archived=False):
     from .latex_review import preview_path
     row = _project(library, id, include_archived)
     path = _project_pdf(library, row)
     with library._open_pdf(preview_path(library, row, path)) as document:
         if isinstance(page, bool) or not isinstance(page, int) or not 1 <= page <= document.page_count:
             raise ValueError("页码超出范围")
-        current = document[page - 1]
-        words = [[*list(library._rect(word[:4], current)), *word[4:]] for word in current.get_text("words")[:20000]]
-        from itertools import islice
-        annotations = []
-        for annotation in islice(current.annots() or [], 300):
-            value = library._annotation(current, annotation)
-            annotations.append({key: value[key] for key in ("id", "type", "rects", "color")})
-        return {"id": row["id"], "path": row["pdf_path"], **render(document, page, scale), "words": words, "annotations": annotations}
+        return {"id": row["id"], "path": row["pdf_path"], **_pdf_page_entry(library, document, page, scale)}
+
+
+PDF_PAGE_BATCH_LIMIT = 4
+PDF_PAGE_BATCH_MAX_PNG_BYTES = 12 * 1024 * 1024
+
+
+def pdf_page_batch(library, id=None, pages=None, scale=1.25, include_archived=False):
+    """Render 1–4 pages in one worker/PDF session, bounded by cumulative PNG bytes.
+
+    Per-page failures are isolated into `{page, error}` entries so one oversized page
+    never drops valid neighbors. `next_pages` carries any budget-deferred remainder.
+    """
+    from .latex_review import preview_path
+    row = _project(library, id, include_archived)
+    path = _project_pdf(library, row)
+    if pages is None or not isinstance(pages, list) or not 1 <= len(pages) <= PDF_PAGE_BATCH_LIMIT:
+        raise ValueError("批量预览页数必须在 1–4 页之间")
+    if any(isinstance(p, bool) or not isinstance(p, int) for p in pages) or len(set(pages)) != len(pages):
+        raise ValueError("批量预览页码必须是互不重复的整数")
+    with library._open_pdf(preview_path(library, row, path)) as document:
+        count = document.page_count
+        if any(p < 1 or p > count for p in pages):
+            raise ValueError("页码超出范围")
+        items, next_pages, png_bytes = [], [], 0
+        for index, number in enumerate(pages):
+            if items and png_bytes >= PDF_PAGE_BATCH_MAX_PNG_BYTES:
+                next_pages = pages[index:]
+                break
+            try:
+                entry = _pdf_page_entry(library, document, number, scale)
+                approx_bytes = len(entry["image"]) * 3 // 4
+                if items and png_bytes + approx_bytes > PDF_PAGE_BATCH_MAX_PNG_BYTES:
+                    next_pages = pages[index:]
+                    break
+                items.append(entry)
+                png_bytes += approx_bytes
+            except ValueError as exc:
+                items.append({"page": number, "error": str(exc)[:400]})
+        return {"id": row["id"], "path": row["pdf_path"], "scale": scale, "page_count": count,
+                "items": items, "next_pages": next_pages}
 
 
 def _synctex_sidecar(pdf: Path) -> Path:
@@ -1251,6 +1295,7 @@ ACTIONS = {
     "latex_compile": (compile_project, ("id", "engine", "timeout_seconds", "include_archived", "save_version", "local_web", "stop_on_first_error", "clean_build", "draft_mode")),
     "latex_pdf_pages": (pdf_pages, ("id", "include_archived")),
     "latex_pdf_page": (pdf_page, ("id", "page", "scale", "include_archived")),
+    "latex_pdf_page_batch": (pdf_page_batch, ("id", "pages", "scale", "include_archived")),
     "latex_pdf_search": (latex_pdf_search.search, ("id", "query", "start_page", "expected_version", "version_id", "review_pdf_version")),
     "latex_history": (history, ("id", "path", "limit", "include_archived")),
     "latex_diff": (diff, ("id", "path", "from_revision", "to_revision", "include_archived")),

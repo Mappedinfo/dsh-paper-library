@@ -15,8 +15,9 @@
 window.PaperLatexWorkspace = (() => {
   const AUTOSAVE_MS = 900;
   const AUTOCOMPILE_MS = 2500;
-  const MAX_RENDERED_PAGES = 3;
-  const MAX_RENDERED_SPREADS = 2;
+  const MAX_WINDOW_ROWS_SINGLE = 10;
+  const MAX_WINDOW_ROWS_SPREAD = 8;
+  const RENDERED_BLOB_CACHE_PAGES = 48;
   const MAX_PREFETCH_DISPLAY_BYTES = 48 * 1024 * 1024;
   const PDF_PAGE_GAP = 16, PDF_PREVIEW_PADDING = 12;
   const MAX_PDF_SEARCH_HITS = 120;
@@ -2003,14 +2004,133 @@ window.PaperLatexWorkspace = (() => {
       }
     }
 
+    const rasterBatchQueue = [], rasterBatchesInFlight = new Set(), pdfRasterTasks = new Map();
+    let rasterBatchFlushScheduled = false;
+    const MAX_RASTER_BATCHES_IN_FLIGHT = 1, RASTER_BATCH_SIZE = 4;
+
+    function storeRenderedBlob(key, image) {
+      if (!key || !image) return image;
+      const existing = rendered.get(key);
+      if (existing) {
+        if (image.url && image.url !== existing.url) URL.revokeObjectURL(image.url);
+        rendered.delete(key); rendered.set(key, existing); return existing;
+      }
+      rendered.set(key, image);
+      const mountedKeys = new Set([...pdfStages.values()].map(item => item.dataset.renderKey));
+      while (rendered.size > RENDERED_BLOB_CACHE_PAGES) {
+        const victim = [...rendered.keys()].find(candidate => !mountedKeys.has(candidate)) ?? [...rendered.keys()].find(candidate => candidate !== key);
+        if (victim === undefined) break;
+        const oldImage = rendered.get(victim);
+        rendered.delete(victim);
+        if (oldImage?.url) URL.revokeObjectURL(oldImage.url);
+      }
+      return image;
+    }
+
+    function abortError() { return Object.assign(new Error('请求已取消'), { name: 'AbortError' }); }
+    function isBusyError(error) {
+      const msg = String(error?.message || error || '');
+      return error?.status === 429 || error?.code === 'WORKER_QUEUE_FULL' || /已有请求正在处理|文献处理队列已满|Too Many Requests/.test(msg);
+    }
+    async function apiRenderWithRetry(fn, signal, isStillNeeded, retryBusy = true) {
+      const delays = retryBusy ? [300, 700, 1400, 2400] : [];
+      for (let attempt = 0; ; attempt++) {
+        if (signal?.aborted || (isStillNeeded && !isStillNeeded())) throw abortError();
+        try { return await fn(); }
+        catch (error) {
+          if (!isBusyError(error) || attempt >= delays.length || signal?.aborted || (isStillNeeded && !isStillNeeded())) throw error;
+          await new Promise(resolve => setTimeout(resolve, delays[attempt] + Math.floor(Math.random() * 200)));
+          if (signal?.aborted || (isStillNeeded && !isStillNeeded())) throw abortError();
+        }
+      }
+    }
+
+    function requestCoalescedRaster(spec) {
+      return new Promise((resolve, reject) => {
+        rasterBatchQueue.push({ ...spec, resolve, reject, sourceKey: spec.source.kind === 'version' ? `version:${spec.source.versionId}:${spec.source.reviewPdfVersion || ''}` : 'current' });
+        if (!rasterBatchFlushScheduled) { rasterBatchFlushScheduled = true; Promise.resolve().then(flushRasterBatches); }
+      });
+    }
+
+    function flushRasterBatches() {
+      rasterBatchFlushScheduled = false;
+      while (rasterBatchesInFlight.size < MAX_RASTER_BATCHES_IN_FLIGHT && rasterBatchQueue.length) {
+        const head = rasterBatchQueue[0], group = [], rest = [];
+        for (const job of rasterBatchQueue) {
+          const same = job.id === head.id && job.sourceKey === head.sourceKey && job.scale === head.scale && job.sourceEpoch === head.sourceEpoch;
+          if (same && group.length < RASTER_BATCH_SIZE) group.push(job); else rest.push(job);
+        }
+        rasterBatchQueue.length = 0; rasterBatchQueue.push(...rest);
+        const active = group.filter(job => job.valid() && !rendered.has(job.cacheKey));
+        for (const job of group) if (!active.includes(job)) job.resolve(null);
+        if (!active.length) continue;
+        const record = { controller: new AbortController(), jobs: active };
+        rasterBatchesInFlight.add(record);
+        void runRasterBatch(record).finally(() => {
+          rasterBatchesInFlight.delete(record);
+          if (rasterBatchQueue.length) Promise.resolve().then(flushRasterBatches);
+        });
+      }
+    }
+
+    async function runRasterBatch(record) {
+      const signal = record.controller.signal, results = new Map(), errors = new Map();
+      try {
+        const liveJobs = () => record.jobs.filter(job => job.valid() && !rendered.has(job.cacheKey));
+        const first = record.jobs[0];
+        if (first.source.kind === 'version') {
+          for (const job of record.jobs) {
+            if (signal.aborted) throw abortError();
+            if (!job.valid() || rendered.has(job.cacheKey)) continue;
+            const item = await apiRenderWithRetry(() => api('latex_version_pdf_page', { version_id: job.source.versionId, ...(job.source.reviewPdfVersion ? { review_pdf_version: job.source.reviewPdfVersion } : {}), page: job.number, scale: job.scale }, { signal }), signal, job.valid, false);
+            results.set(job.number, item);
+          }
+        } else {
+          let remaining = liveJobs().map(job => job.number), guard = 0;
+          while (remaining.length && guard++ < 12) {
+            if (signal.aborted) throw abortError();
+            const freshNumbers = new Set(liveJobs().map(job => job.number));
+            remaining = remaining.filter(n => freshNumbers.has(n) || !results.has(n));
+            const stillWanted = remaining.filter(n => freshNumbers.has(n));
+            if (!stillWanted.length) break;
+            const requestPages = stillWanted.slice(0, RASTER_BATCH_SIZE);
+            const result = await apiRenderWithRetry(() => api('latex_pdf_page_batch', { id: first.id, pages: requestPages, scale: first.scale }, { signal }), signal, () => liveJobs().length > 0, false);
+            const rawItems = Array.isArray(result?.items) ? result.items : [];
+            for (let index = 0; index < rawItems.length; index++) {
+              const item = rawItems[index];
+              if (!item || typeof item !== 'object') continue;
+              const pageNum = Number.isInteger(item.page) ? item.page : requestPages[index];
+              if (!Number.isInteger(pageNum)) continue;
+              results.set(pageNum, item.page === pageNum ? item : { ...item, page: pageNum });
+              if (item.error) errors.set(pageNum, String(item.error));
+            }
+            const next = Array.isArray(result?.next_pages) ? result.next_pages : [];
+            remaining = next.filter(n => freshNumbers.has(n) && !results.has(n));
+          }
+        }
+        for (const job of record.jobs) {
+          if (results.has(job.number) && !errors.has(job.number)) job.resolve(results.get(job.number));
+          else if (errors.has(job.number)) job.reject(new Error(errors.get(job.number)));
+          else job.resolve(null);
+        }
+      } catch (error) {
+        for (const job of record.jobs) job.reject(error);
+      }
+    }
+
     function cancelPdfLoads() {
       for (const [stage, job] of pdfLoads) {
         if (pdfStages.get(Number(stage.dataset.page)) === stage) continue;
         job.controller.abort(); pdfLoads.delete(stage);
       }
+      for (const record of rasterBatchesInFlight) if (record.jobs.every(job => !job.valid())) record.controller.abort();
     }
     function clearRendered() {
       clearPdfSelection();
+      for (const task of pdfRasterTasks.values()) task.controller.abort();
+      pdfRasterTasks.clear();
+      for (const job of rasterBatchQueue.splice(0)) job.resolve(null);
+      for (const record of rasterBatchesInFlight) record.controller.abort();
       pdfStages.clear(); cancelPdfLoads(); pdfWindowKey = '';
       pdfPriority.clear();
       pdfScrollTop = 0; pdfScrollDirection = 1; pdfRenderedWidth = 0;
@@ -2094,25 +2214,30 @@ window.PaperLatexWorkspace = (() => {
       return low + 1;
     }
     function pdfNearby(rows, wanted, scrollTop) {
-      const maxRows = pdfPagesPerRow === 1 ? MAX_RENDERED_PAGES : MAX_RENDERED_SPREADS;
+      const capRows = pdfPagesPerRow === 1 ? MAX_WINDOW_ROWS_SINGLE : MAX_WINDOW_ROWS_SPREAD;
       const top = scrollTop - PDF_PREVIEW_PADDING;
       const first = pdfRowAt(rows, top), firstMetric = rows[first - 1];
       const visibleStart = firstMetric.top + firstMetric.height <= top && first < rows.length ? first + 1 : first;
       const bottom = top + Math.max(1, preview.clientHeight);
-      const last = pdfRowAt(rows, bottom - .01);
+      const last = Math.min(rows.length, pdfRowAt(rows, bottom - .01));
       // The incoming page becomes urgent as soon as the gap reaches the viewport.
-      const gapNeighbor = pdfRowAt(rows, bottom + PDF_PAGE_GAP);
-      // Keep the outgoing page until it leaves the viewport. Use the freed
-      // slot for the approaching page while the current one is still visible.
-      const approaching = pdfScrollDirection < 0 ? Math.min(visibleStart, Math.max(visibleStart - 1, last - maxRows + 1)) : visibleStart;
-      const start = Math.max(1, wanted - maxRows + 1, Math.min(wanted, approaching, rows.length - maxRows + 1));
-      const end = Math.min(start + maxRows - 1, rows.length);
+      const gapNeighbor = Math.min(rows.length, pdfRowAt(rows, bottom + PDF_PAGE_GAP));
+      const priorityStart = pdfScrollDirection < 0 ? Math.min(first, wanted) : Math.min(visibleStart, wanted);
+      // Every row visible in a tall portrait viewport must be inside the mounted window,
+      // never clipped by a fixed 3-row window; add prefetch margin around required rows.
+      const reqFirst = Math.max(1, Math.min(wanted, priorityStart, visibleStart));
+      const reqLast = Math.min(rows.length, Math.max(wanted, last, gapNeighbor));
+      const len = Math.max(1, reqLast - reqFirst + 1);
+      const maxRows = Math.min(rows.length, Math.max(len, Math.min(capRows, len + 2), 4));
+      const slack = Math.max(0, maxRows - len);
+      const before = pdfScrollDirection < 0 ? Math.min(2, slack) : Math.min(1, slack);
+      const start = Math.max(1, Math.min(reqFirst - before, rows.length - maxRows + 1));
+      const end = Math.min(rows.length, start + maxRows - 1);
       const startPage = firstPdfPage(start), endPage = Math.min(firstPdfPage(end + 1) - 1, pageCount);
       const pages = Array.from({ length: endPage - startPage + 1 }, (_, index) => startPage + index);
-      const priorityStart = pdfScrollDirection < 0 ? first : visibleStart;
       const priority = new Set(pages.filter(number => {
         const row = pdfRow(number);
-        return row === wanted || (row >= priorityStart && row <= gapNeighbor);
+        return row === wanted || (row >= priorityStart && row <= gapNeighbor) || (row >= visibleStart && row <= last);
       }));
       return { pages, priority, start, end };
     }
@@ -2144,8 +2269,8 @@ window.PaperLatexWorkspace = (() => {
       if (changed) {
         clearPdfSelection();
         pdfWindowKey = windowKey;
-        const kept = new Set(keys.values());
-        for (const [key, value] of rendered) if (!kept.has(key)) { URL.revokeObjectURL(value.url); rendered.delete(key); }
+        // Keep recently rendered compressed PNG Blob URLs in a bounded LRU cache instead of
+        // revoking pages the moment they leave the current window (scrolling back = 0 fetches).
         const existing = pdfStages; pdfStages = new Map();
         preview.textContent = '';
         const before = make('div', 'latex-page-spacer'); before.style.height = `${rows[start - 1].top}px`; before.style.flex = '0 0 auto'; before.setAttribute('aria-hidden', 'true');
@@ -2177,27 +2302,61 @@ window.PaperLatexWorkspace = (() => {
       pdfRenderedWidth = width;
       pdfScrollTop = preview.scrollTop || 0;
       const stages = pdfStages;
-      const load = async (number, stage) => {
+      const directRaster = (number, pageScale, source, signal) => source.kind === 'version'
+        ? api('latex_version_pdf_page', { version_id: source.versionId, ...(source.reviewPdfVersion ? { review_pdf_version: source.reviewPdfVersion } : {}), page: number, scale: pageScale }, { signal })
+        : api('latex_pdf_page', { id, page: number, scale: pageScale }, { signal });
+      const load = async (number, stage, forceDirect = false, explicit = false) => {
         const key = keys.get(number), pageInfo = pageGeometry[number - 1], pageScale = density(width, pageInfo);
         const valid = () => pdfStages.get(number) === stage && epoch === generation && sourceEpoch === pdfSourceEpoch && !disposed;
         try {
           stage.dataset.renderState = 'loading';
           let image = rendered.get(key);
+          if (image) { rendered.delete(key); rendered.set(key, image); }
           if (!image) {
-            while (valid() && pdfLoads.size >= 2) await Promise.race([...pdfLoads.values()].map(job => job.result.catch(() => {})));
-            if (!valid()) return;
-            const controller = new AbortController();
-            const resultPromise = source.kind === 'version'
-              ? api('latex_version_pdf_page', { version_id: source.versionId, ...(source.reviewPdfVersion ? { review_pdf_version: source.reviewPdfVersion } : {}), page: number, scale: pageScale }, { signal: controller.signal })
-              : api('latex_pdf_page', { id, page: number, scale: pageScale }, { signal: controller.signal });
-            pdfLoads.set(stage, { controller, result: resultPromise });
-            let result;
-            try { result = await resultPromise; } finally { pdfLoads.delete(stage); }
-            if (!valid()) return;
-            image = imageUrl(result);
-            rendered.set(key, image);
+            const direct = forceDirect || number === wanted || source.kind === 'version';
+            let existing = pdfRasterTasks.get(key) || null;
+            if (existing && !existing.direct && explicit && direct) { existing.superseded = true; existing = null; }
+            if (!existing) {
+              const controller = new AbortController();
+              const created = { controller, direct, superseded: false, promise: null };
+              const stillAlive = () => sourceEpoch === pdfSourceEpoch && !disposed && !controller.signal.aborted;
+              const batchJobValid = () => stillAlive() && !created.superseded;
+              const promise = (async () => {
+                let result = null;
+                if (direct) {
+                  result = await apiRenderWithRetry(() => directRaster(number, pageScale, source, controller.signal), controller.signal, stillAlive);
+                } else {
+                  try {
+                    result = await requestCoalescedRaster({ id, number, scale: pageScale, cacheKey: key, source, sourceEpoch, valid: batchJobValid });
+                  } catch (batchError) {
+                    if (!batchJobValid() || batchError?.name === 'AbortError' || isBusyError(batchError)) return null;
+                  }
+                  if (!result && batchJobValid()) {
+                    try {
+                      result = await apiRenderWithRetry(() => directRaster(number, pageScale, source, controller.signal), controller.signal, stillAlive, false);
+                    } catch (fallbackError) {
+                      if (isBusyError(fallbackError) || fallbackError?.name === 'AbortError') return null;
+                      throw fallbackError;
+                    }
+                  }
+                }
+                if (!result || !stillAlive()) return rendered.get(key) || null;
+                return storeRenderedBlob(key, imageUrl(result));
+              })();
+              created.promise = promise;
+              existing = created;
+              pdfRasterTasks.set(key, existing);
+              const cleanup = () => { if (pdfRasterTasks.get(key) === existing) pdfRasterTasks.delete(key); };
+              void promise.then(cleanup, cleanup);
+            }
+            image = await existing.promise;
+            if (!image) image = rendered.get(key);
+            if (!image) {
+              if (valid() && stage.dataset.renderState === 'loading') stage.dataset.renderState = 'idle';
+              return;
+            }
           }
-          if (!valid()) return;
+          if (!valid() || (stage.dataset.renderState === 'ready' && stage.querySelector('img'))) return;
           if (!pdfPriority.has(number)) {
             const mountedBytes = [...pdfStages.values()].reduce((sum, item) =>
               sum + (item.dataset.renderState === 'ready' ? rendered.get(item.dataset.renderKey)?.bytes || 0 : 0), 0);
@@ -2228,18 +2387,23 @@ window.PaperLatexWorkspace = (() => {
           if (valid() && number === page) updatePdfRenderState(stage);
         }
       };
-      function ensureLoad(number, allowRetry) {
+      function ensureLoad(number, allowRetry, explicit = false) {
         const stage = stages.get(number);
-        if (stage.loadPromise || stage.dataset.renderState === 'ready') return stage.loadPromise;
+        if (!stage || pdfStages.get(number) !== stage) return;
+        const wantsDirect = number === wanted || source.kind === 'version';
+        if (stage.loadPromise && (stage.loadDirect || !wantsDirect || !explicit)) return stage.loadPromise;
+        if (stage.dataset.renderState === 'ready') return stage.loadPromise;
         if (stage.dataset.renderState === 'failed') {
           if (!allowRetry) return;
           stage.textContent = ''; stage.searchMarks = null; stage.savedMarks = null;
           patchPdfSearch(stage);
         }
-        stage.loadPromise = load(number, stage).finally(() => { stage.loadPromise = null; });
-        return stage.loadPromise;
+        stage.loadDirect = wantsDirect;
+        const tracked = load(number, stage, wantsDirect, explicit).finally(() => { if (stage.loadPromise === tracked) stage.loadPromise = null; });
+        stage.loadPromise = tracked;
+        return tracked;
       }
-      const currentLoad = ensureLoad(wanted, scroll || retry);
+      const currentLoad = ensureLoad(wanted, scroll || retry, scroll || retry);
       for (const number of priority) if (number !== wanted) void ensureLoad(number);
       if (changed) {
         const after = nearby.filter(number => number > wanted), before = nearby.filter(number => number < wanted).reverse();

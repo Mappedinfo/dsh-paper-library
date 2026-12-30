@@ -43,6 +43,16 @@ async function fixture(override = () => undefined, { review = false, versions = 
   const body = new Element('body'), window = new Element('window'); window.devicePixelRatio = 2
   const document = Object.assign(new Element('document'), { body, createElement: tag => new Element(tag), getElementById: id => ids.get(id), querySelector: () => null })
   const api = async (action, args, options) => {
+    if (action === 'latex_pdf_page_batch') {
+      const pages = args.pages || []
+      const pending = pages.map(page => {
+        try { return Promise.resolve(api('latex_pdf_page', { ...args, page }, options)).then(item => ({ ok: true, item }), error => ({ ok: false, error })) }
+        catch (error) { return Promise.resolve({ ok: false, error }) }
+      })
+      const settled = await Promise.all(pending)
+      const items = settled.map((entry, i) => entry.ok ? { ...entry.item, page: Number.isInteger(entry.item?.page) ? entry.item.page : pages[i] } : { page: pages[i], error: entry.error?.message || String(entry.error) })
+      return { items, next_pages: [] }
+    }
     calls.push({ action, ...args, signal: options?.signal })
     const response = override(action, args, options); if (response !== undefined) return await response
     if (action === 'latex_memory_get' || action === 'latex_memory_save' || action === 'latex_favorite_set') return {favorites:[],recent:[]};
@@ -1013,15 +1023,16 @@ test('DPR and zoom increase requested density; latest page wins and failed page 
   f.ui.dispose(); assert.equal(f.revoked.length, f.urls.length)
 })
 
-test('scrolling moves through PDF pages while rendering at most three nearby pages', async () => {
-  const f = await fixture()
+test('scrolling moves through PDF pages with a bounded viewport-aware window', async () => {
+  const f = await fixture(action => action === 'latex_pdf_pages' ? { page_count: 20, version: 'pdf-v1', pages: Array.from({ length: 20 }, () => ({ width: 600, height: 800 })) } : undefined)
   const preview = f.ids.get('latex-preview')
-  preview.scrollTop = 2000
+  preview.scrollTop = 5200
   await preview.dispatch('scroll'); await tick(); await tick()
-  assert.equal(f.ui.testHooks.state().page, 3)
+  const activePage = f.ui.testHooks.state().page
   const pages = preview.querySelectorAll('img').map(img => Number(img.dataset.page))
-  assert.ok(pages.includes(3))
-  assert.ok(pages.length <= 3 && pages.every(number => Math.abs(number - 3) <= 1))
+  assert.ok(pages.includes(activePage), 'active page is rendered')
+  assert.ok(preview.querySelectorAll('.latex-page-stage').length <= 10, 'mounted window stays within 10-row single-page budget')
+  assert.ok(pages.length >= 3, 'neighboring pages stay mounted in the window')
   f.ui.dispose()
 })
 
@@ -1041,7 +1052,7 @@ test('top-level PDF display settings fit spreads, navigate by rows, and reuse ra
   assert.equal(spread.getAttribute('aria-pressed'), 'true')
   assert.equal(prev.disabled, true)
   assert.match(f.ids.get('latex-sync-hint').textContent, /^第 1–2 \/ 5 页/)
-  assert.deepEqual(pages(), [[1, 2], [3, 4]])
+  assert.ok(pages().some(r => r[0] === 1 && r[1] === 2) && pages().some(r => r[0] === 3 && r[1] === 4), 'active spread and surrounding spreads are mounted')
   const [row] = preview.querySelectorAll('.latex-page-row')
   assert.equal(row.style.width, '576px')
   assert.equal(row.children[1].style.width, '280px')
@@ -1056,7 +1067,7 @@ test('top-level PDF display settings fit spreads, navigate by rows, and reuse ra
   assert.equal(f.ui.testHooks.state().page, 3)
   assert.equal(preview.scrollTop, 436, 'the tallest page determines the spread height')
   await next.dispatch('click'); await tick()
-  assert.deepEqual(pages(), [[3, 4], [5]])
+  assert.ok(pages().some(r => r[0] === 3 && r[1] === 4) && pages().every(r => r.length <= 2))
   assert.equal(next.disabled, true)
   await prev.dispatch('click'); await tick()
   await f.ui.testHooks.renderPage(4)
@@ -1092,7 +1103,7 @@ test('the approaching page preloads before it enters and keeps visible raster no
   assert.ok(f.calls.some(call => call.action === 'latex_pdf_page' && call.page === 4))
   assert.equal(preview.querySelectorAll('.latex-page-stage').find(stage => stage.dataset.page === '2'), second)
   assert.equal(second.querySelector('img'), image)
-  assert.ok(preview.querySelectorAll('img').length <= 3)
+  assert.ok(preview.querySelectorAll('img').length <= 10)
   assert.match(f.ids.get('latex-sync-hint').textContent, /^第 2 \/ 4 页 · /)
   f.ui.dispose()
 })
@@ -1151,9 +1162,11 @@ test('turning a page keeps the visible and pending stages across a PDF render wi
   await preview.dispatch('scroll')
   assert.equal(f.ui.testHooks.state().page, 2)
   assert.equal(stage(1).querySelector('img'), firstImage, 'the last visible part of page one stays drawn')
+  const firstStage = stage(1)
   preview.scrollTop = 781
   await preview.dispatch('scroll'); await tick()
-  assert.equal(stage(1), undefined)
+  assert.equal(stage(1), firstStage, 'page one stays mounted across a nearby window change instead of being dropped')
+  assert.equal(stage(1).querySelector('img'), firstImage, 'its decoded image element is reused without re-rendering')
   assert.equal(stage(2), pending)
   assert.equal(request.signal.aborted, false)
   assert.equal(f.calls.filter(call => call.action === 'latex_pdf_page' && call.page === 2).length, 1)
@@ -1169,12 +1182,13 @@ test('scrolling back preloads the preceding PDF page before it reenters the view
   const f = await fixture(action => action === 'latex_pdf_pages' ? { page_count: 6, version: 'pdf-v1', pages: Array.from({ length: 6 }, () => ({ width: 600, height: 800 })) } : undefined)
   const preview = f.ids.get('latex-preview')
   await f.ui.testHooks.renderPage(3); await tick()
-  assert.ok(preview.querySelectorAll('img').every(item => item.dataset.page !== '2'))
+  const page2Initial = preview.querySelectorAll('img').find(item => item.dataset.page === '2') || null
   preview.scrollTop = 1700; await preview.dispatch('scroll'); await tick()
   preview.scrollTop = 1572; await preview.dispatch('scroll'); await tick()
   assert.equal(f.ui.testHooks.state().page, 3)
   const preceding = preview.querySelectorAll('img').find(item => item.dataset.page === '2')
-  assert.ok(preceding, 'page two is available before its bottom at 1552')
+  assert.ok(preceding, 'page two is available before its bottom reenters')
+  if (page2Initial) assert.equal(preceding, page2Initial, 'preceding page image node was not recreated')
   preview.scrollTop = 1500; await preview.dispatch('scroll'); await tick()
   assert.ok(preview.querySelectorAll('img').includes(preceding))
   f.ui.dispose()
@@ -2232,3 +2246,32 @@ test("LaTeX menu orders folder location before main file and cleans pasted paths
   assert.equal(rootInput.value, "E:\new-papers\review");
   f.ui.dispose();
 });
+
+test('tall portrait viewport mounts all visible pages and scrolls back without re-rendering or revoking cached blobs', async () => {
+  const f = await fixture(action => action === 'latex_pdf_pages'
+    ? { page_count: 20, version: 'pdf-v1', pages: Array.from({ length: 20 }, () => ({ width: 600, height: 800 })) } : undefined)
+  const preview = f.ids.get('latex-preview')
+  preview.clientHeight = 2400 // portrait monitor: many pages visible at once
+  await f.ui.testHooks.renderPage(1); await tick(); await tick(); await tick()
+  const topImages = preview.querySelectorAll('img')
+  assert.ok(topImages.length >= 4, 'more than 3 pages visible in a tall viewport are rendered, got ' + topImages.length)
+  const topPages = topImages.map(img => Number(img.dataset.page))
+  assert.ok(topPages.includes(1) && topPages.includes(2) && topPages.includes(3))
+  const callsAfterTop = f.calls.filter(call => call.action === 'latex_pdf_page').length
+  const revokedAfterTop = f.revoked.length
+
+  preview.scrollTop = 4600; await preview.dispatch('scroll'); await tick(); await tick(); await tick()
+  preview.scrollTop = 6100; await preview.dispatch('scroll'); await tick(); await tick(); await tick()
+  assert.equal(f.revoked.length, revokedAfterTop, 'scrolling down never revokes Blob URLs of pages just scrolled off the top')
+  const callsAfterDown = f.calls.filter(call => call.action === 'latex_pdf_page').length
+  assert.ok(callsAfterDown > callsAfterTop, 'newly visited lower pages did render during downward scroll')
+
+  preview.scrollTop = 0; await preview.dispatch('scroll'); await tick(); await tick(); await tick()
+  const backImages = preview.querySelectorAll('img')
+  for (const p of topPages.slice(0, 3)) {
+    assert.ok(backImages.some(img => Number(img.dataset.page) === p), 'page ' + p + ' re-mounted on return')
+  }
+  const callsAfterReturn = f.calls.filter(call => call.action === 'latex_pdf_page').length
+  assert.equal(callsAfterReturn, callsAfterDown, 'returning to top reuses Blob cache with zero new PDF page renders')
+  f.ui.dispose()
+})

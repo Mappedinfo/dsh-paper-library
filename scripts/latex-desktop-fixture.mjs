@@ -59,14 +59,19 @@ try {
     if (request.method() !== 'POST') return
     try {
       const payload = request.postDataJSON()
-      if (payload?.action !== 'latex_pdf_page') return
-      const call = { page: payload.page, start: ++rasterEvent, finish: null }
-      rasterRequests.push(call); rasterByRequest.set(request, call)
+      if (payload?.action !== 'latex_pdf_page' && payload?.action !== 'latex_pdf_page_batch') return
+      const pages = payload.action === 'latex_pdf_page_batch' ? (Array.isArray(payload.pages) ? payload.pages : []) : [payload.page]
+      const calls = pages.filter(page => Number.isInteger(page)).map(page => {
+        const call = { page, start: ++rasterEvent, finish: null }
+        rasterRequests.push(call)
+        return call
+      })
+      if (calls.length) rasterByRequest.set(request, calls)
     } catch { /* Other browser requests have no JSON action. */ }
   })
   page.on('response', response => {
-    const call = rasterByRequest.get(response.request())
-    if (call) call.finish = ++rasterEvent
+    const calls = rasterByRequest.get(response.request())
+    if (calls) for (const call of calls) call.finish = ++rasterEvent
   })
   page.on('pageerror', error => browserErrors.push(error.message))
   await page.goto(`${origin}/?view=latex`, { waitUntil: 'networkidle' })
@@ -110,11 +115,11 @@ try {
   await page.evaluate(() => { const preview = document.querySelector('#latex-preview'); preview.scrollTop = preview.scrollHeight; preview.dispatchEvent(new Event('scroll')) })
   await wait(() => page.locator('#latex-page-label').innerText(), text => text.includes('7 / 7'), 'continuous last page')
   if (!(await page.locator('#latex-sync-hint').innerText()).startsWith('第 7 / 7 页 · ')) throw new Error('status row does not show the active last page')
-  if (await page.locator('#latex-preview img').count() > 3) throw new Error('continuous preview renders too many pages')
+  if (await page.locator('#latex-preview .latex-page-stage').count() > 10) throw new Error('continuous preview mounts too many page rows')
   await page.evaluate(() => { const preview = document.querySelector('#latex-preview'); preview.scrollTop = 0; preview.dispatchEvent(new Event('scroll')) })
   await wait(() => page.locator('#latex-page-label').innerText(), text => text.includes('1 / 7'), 'continuous first page')
   if (!(await page.locator('#latex-sync-hint').innerText()).startsWith('第 1 / 7 页 · ')) throw new Error('status row did not follow the return to page one')
-  record('continuous scroll reaches both ends while at most three page images are retained')
+  record('continuous scroll reaches both ends while keeping a bounded page window')
   await wait(() => page.locator('#latex-preview img').evaluateAll(nodes => nodes.map(node => Number(node.dataset.page))), pages => [1, 2, 3].every(number => pages.includes(number)), 'annotation prefetch settled')
   for (const [index, mode] of ['highlight','underline','strikeout','comment'].entries()) {
     await page.locator('.latex-page-stage[data-page="1"] .latex-word-text').first().waitFor({state:'attached'})
@@ -140,10 +145,11 @@ try {
         const previous = window.__latexAnnotationProbe, preview = document.querySelector('#latex-preview'), stage = preview.querySelector('.latex-page-stage[data-page="1"]')
         return previous.stage === stage && previous.image === stage.querySelector('img') && previous.text === stage.querySelector('.latex-text-layer') && previous.scroll === preview.scrollTop && stage.querySelectorAll('.latex-saved-mark').length > 0
       })
-      if (!stable || rasterRequests.length !== rasterCount) throw new Error(`${mode} replaced PDF nodes, moved scroll or requested another raster`)
+      if (!stable || rasterRequests.length !== rasterCount) throw new Error(`${mode} replaced PDF nodes, moved scroll or requested another raster (stable=${stable}, extraPages=${JSON.stringify(rasterRequests.slice(rasterCount).map(call => call.page))})`)
     }
   }
   record('native markup saves patch overlays while keeping PDF images, selection layers and scroll stable')
+  await page.locator('#latex-tab-pdf').click()
   await page.locator('#latex-tool-select').click()
   await page.locator('#latex-compile').click()
   await wait(()=>page.locator('#latex-compile').innerText(),text=>text==='编译','annotated manual snapshot')
