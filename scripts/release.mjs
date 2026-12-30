@@ -231,9 +231,13 @@ function runVisible(cmd, args, options = {}) {
 
 function runNpm(args) {
   const { file, args: full } = npmCommand(args);
-  const result = spawnSync(file, full, { cwd: root, stdio: 'inherit', env: process.env });
+  const result = spawnSync(file, full, { cwd: root, stdio: ['inherit', 'pipe', 'pipe'], encoding: 'utf8', env: process.env, maxBuffer: 32 * 1024 * 1024 });
+  const out = `${result.stdout || ''}${result.stderr || ''}`;
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
   if (result.error) throw new Error(`npm 启动失败：${result.error.message}`);
   if (result.status !== 0) throw new Error(`npm ${args.join(' ')} 退出码 ${result.status}`);
+  return out;
 }
 
 function tryGit(args) {
@@ -267,16 +271,18 @@ function runPlanSteps(plan, opts) {
       } else if (opts.inCi) {
         console.log('未设置 NPM_TOKEN，使用 npm Trusted Publishing（OIDC + provenance）发布。');
       }
-      runNpm(step.args);
+      const npmOut = runNpm(step.args);
       if (step.strategy === 'stage') {
-        let stageId = '';
-        try {
-          const { file, args } = npmCommand(['stage', 'list', '@mappedinfo/dsh-paper-library', '--json']);
-          const raw = execFileSync(file, args, { cwd: root, encoding: 'utf8', timeout: 30000 });
-          const list = JSON.parse(raw.slice(raw.indexOf('[')));
-          const hit = (Array.isArray(list) ? list : []).find(item => String(item.version || '') === plan.version);
-          stageId = hit?.id || hit?.stageId || hit?.stage_id || '';
-        } catch { /* best-effort stage id lookup */ }
+        let stageId = (npmOut.match(/staged with id\s+([0-9a-f-]{36})/i) || [])[1] || '';
+        if (!stageId) {
+          try {
+            const { file, args } = npmCommand(['stage', 'list', '@mappedinfo/dsh-paper-library', '--json']);
+            const raw = execFileSync(file, args, { cwd: root, encoding: 'utf8', timeout: 30000 });
+            const list = JSON.parse(raw.slice(raw.indexOf('[')));
+            const hit = (Array.isArray(list) ? list : []).find(item => String(item.version || '') === plan.version);
+            stageId = hit?.id || hit?.stageId || hit?.stage_id || '';
+          } catch { /* OIDC short-lived tokens cannot call npm stage list; stage-id already parsed from publish output */ }
+        }
         console.log('\n✔ npm 暂存包上传成功（CI 全程零 2FA / 零本地 challenge）。');
         console.log('下一步上线：打开 npmjs.com 包页面或账号设置的 Staged Packages 标签页，点击该版本的 Approve 并过一次 2FA 即可公开；');
         console.log(stageId
