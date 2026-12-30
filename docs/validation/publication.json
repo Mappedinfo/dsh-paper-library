@@ -1,13 +1,13 @@
 {
-  "verified_at": "2026-12-30T04:17:30.672Z",
+  "verified_at": "2026-12-30T13:14:09.672Z",
   "scope": "Pre-publication source, history, manifest and package checks; not remote publication or a legal opinion",
   "ok": true,
   "source_license": "MIT",
   "third_party_notices_preserved": true,
-  "history_commits": "432",
-  "history_blobs_checked": 5992,
-  "tracked_files_checked": 1253,
-  "source_files_checked": 1253,
+  "history_commits": "441",
+  "history_blobs_checked": 6039,
+  "tracked_files_checked": 1256,
+  "source_files_checked": 1256,
   "packaged_files_checked": 705,
   "findings": [],
   "limits": [
