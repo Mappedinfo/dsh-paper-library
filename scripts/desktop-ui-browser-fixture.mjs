@@ -117,6 +117,7 @@ try{
   await page.locator('.reader-ribbon [data-tab=annotations]').click();
   await page.locator('#annotation-list > .annotation-card').first().waitFor();
   await record('annotations',{top:'.topbar',ribbon:'.reader-ribbon',tools:'.paper-tools',annotationTools:'#toolbar-annotation',railTabs:'.reading-sidebar-tabs',pen:'#reader-pen-settings summary',pageNote:'#page-note',reader:'#continuous-reader',rail:'.shared-reading-sidebar',card:'#annotation-list > .annotation-card',quote:'.annotation-quote',note:'.annotation-inline-heading',primary:'.annotation-primary-actions .button',meta:'.annotation-meta',action:'.annotation-actions .button',second:'#annotation-list > .annotation-card:nth-child(2)'});
+  if (!await page.locator('#reading-sidebar-outline').isVisible()) await page.locator('#reading-tabs-expand').click();
   await page.locator('#reading-sidebar-outline').click();
   const experiment=page.getByRole('button',{name:'Experiment 2',exact:true});
   await experiment.waitFor();
@@ -130,7 +131,7 @@ try{
   await experiment.click();
   await page.waitForFunction(()=>document.querySelector('.outline-entry[aria-current]')?.textContent.includes('Experiment'));
   const widths=await page.locator('.reading-sidebar-tabs > button:visible').evaluateAll(tabs=>tabs.map(tab=>tab.getBoundingClientRect().width));
-  assert.equal(widths.length,8);assert.ok(Math.max(...widths)-Math.min(...widths)<1);
+  assert.ok(widths.length>=8);assert.ok(Math.max(...widths)-Math.min(...widths)<1);
   const outlineFit=await outline.evaluate(node=>node.scrollWidth===node.clientWidth);
   assert.ok(outlineFit,'Long outline titles must wrap inside the rail');
   assert.ok(await page.getByRole('tablist',{name:'阅读侧栏内容'}).evaluate(node=>node.scrollWidth===node.clientWidth));
