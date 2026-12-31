@@ -70,6 +70,10 @@ README 顶部使用实时 npm 版本／下载量徽章，以及 DSH 社区插件
 
 本次原位更新 `showcase.md` 主帖与标题，保留既有截图及评论历史；没有另发重复宣传评论。近期功能说明以 main 为准，npm registry 核实仍为 0.2.5，未发布新包，也未修改 npm dist-tags。发布脚本读回核对后的回执仍保存在 `discussion.json`。
 
+## 主帖更新至 npm 0.7.3（2026-12-31）
+
+在 npm 正式版 `0.7.3`（含界面中英文切换、批次 1–4 工作台升级、论文专属对话工作区、批注卡分组、侧栏三格页签与 PDF/LaTeX 预览提速）公开上线并补齐 `v0.7.3` tag 与 GitHub Release 后，原位更新 `showcase.md` 主帖：清理旧的「npm 0.2.5、请用源码安装」和失效 `#安装与开发` 锚点，改为 npm 0.7.3 安装方式与当前功能亮点，保留全部 9 张已核验公开截图 URL（`showcase.json` 图片列表不变）、`非官方项目` 声明、许可与评论历史，不另发重复宣传评论。仍使用 `node scripts/publish-discussion.mjs --update` 原位更新并写回 `discussion.json` 回执，`--verify` 核对一致。`showcase.en.md` 与英文评论回执保持不动。
+
 ## 英文介绍
 
 英文首页位于 [README.en.md](../../README.en.md)，中文首页保留并提供双向切换。英文宣传稿单独存放在 [showcase.en.md](showcase.en.md)，按用户选择作为现有 Discussion #6623 下的新评论发布，不替换中文主帖。下载演示仍为中文，英文稿已明确说明。

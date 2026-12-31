@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "mode": "updated",
+  "mode": "verified",
   "id": "D_kwDOT3T1g84ApPu5",
   "number": 6623,
   "url": "https://github.com/deepseek-ai/deepseek-harness/discussions/6623",
@@ -11,8 +11,8 @@
   "category": "Show Your Plugins!",
   "categoryId": "DIC_kwDOT3T1g84DDSUe",
   "createdAt": "2026-09-14T12:22:10Z",
-  "updatedAt": "2026-11-08T16:13:48Z",
-  "verifiedAt": "2026-11-08T16:13:51.654Z",
-  "bodySha256": "c7e1dcd6188d2fe18effd6751c2e759402fdb169b01c2c878e5df9b0bb3a68dc",
+  "updatedAt": "2026-12-31T01:54:11Z",
+  "verifiedAt": "2026-12-31T01:54:27.152Z",
+  "bodySha256": "d3569780343a336fd3a81b193c6eea5346683a749b8c1c8a867a5e81d84b9ab6",
   "bodyHashNormalization": "lf-trim-end"
 }
